@@ -2,6 +2,11 @@
 #include "gibgob/TrackKind.h"
 
 #include "VoiceStreamManager.h"
+#include "core/interface.h"
+#include "gibgob/gibgobPerc.h"
+#include "gibgob/gibgobSample.h"
+#include "gibgob/gibgobUi.h"
+#include "instrumentEditor/instrumentEditor.h"
 #include "fileManager.h"
 #include "gibgob/perc/PercDevice.h"
 #include "mtSliceManager.h"
@@ -150,6 +155,44 @@ bool setTrackKind(Sequencer::strPattern* p, int track, TrackKind kind)
             return true;
         default: return false;
     }
+}
+
+// ---------------------------------------------------------------------------
+// button 2: the track's sound (gibgobUi.h)
+static int s_soundTrack = 0;
+
+int soundParametersTrack()
+{
+    const Sequencer::strPattern* p = current();
+    const int instr = mtProject.values.lastUsedInstrument;
+    if (getSound(p, s_soundTrack) == instr)
+        return s_soundTrack;
+    for (int t = 0; t < kTracks; t++)
+        if (getSound(p, t) == instr)
+            return t;
+    return s_soundTrack;
+}
+
+void openSoundParameters(ModuleBase* from, int track)
+{
+    s_soundTrack = track & 7;
+    uint8_t sound = getSound(current(), track);
+    mtInterface.deactivateModule(from);
+    // BONOBONGO: its drum synth (the voice type on its Main page)
+    if (perc::playsPerc(track & 7))
+    {
+        mtInterface.activateModule(&gibgobPerc, (uint32_t)(track & 7));
+        return;
+    }
+    mtProject.values.lastUsedInstrument = sound;
+    // a sample track: the sample overview
+    if (isSampleInstrument(sound))
+    {
+        mtInterface.activateModule(&gibgobSample, (uint32_t)(track & 7));
+        return;
+    }
+    // option 1: the page that fits the instrument (synth / MIDI)
+    mtInterface.activateModule(&instrumentEditor, 1);
 }
 
 } // namespace gibgob

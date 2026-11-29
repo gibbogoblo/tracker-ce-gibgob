@@ -52,6 +52,7 @@ static void functPattern(uint8_t state);
 static void functSwitchModule(uint8_t button);
 static void functMenu(uint8_t state);
 static void functPads(uint8_t pad, uint8_t state, int16_t velo);
+static void functParams(uint8_t state);
 
 namespace
 {
@@ -330,6 +331,7 @@ void cGibGobPerc::setDefaultScreenFunct()
     ip->setButtonObj(interfaceButtonFx2, functColour);
     bindModuleSwitchButtons(ip, functSwitchModule);
     ip->setButtonObj(interfaceButtonPattern, functPattern);
+    ip->setButtonObj(interfaceButtonParams, functParams);
     ip->setPotObj(interfacePot0, functEncoder, false);
     ip->setPadsGlobal(functPads);
 }
@@ -698,4 +700,13 @@ static void functMenu(uint8_t state)
         mtMenuPopup.showModulePopup(GP);
     else if (state == buttonRelease)
         mtMenuPopup.hideModulePopup(GP);
+}
+
+// button 2: already here (the Chord Canopy is for melodic tracks)
+static void functParams(uint8_t state)
+{
+    if (state != buttonPress)
+        return;
+    GP->say("Chord Canopy: on melodic tracks");
+    GP->refresh();
 }

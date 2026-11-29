@@ -1,7 +1,9 @@
 #include "instrumentEditor/instrumentEditor.h"
 #include "core/interface.h"
 #include "gibgob/gibgobPages.h"
+#include "gibgob/gibgobSample.h"
 #include "gibgob/gibgobSynth.h"
+#include "gibgob/gibgobUi.h"
 #include "gibgob/pianoRoll.h"
 #include "gibgob/gibgobUi.h"
 #include "mtWavetableEnvelopes.h"
@@ -200,6 +202,14 @@ void cInstrumentEditor::start(uint32_t options)
         return;
     }
 #endif
+    // GibGob OS: a sample's parameters are on the sample overview
+    if (mtProject.values.lastUsedInstrument < kSampleInstrumentsCount &&
+        (mode == mtInstEditModeParams || mode == mtInstEditModeEnv))
+    {
+        mtInterface.deactivateModule(this);
+        mtInterface.activateModule(&gibgobSample, (uint32_t)gibgob::soundParametersTrack());
+        return;
+    }
 
     if (mtProject.values.lastUsedInstrument < kSampleInstrumentsCount)
     {

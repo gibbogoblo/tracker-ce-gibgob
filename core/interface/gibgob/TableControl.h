@@ -9,6 +9,27 @@ namespace gibgob
 {
 
 // A simple table of text cells with a cursor, used by the settings pages.
+// the track settings (GibGob OS 0.50): the track's band on top, its settings as large tiles
+struct TrackCardView
+{
+    static constexpr int kTiles = 8; // 2 columns, 4 rows
+    struct Tile
+    {
+        char label[16];
+        char value[24];
+        char hint[48]; // the selected tile's, in the info strip ("Middle: rename")
+        int8_t fill;   // 0..100 a bar, -1: none
+        bool action;   // Middle does something here (drawn with an arrow)
+    };
+    int track = 0;
+    char name[24] = { 0 };
+    char kind[12] = { 0 };
+    uint32_t color = 0; // the kind's colour
+    bool muted = false;
+    Tile tiles[kTiles];
+    int cursor = 0;
+};
+
 struct TableView
 {
     static constexpr int kMaxRows = 12;
@@ -31,6 +52,7 @@ struct TableView
     BottomBar bar;
     HelpView help;
     const CanopyView* canopy = nullptr; // set: draw the Chord Canopy instead of the table
+    const TrackCardView* card = nullptr; // set: draw the track settings tiles instead of the table
     const ParamBox* params = nullptr;   // set: 4 coloured boxes in the info strip
     int8_t selectedParam = -1;
 };

@@ -103,15 +103,18 @@ static const char* const kHelpDrum[] = {
 };
 
 static const char* const kHelpTrackPage[] = {
-    "Up/Down: setting",
-    "Middle on Name: rename (keyboard)",
+    "D-pad: pick a tile",
     "Small +/-: change    Big +/-: bigger steps",
-    "Middle on Sound: the sample library",
+    "Name, Middle: rename (keyboard)",
+    "Track type +/-: Drum, BONOBONGO, Slice,",
+    "  Stretch, Melodic",
+    "Sound: +/- the next one, Middle: the library",
     "  (in the library, FX2: the folders)",
-    "Top row: choose the track",
+    "Edit the sound, Middle: its page (button 2)",
     "Length, big +/-: 16/32/48/64/128",
+    "Mute: +/- or Middle",
+    "Top row: choose the track",
     "Button 1: back",
-    "Button 2: this track's sound parameters",
 };
 
 static const char* const kHelpPalette[] = {
@@ -232,6 +235,28 @@ static const char* const kHelpLibrary[] = {
     "Play: play / stop",
 };
 
+
+static const char* const kHelpSample[] = {
+    "Top row: Main Play Filter Amp LFO Env FX Sample",
+    "  the same page again: its next columns",
+    "D-pad: pick a value   +/-: change it (big: more)",
+    "Colour buttons: the 4 boxes at the top",
+    "Delete: the value back to its default",
+    "Middle / pads: play the sample",
+    "Main: Middle on a mode = how the sample plays",
+    "  Slice / Stretch: the track becomes that type",
+    "  Track type +/-: make it another kind of track",
+    "Play: the sample, its points, tune, the mode's",
+    "  Slices: +/- equal slices, Middle: find them",
+    "Filter: Off, low, high, band pass or Comb",
+    "LFO / Env: pick a Target, then switch it On",
+    "Sample: load one, the sample editor, Revert,",
+    "  Init, Go Ape (+ its amount)",
+    "Shift+1: init  Shift+2: Go Ape",
+    "Shift+5: compare  6: revert  8: back",
+    "Button 2: Chord Canopy (melodic tracks)",
+    "Play: play / stop   Button 1: main sequencer",
+};
 
 static const char* const kHelpPerc[] = {
     "Top row: Main Osc Filter Amp LFO LFO2 FX Patch",

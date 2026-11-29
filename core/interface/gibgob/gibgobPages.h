@@ -21,7 +21,8 @@ class cGibGobPages : public ModuleBase
         kFromHome = 0,
         kFromPianoRoll = 1,
         kFromInstrumentEditor = 2, // chord palette as the 3rd synth-parameters page
-        kFromDrums = 3,            // the drum overview (Middle on a track name)
+        kFromDrums = 3,            // (0.4x: the drum overview; now the main sequencer)
+        kFromSample = 4,           // the sample overview (Load a sample)
     };
     static uint32_t makeOptions(Page page, Origin origin, int track)
     {

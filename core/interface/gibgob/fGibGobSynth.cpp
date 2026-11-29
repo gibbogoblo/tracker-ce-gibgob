@@ -2079,8 +2079,14 @@ static void functPattern(uint8_t state)
 // button 2 again: the chord palette (the next sound page), as on the stock pages
 static void functParams(uint8_t state)
 {
-    if (state == buttonPress)
+    if (state != buttonPress)
+        return;
+    // the Chord Canopy belongs to melodic tracks
+    const gibgob::TrackKind k = gibgob::trackKind(current(), soundParametersTrack());
+    if (k == gibgob::TrackKind::Melodic || k == gibgob::TrackKind::Stretch)
         openChordPalette();
+    else
+        mtPopups.show(0, "Chord Canopy: on melodic tracks", 1);
 }
 
 static void functSwitchModule(uint8_t button)

@@ -222,6 +222,7 @@ static int render(cDisplayControl& c, const char* name, int limit, bool expectBo
 
 #include "synth_screen.inc"
 #include "perc_screen.inc"
+#include "sample_screen.inc"
 
 void gibgobMiddleEvent(uint8_t value);
 
@@ -671,6 +672,42 @@ int main()
         TableControl tc(&prop);
         render(tc, "track page", kLimit);
         {
+            // the track settings tiles: every tile with its longest text, each one selected
+            static TrackCardView cv;
+            cv.track = 7; snprintf(cv.name, sizeof(cv.name), "WWWWWWWWWWWW"); snprintf(cv.kind, sizeof(cv.kind), "BONOBONGO");
+            cv.color = 0x2FA39A;
+            for (int i = 0; i < TrackCardView::kTiles; i++)
+            {
+                TrackCardView::Tile& t = cv.tiles[i];
+                snprintf(t.label, sizeof(t.label), "Edit the sound");
+                snprintf(t.value, sizeof(t.value), "WWWWWWWWWWWWWWWWWWWWWWW");
+                snprintf(t.hint, sizeof(t.hint), "+/-: Drum, BONOBONGO, Slice, Stretch, Melodic");
+                t.fill = (int8_t)(i % 2 ? 100 : -1); t.action = i % 3 == 0;
+            }
+            TableView cardView = tv; cardView.card = &cv;
+            prop.data = &cardView;
+            TableControl cc(&prop);
+            for (int k = 0; k < TrackCardView::kTiles; k++)
+            {
+                cv.cursor = k; cv.muted = k == 7;
+                char nm[40]; snprintf(nm, sizeof(nm), "track settings, tile %d", k + 1);
+                render(cc, nm, kLimit, false);
+            }
+            if (const char* out = getenv("CARD_SVG"))
+            {
+                static const char* const kL[8] = { "Name", "Track type", "Sound", "Edit the sound", "Base note", "Length", "Track volume", "Mute" };
+                static const char* const kV[8] = { "kick", "Drum", "808 kick", "Sample overview", "C4", "16 steps", "86", "Playing" };
+                snprintf(cv.name, sizeof(cv.name), "kick"); snprintf(cv.kind, sizeof(cv.kind), "Drum"); cv.color = 0xB85548; cv.muted = false; cv.cursor = 1;
+                for (int i = 0; i < 8; i++) { snprintf(cv.tiles[i].label, 16, "%s", kL[i]); snprintf(cv.tiles[i].value, 24, "%s", kV[i]); cv.tiles[i].fill = (int8_t)(i == 5 ? 12 : (i == 6 ? 86 : -1)); cv.tiles[i].action = i == 0 || i == 2 || i == 3; }
+                snprintf(cv.tiles[1].hint, 48, "+/-: Drum, BONOBONGO, Slice, Stretch, Melodic");
+                g_svg = fopen(out, "w");
+                fprintf(g_svg, "<svg xmlns='http://www.w3.org/2000/svg' width='800' height='480'>\n");
+                words = 0; cc.update();
+                fprintf(g_svg, "</svg>\n"); fclose(g_svg); g_svg = nullptr;
+            }
+            prop.data = &tv;
+        }
+        {
             // Master FX page: 4 columns, the longest cells the page writes
             TableView mv; mv.rows = 6; mv.cols = 4; mv.cursorRow = 5; mv.cursorCol = 3; mv.shift = true;
             const char* mh[4] = { "Duck (kick)", "Glue", "Colour 1", "Colour 2" };
@@ -1016,7 +1053,8 @@ int main()
                                 { "help: master fx", kHelpMasterFx, (int)(sizeof(kHelpMasterFx) / sizeof(kHelpMasterFx[0])) },
                                 { "help: synth editor", kHelpSynth, (int)(sizeof(kHelpSynth) / sizeof(kHelpSynth[0])) },
                                 { "help: PERC", kHelpPerc, (int)(sizeof(kHelpPerc) / sizeof(kHelpPerc[0])) },
-                                { "help: song", kHelpSong, (int)(sizeof(kHelpSong) / sizeof(kHelpSong[0])) } };
+                                { "help: song", kHelpSong, (int)(sizeof(kHelpSong) / sizeof(kHelpSong[0])) },
+                                { "help: sample", kHelpSample, (int)(sizeof(kHelpSample) / sizeof(kHelpSample[0])) } };
             for (const H& h : lists)
             {
                 dv.help.lines = h.lines; dv.help.count = h.count;
@@ -1030,6 +1068,7 @@ int main()
 
     synthTests(kLimit);
     percTests(kLimit);
+    sampleTests(kLimit);
     printf(fails ? "UI TEST FAILED: %d\n" : "ALL SCREEN TESTS PASSED\n", fails);
     return fails ? 1 : 0;
 }

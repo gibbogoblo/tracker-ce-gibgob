@@ -12,6 +12,7 @@
 #include "gibgob/MelodicTrack.h"
 #include "gibgob/gibgobChords.h"
 #include "gibgob/gibgobHome.h"
+#include "gibgob/gibgobSample.h"
 #include "gibgob/gibgobHelp.h"
 #include "gibgob/gibgobLibrary.h"
 #include "gibgob/gibgobUi.h"
@@ -19,6 +20,8 @@
 #include "instrumentEditor/instrumentEditor.h"
 #include "gibgob/gibgobChordList.h"
 #include "mtAudioEngine.h"
+#include "gibgob/TrackKind.h"
+#include "gibgob/perc/PercDevice.h"
 #include "mtStructs.h"
 
 #include "cr_section_macros.h"
@@ -50,17 +53,19 @@ static void importFile(const std::string& fullPath);
 
 using namespace gibgob;
 
+// the track settings' tiles, in screen order (2 columns: left, right)
 enum TrackRow
 {
     kRowName = 0,
     kRowType,
     kRowSound,
+    kRowEdit, // the track's sound page (button 2)
     kRowBaseNote,
     kRowLength,
+    kRowVolume,
+    kRowMute,
     kTrackRowCount
 };
-
-static const char* const kTrackRowNames[kTrackRowCount] = { "Name", "Track type", "Sound", "Base note", "Length" };
 static constexpr int kTrackNameMax = 12;
 
 // renaming with the on-screen keyboard
@@ -131,6 +136,24 @@ static int canopyFields(int mode, uint8_t* ids)
 // the page's picture data lives in external RAM (the fast RAM is full)
 alignas(CanopyView) __NOINIT(EXTERNAL_RAM) static uint8_t s_canopyMem[sizeof(CanopyView)];
 static CanopyView* s_canopy = nullptr;
+__NOINIT(EXTERNAL_RAM) alignas(8) static uint8_t s_cardMem[sizeof(TrackCardView)];
+static TrackCardView* s_card = nullptr;
+static TrackCardView& card()
+{
+    if (s_card == nullptr)
+        s_card = new (s_cardMem) TrackCardView();
+    return *s_card;
+}
+
+static void setTile(TrackCardView::Tile& t, const char* label, const char* value, const char* hint, int fill, bool action)
+{
+    snprintf(t.label, sizeof(t.label), "%s", label);
+    snprintf(t.value, sizeof(t.value), "%s", value);
+    snprintf(t.hint, sizeof(t.hint), "%s", hint);
+    t.fill = (int8_t)fill;
+    t.action = action;
+}
+
 static CanopyView& canopy()
 {
     if (s_canopy == nullptr)
@@ -201,6 +224,7 @@ void cGibGobPages::start(uint32_t options)
     origin = o == kFromPianoRoll          ? kFromPianoRoll
              : o == kFromInstrumentEditor ? kFromInstrumentEditor
              : o == kFromDrums            ? kFromDrums
+             : o == kFromSample           ? kFromSample
                                           : kFromHome;
     track = (int)(options & 7);
     row = 0;
@@ -338,46 +362,48 @@ void cGibGobPages::refresh()
     if (page == kPageTrack)
     {
         view.canopy = nullptr;
-        TrackSettings s = getSettings(p, track);
-        bool melodic = isMelodic(p, track);
-
-        view.rows = kTrackRowCount;
-        view.cols = 2;
-        view.colX[0] = 24;
-        view.colX[1] = 300;
-        view.header[0] = nullptr;
+        TrackCardView& c = card();
+        view.card = &c;
+        const TrackSettings s = getSettings(p, track);
+        const TrackKind kind = trackKind(p, track);
+        const bool bongo = kind == TrackKind::Bongo;
         row = clampInt(row, 0, kTrackRowCount - 1);
-        col = 1;
-        view.cursorRow = row;
-        view.cursorCol = 1;
-
-        const bool slice = isSliceTrack(p, track);
-        for (int r = 0; r < kTrackRowCount; r++)
-        {
-            snprintf(view.cell[r][0], sizeof(view.cell[r][0]), "%s", kTrackRowNames[r]);
-            view.rowColor[r] = slice ? color::kSlice : (melodic ? color::kMelodic : color::kDrum);
-        }
-
-        char name[20];
-        trackDisplayName(track, name, sizeof(name));
-        snprintf(view.cell[kRowName][1], 20, "%.19s", name);
-        gibgobSoundName(getSound(p, track), name, sizeof(name));
-        // a beat-slice sample makes the track a Slice track whatever its type
-        snprintf(view.cell[kRowType][1], 20, "%s", slice ? "Slice (auto)" : (melodic ? "Melodic" : "Drum"));
-        snprintf(view.cell[kRowSound][1], 20, "%.19s", name);
-        snprintf(view.cell[kRowBaseNote][1], 20, "%s", mtNotes[s.baseNote]);
-        snprintf(view.cell[kRowLength][1], 20, "%d steps", trackSteps(p, track));
+        c.cursor = row;
+        c.track = track;
+        trackDisplayName(track, c.name, sizeof(c.name));
+        snprintf(c.kind, sizeof(c.kind), "%s", kTrackKindNames[(int)kind]);
+        c.color = kind == TrackKind::Drum      ? color::kDrum
+                  : kind == TrackKind::Bongo   ? color::kBongo
+                  : kind == TrackKind::Slice   ? color::kSlice
+                  : kind == TrackKind::Stretch ? color::kStretch
+                                               : color::kMelodic;
+        c.muted = mtProject.values.trackMute[track] != 0;
+        char name[24];
+        if (bongo)
+            snprintf(name, sizeof(name), "%s", perc::sound(track).name);
+        else
+            gibgobSoundName(getSound(p, track), name, sizeof(name));
+        char v[24];
+        setTile(c.tiles[kRowName], "Name", c.name, "Middle: rename", -1, true);
+        setTile(c.tiles[kRowType], "Track type", c.kind, "+/-: Drum, BONOBONGO, Slice, Stretch, Melodic", -1, false);
+        setTile(c.tiles[kRowSound], bongo ? "Drum synth" : "Sound", name,
+                bongo ? "Middle: its sound" : "+/-: the next one   Middle: the library", -1, true);
+        setTile(c.tiles[kRowEdit], "Edit the sound", bongo ? "BONOBONGO" : (isSampleInstrument(getSound(p, track)) ? "Sample overview" : "Synth"),
+                "Middle (or button 2): open it", -1, true);
+        setTile(c.tiles[kRowBaseNote], "Base note", mtNotes[s.baseNote], "+/-: a note   big +/-: an octave", -1, false);
+        snprintf(v, sizeof(v), "%d steps", trackSteps(p, track));
+        setTile(c.tiles[kRowLength], "Length", v, "+/-: a step   big +/-: 16, 32, 48, 64, 128",
+                trackSteps(p, track) * 100 / kMaxTrackSteps, false);
+        snprintf(v, sizeof(v), "%d", mtProject.values.trackVolume[track]);
+        setTile(c.tiles[kRowVolume], "Track volume", v, "+/-: 1   big +/-: 10", mtProject.values.trackVolume[track], false);
+        setTile(c.tiles[kRowMute], "Mute", c.muted ? "Muted" : "Playing", "+/- or Middle: mute / unmute", -1, false);
 
         if (s_importPending)
         {
             snprintf(view.mode, sizeof(view.mode), "LOADING");
             view.modeColor = color::kInstrBtn;
         }
-        snprintf(view.title, sizeof(view.title),
-                 row == kRowSound  ? "Track %d   Middle: load a sample"
-                 : row == kRowName ? "Track %d   Middle: rename"
-                                   : "Track %d",
-                 track + 1);
+        snprintf(view.title, sizeof(view.title), "%s", c.tiles[row].hint);
         if (s_naming)
         {
             snprintf(view.title, sizeof(view.title), "Rename track %d", track + 1);
@@ -399,7 +425,12 @@ void cGibGobPages::refresh()
         {
             trackDisplayName(i, s_barText[i], 11);
             view.bar.text[i] = s_barText[i];
-            view.bar.fill[i] = isMelodic(p, i) ? color::kMelodic : color::kDrum;
+            const TrackKind k = trackKind(p, i);
+            view.bar.fill[i] = k == TrackKind::Drum      ? color::kDrum
+                               : k == TrackKind::Bongo   ? color::kBongo
+                               : k == TrackKind::Slice   ? color::kSlice
+                               : k == TrackKind::Stretch ? color::kStretch
+                                                         : color::kMelodic;
             view.bar.highlighted[i] = (i == track);
         }
     }
@@ -408,6 +439,7 @@ void cGibGobPages::refresh()
         // the Chord Canopy: the chord of Shift + top `row` in the piano roll
         CanopyView& v = canopy();
         view.canopy = &v;
+        view.card = nullptr;
         const TrackSettings s = getSettings(p, track);
         const ChordFeel& f = s.feel;
         row = clampInt(row, 0, 7);
@@ -729,10 +761,21 @@ void cGibGobPages::pressMiddle()
         loadChordList();
         return;
     }
-    if (page == kPageTrack && row == kRowSound)
-        openLibrary();
-    else if (page == kPageTrack && row == kRowName)
-        startNaming();
+    if (page != kPageTrack)
+        return;
+    switch (row)
+    {
+        case kRowName: startNaming(); break;
+        case kRowSound:
+            if (perc::playsPerc(track))
+                openSoundParameters(this, track); // BONOBONGO: its drum synth
+            else
+                openLibrary();
+            break;
+        case kRowEdit: openSoundParameters(this, track); break;
+        case kRowMute: changeValue(1, false); break;
+        default: break;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -822,7 +865,11 @@ void cGibGobPages::moveCursor(int dCol, int dRow)
 {
     if (page == kPageTrack)
     {
-        row = clampInt(row + dRow, 0, kTrackRowCount - 1);
+        // the tiles: 2 columns
+        int c = row % 2, r = row / 2;
+        c = clampInt(c + dCol, 0, 1);
+        r = clampInt(r + dRow, 0, kTrackRowCount / 2 - 1);
+        row = r * 2 + c;
     }
     else
     {
@@ -915,12 +962,44 @@ void cGibGobPages::changeValue(int delta, bool big)
     switch (row)
     {
         case kRowType:
-            beginEdit(kEditType);
-            stopTrack(track);
-            setTrackType(p, track, delta > 0 ? TrackType::Melodic : TrackType::Drum);
+        {
+            // the next / previous kind it can be (Slice and Stretch need a sample)
+            const TrackKind next = nextKind(p, track, delta > 0 ? 1 : -1);
+            if (!setTrackKind(p, track, next))
+            {
+                mtPopups.show(0, "The sample is too big for that type", 2);
+                return;
+            }
+            newFileManager.setProjectStructChanged();
             break;
+        }
+        case kRowVolume:
+        {
+            uint8_t& vol = mtProject.values.trackVolume[track];
+            vol = (uint8_t)clampInt(vol + delta * (big ? 10 : 1), TRACK_VOLUME_MIN, TRACK_VOLUME_MAX);
+            engine.refreshTrackVolume();
+            newFileManager.setProjectStructChanged();
+            refresh();
+            return;
+        }
+        case kRowMute:
+        {
+            uint8_t& m = mtProject.values.trackMute[track];
+            m = m ? 0 : 1;
+            engine.muteTrack((uint8_t)track, m);
+            if (m)
+                stopTrack(track);
+            newFileManager.setProjectStructChanged();
+            refresh();
+            return;
+        }
         case kRowSound:
         {
+            if (perc::playsPerc(track))
+            {
+                mtPopups.show(0, "BONOBONGO: Middle opens its drum synth", 1);
+                return;
+            }
             int instr = getSound(p, track);
             for (int tries = 0; tries < kTotalInstrumentsCount; tries++)
             {
@@ -973,12 +1052,21 @@ void cGibGobPages::goBack()
     mtInterface.deactivateModule(this);
     if (origin == kFromPianoRoll)
         mtInterface.activateModule(&pianoRoll, (uint32_t)t);
+    else if (origin == kFromSample)
+        mtInterface.activateModule(&gibgobSample, (uint32_t)t);
     else
         mtInterface.activateModule(&gibgobHome, homeOptions(t));
 }
 
 void cGibGobPages::backToInstrumentEditor()
 {
+    // a sample track: its sample overview (synths and MIDI: their own pages)
+    if (isSampleInstrument(mtProject.values.lastUsedInstrument))
+    {
+        mtInterface.deactivateModule(this);
+        mtInterface.activateModule(&gibgobSample, (uint32_t)track);
+        return;
+    }
     // the first synth-parameters page for the instrument being edited
 #if GUI_HANDLE_SYNTH
     if (mtProject.values.lastUsedInstrument >= SYNTH_INSTRUMENTS_START_IDX)

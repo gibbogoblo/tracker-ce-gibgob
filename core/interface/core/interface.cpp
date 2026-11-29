@@ -7,6 +7,7 @@
 #include "gibgob/gibgobSynth.h"
 #include "gibgob/gibgobLibrary.h"
 #include "gibgob/gibgobSong.h"
+#include "gibgob/gibgobSample.h"
 #include "gibgob/gibgobPerc.h"
 #include "gibgob/MelodicTrack.h"
 #include <string.h>
@@ -65,7 +66,7 @@ extern uint8_t isAudioOutMuted();
 //=======================================================================
 //=======================================================================
 
-const uint8_t Interface::modulesCount = 22;
+const uint8_t Interface::modulesCount = 23;
 const hModule Interface::modules[modulesCount] = {
     &projectEditor,    // 0
     &sampleImporter,   // 1
@@ -88,7 +89,8 @@ const hModule Interface::modules[modulesCount] = {
     &gibgobSynth,       // 18  GibGob OS synth editor (synths with the GibGob layout)
     &gibgobLibrary,     // 19  GibGob OS sample library (track assign)
     &gibgobSong,        // 20  GibGob OS song mode (the song as clips)
-    &gibgobPerc,        // 21  GibGob OS PERC editor (a PERC track's drum synth)
+    &gibgobPerc,        // 21  GibGob OS BONOBONGO editor (a BONOBONGO track's drum synth)
+    &gibgobSample,      // 22  GibGob OS sample overview (a sample track's sound)
 };
 
 const uint8_t Interface::modulesButtonsCount = 11;
@@ -102,7 +104,7 @@ const uint32_t Interface::modulesButtons[modulesButtonsCount][3] = {
     { interfaceButtonSampleEdit, 6, 0 },
     { interfaceButtonSampleRec, 8, 0 },
     { interfaceButtonSampleLoad, 1, 0 },
-    { interfaceButtonSong, 4, 0 },
+    { interfaceButtonSong, 20, 0 }, // GibGob OS: song mode
     { interfaceButtonConfig, 7, 0 },
 };
 

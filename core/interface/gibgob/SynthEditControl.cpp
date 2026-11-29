@@ -427,7 +427,10 @@ void drawSampleView(const SynthView& v, int x1, int y1, int x2, int y2, const Fo
         draw::dots(light, n);
     }
     char info[20];
-    snprintf(info, sizeof(info), j ? "%d fireflies" : "%d grains", n);
+    if (gv.caption != nullptr)
+        snprintf(info, sizeof(info), "%s", gv.caption);
+    else
+        snprintf(info, sizeof(info), j ? "%d fireflies" : "%d grains", n);
     draw::color(j ? jungle::kSoft : L->dim);
     draw::text(x2 - 10, y2 - 12, f.small, OPT_CENTERY | OPT_RIGHTX, info);
 }

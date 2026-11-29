@@ -3,6 +3,8 @@
 #include "FT812.h"
 #include "display.h"
 
+#include <stdio.h>
+
 namespace gibgob
 {
 
@@ -14,6 +16,81 @@ constexpr int kTop = kInfoY + kInfoH + 4;
 constexpr int kBottom = kBottomBarY - 6;
 constexpr int kHeaderH = 22;
 } // namespace
+
+// the track settings: a wavy band in the track's colour with its number and name, then the tiles
+static void drawTrackCard(const TrackCardView& c, const TableView& v, int fRegular, int fBold)
+{
+    draw::color(color::kBg);
+    draw::rect(0, kScreenTop, kScreenW - 1, kScreenTop + kScreenH - 1);
+    drawInfoStrip(10, v.title, v.mode, v.modeColor, v.params, v.selectedParam, fRegular, fBold);
+
+    // the band
+    constexpr int bandTop = kInfoY + kInfoH + 6, bandH = 64;
+    const uint32_t band = c.muted ? 0x3C3C46 : c.color;
+    {
+        constexpr int kPts = 17;
+        int16_t xy[2 * kPts];
+        for (int i = 0; i < kPts; i++)
+        {
+            xy[2 * i] = (int16_t)(i * 50);
+            xy[2 * i + 1] = (int16_t)(bandTop + bandH - 10 + (i % 2 ? 4 : -4) + (i % 4 == 1 ? 2 : 0));
+        }
+        draw::color(scaleColor(band, 45, 100));
+        draw::rect(0, bandTop, kScreenW - 1, bandTop + bandH - 14);
+        draw::fillUnder(xy, kPts, 0, bandTop + bandH - 18, kScreenW - 1, bandTop + bandH);
+        draw::color(band);
+        draw::lineWidth(40);
+        draw::lineStrip(xy, kPts);
+        draw::lineWidth(16);
+    }
+    char num[4];
+    snprintf(num, sizeof(num), "%d", c.track + 1);
+    draw::color(band);
+    draw::roundRect(14, bandTop + 8, 58, bandTop + bandH - 20, 10);
+    draw::color(color::kTextDark);
+    draw::text(36, bandTop + (bandH - 12) / 2, 30, OPT_CENTER, num);
+    draw::color(color::kText);
+    draw::text(72, bandTop + (bandH - 12) / 2, 30, OPT_CENTERY, c.name);
+    draw::color(band);
+    draw::text(kScreenW - 18, bandTop + (bandH - 12) / 2, fBold, OPT_CENTERY | OPT_RIGHTX, c.kind);
+
+    // the tiles: 2 columns, 4 rows
+    constexpr int top = bandTop + bandH + 6, bottom = kBottomBarY - 8;
+    constexpr int gap = 8, colW = (kScreenW - 20 - gap) / 2;
+    constexpr int rowH = (bottom - top - 3 * gap) / 4;
+    for (int i = 0; i < TrackCardView::kTiles; i++)
+    {
+        const TrackCardView::Tile& t = c.tiles[i];
+        const int x1 = 10 + (i % 2) * (colW + gap), y1 = top + (i / 2) * (rowH + gap);
+        const int x2 = x1 + colW, y2 = y1 + rowH;
+        const bool sel = i == c.cursor;
+        if (sel)
+        {
+            draw::color(band);
+            draw::roundRect(x1 - 3, y1 - 3, x2 + 3, y2 + 3, 12);
+        }
+        draw::color(sel ? 0x2E2E3A : color::kPanel);
+        draw::roundRect(x1, y1, x2, y2, 10);
+        draw::color(sel ? band : color::kTextDim);
+        draw::text(x1 + 14, y1 + 14, fRegular, OPT_CENTERY, t.label);
+        draw::color(color::kText);
+        draw::text(x1 + 14, y1 + rowH / 2 + 6, fBold, OPT_CENTERY, t.value);
+        if (t.fill >= 0)
+        {
+            const int bx1 = x1 + colW / 2, bx2 = x2 - 14, by = y1 + rowH / 2 + 2;
+            draw::color(color::kLine);
+            draw::roundRect(bx1, by, bx2, by + 8, 4);
+            draw::color(band);
+            draw::roundRect(bx1, by, bx1 + 8 + (bx2 - bx1 - 8) * t.fill / 100, by + 8, 4);
+        }
+        if (t.action)
+        {
+            draw::color(sel ? band : color::kTextDim);
+            draw::text(x2 - 14, y1 + 14, fRegular, OPT_CENTERY | OPT_RIGHTX, ">");
+        }
+    }
+    drawBottomBar(v.bar, fBold);
+}
 
 TableControl::TableControl(strControlProperties* properties)
   : cDisplayControl(controlIdGibGobTable, 1)
@@ -44,6 +121,19 @@ void TableControl::update()
         {
             draw::setLighten(view->shift);
             drawChordCanopy(*view->canopy, fRegular, fBold);
+            if (view->shift)
+                drawShiftBorder();
+        }
+        draw::end();
+        return;
+    }
+    if (view->card != nullptr && !view->keyboard)
+    {
+        draw::begin(kDrawBudget);
+        if (!drawHelp(view->help, fRegular, fBold))
+        {
+            draw::setLighten(view->shift);
+            drawTrackCard(*view->card, *view, fRegular, fBold);
             if (view->shift)
                 drawShiftBorder();
         }

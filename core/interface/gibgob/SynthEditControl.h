@@ -89,6 +89,8 @@ struct SynthGrainView
     // recording into the sample (Rec): the picture is the take so far
     bool recording;
     float recSeconds, recMaxSeconds, recLevel;
+    // shown in the corner instead of the grain count (the sample overview: the play mode)
+    const char* caption; // (zeroed with the rest: nullptr)
 };
 
 struct SynthView

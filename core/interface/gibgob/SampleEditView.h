@@ -1,0 +1,122 @@
+#ifndef GIBGOB_SAMPLEEDITVIEW_H_
+#define GIBGOB_SAMPLEEDITVIEW_H_
+
+// GibGob OS sample overview: a sample track's sound on the synth editor's screen (SynthEditControl),
+// button 2 on a sample track. The stock Sample Playback and instrument parameter pages in one place.
+// No hardware here: the module (fGibGobSample.cpp) fills a SampleInfo with every value's text and
+// the pictures' numbers; gibgob-tests/screen_test.cpp draws every page from a made-up one.
+//
+// The pages (top buttons): Main (the play modes | track type, volume, pan, sends), Play (the sample
+// with its points, tune; the mode's own: slices, stretch, grains), Filter (off, low, high, band
+// pass, comb), Amp (the amp envelope), LFO (on a target), Env (an envelope on a target), FX (sends,
+// drive, bit depth), Sample (load, the sample editor, init, Go Ape).
+
+#include "gibgob/SynthEditControl.h"
+#include "gibgob/SynthLayout.h"
+
+namespace gibgob
+{
+namespace sampleui
+{
+
+// the values (parameter ids on the pages)
+enum Item : int16_t
+{
+    iStart = 0,
+    iEnd,
+    iLoop1,
+    iLoop2,
+    iTune,
+    iFine,
+    iGlide,
+    iSlices,
+    iPlayThru,
+    iStretchSteps,
+    iGrain,
+    iGranShape,
+    iGranLoop,
+    iGranPos,
+    iFilterType,
+    iCutoff,
+    iReso,
+    iAmpOn,
+    iAttack,
+    iDecay,
+    iSustain,
+    iRelease,
+    iAmpAmount,
+    iLfoTarget,
+    iLfoOn,
+    iLfoShape,
+    iLfoRate,
+    iLfoAmount,
+    iEnvTarget,
+    iEnvOn,
+    iEnvAttack,
+    iEnvDecay,
+    iEnvSustain,
+    iEnvRelease,
+    iEnvAmount,
+    iReverb,
+    iDelay,
+    iDrive,
+    iBits,
+    iVolume,
+    iPan,
+    kItemCount
+};
+
+// the play modes on the Main page, in list order
+constexpr int kModeCount = 7;
+extern const char* const kModeNames[kModeCount];
+extern const uint8_t kModeValues[kModeCount]; // their instrumentPlayMode values
+
+// a mode's own values (Play page): which ones
+enum ModeGroup : uint8_t
+{
+    kModePlain = 0, // one shot
+    kModeLoop,      // loops: the loop points
+    kModeSlice,
+    kModeStretch,
+    kModeGranular,
+};
+
+// the pages for a mode (the Play page differs)
+void buildModel(synthui::SynthModel& m, int modeGroup);
+
+struct Info
+{
+    int track = 0;
+    int modeGroup = kModePlain;
+    int modeIndex = 0; // the play mode in kModeNames
+    const char* sampleName = "";
+    const char* kindName = ""; // "Drum", "Stretch" ...
+    // every value: label, text, bar (the module's own wording)
+    SynthCellText item[kItemCount];
+    // Main page: the track type; Sample page: load, the sample editor, revert, init, Go Ape, its amount
+    SynthCellText trackType, load, editor, revert, init, goApe, apeAmount;
+    // the pictures
+    float amp[4] = { 0, 0, 1, 0 }; // attack, decay, release lengths 0..1, sustain level
+    float env[4] = { 0, 0, 1, 0 };
+    float cutoff = 1, reso = 0;
+    int filterType = 0; // 0 low, 1 high, 2 band, 3 comb
+    bool filterOn = false;
+    float lfoShape = 1, lfoCycles = 2;
+    bool hasSample = false;
+    uint8_t peaks[SynthGrainView::kBins] = { 0 };
+    float marks[SynthGrainView::kMaxHeads] = { 0 }; // start, end (loop points)
+    int markCount = 0;
+    bool shift = false;
+    bool comparing = false;
+    const char* message = "";
+    char (*tabNames)[10] = nullptr; // where the tab names are kept (8)
+};
+
+void fillView(SynthView& v, const synthui::SynthModel& m, int page, int view, int cursor, const Info& info);
+
+extern const char* const kTools[8];
+
+} // namespace sampleui
+} // namespace gibgob
+
+#endif

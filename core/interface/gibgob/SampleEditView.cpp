@@ -1,0 +1,316 @@
+// GibGob OS sample overview pages (SampleEditView.h).
+#include "gibgob/SampleEditView.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
+
+namespace gibgob
+{
+namespace sampleui
+{
+
+using namespace synthui;
+
+const char* const kTools[8] = { "INIT", "GO APE", "", "", "COMPARE", "REVERT", "", "BACK" };
+const char* const kModeNames[kModeCount] = { "One shot", "Loop", "Loop backward", "Ping-pong", "Slice", "Stretch", "Granular" };
+// instrumentPlayMode: single shot 0, loop forward 1, backward 2, ping-pong 3, beat slice 5, stretch 8, granular 7
+const uint8_t kModeValues[kModeCount] = { 0, 1, 2, 3, 5, 8, 7 };
+
+namespace
+{
+int clampi(int v, int lo, int hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+void upper(char* out, int len, const char* in)
+{
+    int i = 0;
+    for (; in && in[i] && i < len - 1; i++)
+        out[i] = (char)toupper((unsigned char)in[i]);
+    out[i] = 0;
+}
+
+// the names that give a row its role (SynthLayout's roleFromName): envelopes, filter, LFO
+const char* const kNames[kItemCount] = {
+    "Start",    "End",       "Loop start", "Loop end", "Tune",     "Fine tune", "Glide",     "Slices",
+    "Play thru", "Steps",    "Grain",      "Window",   "Grain loop", "Position", "Type",     "Cutoff",
+    "Resonance", "Envelope", "Attack",     "Decay",    "Sustain",  "Release",   "Amount",    "Target",
+    "LFO",       "Shape",    "Rate",       "Amount",   "Target",   "Envelope",  "Attack",    "Decay",
+    "Sustain",   "Release",  "Amount",     "Reverb",   "Delay",    "Drive",     "Bit depth", "Volume",
+    "Pan",
+};
+static_assert(sizeof(kNames) / sizeof(kNames[0]) == kItemCount, "a name for every value");
+
+bool isEnumItem(int id)
+{
+    switch (id)
+    {
+        case iPlayThru:
+        case iGranShape:
+        case iGranLoop:
+        case iFilterType:
+        case iAmpOn:
+        case iLfoTarget:
+        case iLfoOn:
+        case iLfoShape:
+        case iLfoRate:
+        case iEnvTarget:
+        case iEnvOn: return true;
+        default: return false;
+    }
+}
+
+void add(SynthModel& m, int page, const char* name, const int16_t* ids, int count)
+{
+    const char* names[kMaxRows];
+    bool en[kMaxRows];
+    for (int i = 0; i < count && i < kMaxRows; i++)
+    {
+        names[i] = ids[i] >= 0 && ids[i] < kItemCount ? kNames[ids[i]] : "Sample";
+        en[i] = ids[i] >= 0 ? isEnumItem(ids[i]) : true;
+    }
+    addGroup(m, page, name, ids, names, en, count < kMaxRows ? count : kMaxRows);
+}
+
+void title(SynthModel& m, int page, const char* t)
+{
+    snprintf(m.page[page].title, sizeof(m.page[page].title), "%s", t);
+}
+} // namespace
+
+void buildModel(SynthModel& m, int modeGroup)
+{
+    clearModel(m);
+    snprintf(m.theme, sizeof(m.theme), "Sample");
+    title(m, kPageMain, "Play mode");
+    {
+        // the sample (its picture across the top), its points and tuning; then the mode's own
+        title(m, kPageOsc, "Play");
+        int16_t ids[8];
+        int n = 0;
+        ids[n++] = kItemSampleFirst;
+        ids[n++] = iStart;
+        ids[n++] = iEnd;
+        if (modeGroup == kModeLoop)
+        {
+            ids[n++] = iLoop1;
+            ids[n++] = iLoop2;
+        }
+        add(m, kPageOsc, "Sample", ids, n);
+        const int16_t tune[3] = { iTune, iFine, iGlide };
+        add(m, kPageOsc, "Tune", tune, 3);
+        if (modeGroup == kModeSlice)
+        {
+            const int16_t s[2] = { iSlices, iPlayThru };
+            add(m, kPageOsc, "Slices", s, 2);
+        }
+        else if (modeGroup == kModeStretch)
+        {
+            const int16_t s[2] = { iStretchSteps, iGrain };
+            add(m, kPageOsc, "Stretch", s, 2);
+        }
+        else if (modeGroup == kModeGranular)
+        {
+            const int16_t s[4] = { iGrain, iGranShape, iGranLoop, iGranPos };
+            add(m, kPageOsc, "Grains", s, 4);
+        }
+    }
+    {
+        title(m, kPageFilter, "Filter");
+        const int16_t f[3] = { iFilterType, iCutoff, iReso };
+        add(m, kPageFilter, "Filter", f, 3);
+    }
+    {
+        title(m, kPageAmp, "Amp");
+        const int16_t a[6] = { iAttack, iDecay, iSustain, iRelease, iAmpOn, iAmpAmount };
+        add(m, kPageAmp, "Amp envelope", a, 6);
+    }
+    {
+        title(m, kPageLfo, "LFO");
+        const int16_t l[5] = { iLfoTarget, iLfoOn, iLfoShape, iLfoRate, iLfoAmount };
+        add(m, kPageLfo, "LFO", l, 5);
+    }
+    {
+        title(m, kPageEnv, "Env");
+        const int16_t e[7] = { iEnvAttack, iEnvDecay, iEnvSustain, iEnvRelease, iEnvTarget, iEnvOn, iEnvAmount };
+        add(m, kPageEnv, "Envelope", e, 7);
+    }
+    {
+        title(m, kPageFx, "FX");
+        const int16_t sends[2] = { iReverb, iDelay };
+        const int16_t colour[2] = { iDrive, iBits };
+        add(m, kPageFx, "Sends", sends, 2);
+        add(m, kPageFx, "Colour", colour, 2);
+    }
+    title(m, kPagePatch, "Sample");
+    finishModel(m);
+    m.valid = true;
+    m.engineCount = kModeCount; // Main: the play modes, one row each
+    m.engineFirst = 0;
+}
+
+void fillView(SynthView& v, const SynthModel& m, int page, int view, int cursor, const Info& info)
+{
+    const PageModel& pm = m.page[page];
+    const int views = (page == kPageMain || page == kPagePatch) ? 1 : (pm.viewCount ? pm.viewCount : 1);
+    view = clampi(view, 0, views - 1);
+    layoutPage(m, page, view, v.layout);
+    const ViewLayout& l = v.layout;
+    v.cursor = l.cellCount ? clampi(cursor, 0, l.cellCount - 1) : 0;
+    v.shift = info.shift;
+    v.editing = true;
+    v.cute = v.jungle = v.angelic = false;
+    v.look = kLookY2k;
+
+    {
+        char kind[12];
+        upper(kind, sizeof(kind), info.kindName);
+        snprintf(v.synthName, sizeof(v.synthName), "SAMPLE %.12s", kind);
+        char name[24];
+        upper(name, sizeof(name), info.hasSample ? info.sampleName : "no sample");
+        snprintf(v.headerInfo, sizeof(v.headerInfo), "TRK %d // %.20s", info.track + 1, name);
+    }
+    if (views > 1)
+        snprintf(v.pageText, sizeof(v.pageText), "%d/%d", view + 1, views);
+    else
+        v.pageText[0] = 0;
+    if (info.comparing)
+        snprintf(v.title, sizeof(v.title), "COMPARE: as opened");
+    else
+        snprintf(v.title, sizeof(v.title), "%s", pm.title[0] ? pm.title : kPageNames[page]);
+
+    // the pictures
+    v.grains = SynthGrainView();
+    v.grains.hasSample = info.hasSample;
+    v.grains.caption = kModeNames[clampi(info.modeIndex, 0, kModeCount - 1)];
+    memcpy(v.grains.peaks, info.peaks, sizeof(v.grains.peaks));
+    v.grains.heads = (uint8_t)clampi(info.markCount, 0, SynthGrainView::kMaxHeads);
+    for (int k = 0; k < v.grains.heads; k++)
+        v.grains.head[k] = info.marks[k];
+    for (int p = 0; p < l.panelCount; p++)
+    {
+        v.panelTitle[p][0] = 0;
+        v.panelInfo[p][0] = 0;
+        memset(&v.graph[p], 0, sizeof(v.graph[p]));
+        v.graph[p].handle = -1;
+        const PanelPos& pp = l.panel[p];
+        if (pp.group < 0 || pp.group >= pm.groupCount)
+            continue;
+        const Group& g = pm.groups[pp.group];
+        upper(v.panelTitle[p], sizeof(v.panelTitle[p]), g.name[0] ? g.name : pm.title);
+        SynthGraph& gr = v.graph[p];
+        if (g.graph == kGraphEnv)
+        {
+            const float* e = page == kPageAmp ? info.amp : info.env;
+            gr.a = e[0];
+            gr.d = e[1];
+            gr.s = e[2];
+            gr.r = e[3];
+        }
+        else if (g.graph == kGraphFilter)
+        {
+            gr.cutoff = info.cutoff;
+            gr.reso = info.reso;
+            gr.filterType = (uint8_t)clampi(info.filterType, 0, 3);
+            snprintf(v.panelInfo[p], sizeof(v.panelInfo[p]), "%s", info.item[iFilterType].value);
+        }
+        else if (g.graph == kGraphLfo)
+        {
+            gr.shape = info.lfoShape;
+            gr.cycles = info.lfoCycles;
+            snprintf(v.panelInfo[p], sizeof(v.panelInfo[p]), "%s", info.item[iLfoTarget].value);
+        }
+        if (g.graph == kGraphEnv && page == kPageEnv)
+            snprintf(v.panelInfo[p], sizeof(v.panelInfo[p]), "%s", info.item[iEnvTarget].value);
+    }
+    v.hint[0] = 0;
+    v.pathText[0] = 0;
+    v.warn = false;
+    if (l.style == kStyleMain)
+    {
+        snprintf(v.panelTitle[0], sizeof(v.panelTitle[0]), "PLAY MODE");
+        snprintf(v.panelTitle[1], sizeof(v.panelTitle[1]), "TRACK SOUND");
+        snprintf(v.pathText, sizeof(v.pathText), "Middle on a mode: play the sample that way");
+        snprintf(v.hint, sizeof(v.hint), "Slice / Stretch: the track becomes that type");
+    }
+    else if (l.style == kStylePatch)
+    {
+        snprintf(v.panelTitle[0], sizeof(v.panelTitle[0]), "THE SAMPLE");
+        snprintf(v.panelTitle[1], sizeof(v.panelTitle[1]), "INIT / GO APE");
+        snprintf(v.hint, sizeof(v.hint), "Middle: do it");
+    }
+
+    for (int i = 0; i < l.cellCount; i++)
+    {
+        const CellPos& c = l.cell[i];
+        SynthCellText& t = v.cells[i];
+        memset(&t, 0, sizeof(t));
+        t.fill = -1;
+        if (isEngineItem(c.id))
+        {
+            const int k = c.id - kItemEngineFirst;
+            snprintf(t.label, sizeof(t.label), "%s", k < kModeCount ? kModeNames[k] : "");
+            t.lit = k == info.modeIndex;
+            continue;
+        }
+        if (isSampleItem(c.id))
+        {
+            snprintf(t.label, sizeof(t.label), "Sample");
+            snprintf(t.value, sizeof(t.value), "%.15s", info.hasSample ? info.sampleName : "-");
+            continue;
+        }
+        const SynthCellText* src = nullptr;
+        switch (c.id)
+        {
+            case kItemVoices: src = &info.trackType; break;
+            case kItemGain: src = &info.item[iVolume]; break;
+            case kItemPan: src = &info.item[iPan]; break;
+            case kItemReverb: src = &info.item[iReverb]; break;
+            case kItemDelay: src = &info.item[iDelay]; break;
+            case kItemLoad: src = &info.load; break;
+            case kItemSave: src = &info.editor; break;
+            case kItemSaveAs: src = &info.revert; break;
+            case kItemInit: src = &info.init; break;
+            case kItemGoApe: src = &info.goApe; break;
+            case kItemApeAmount: src = &info.apeAmount; break;
+            default: src = c.id >= 0 && c.id < kItemCount ? &info.item[c.id] : nullptr; break;
+        }
+        if (src != nullptr)
+            t = *src;
+        else
+            snprintf(t.label, sizeof(t.label), "?");
+    }
+
+    for (int k = 0; k < 4; k++)
+    {
+        const int c = l.quick[k];
+        v.quickActive[k] = (c >= 0 && c == v.cursor);
+        if (c < 0 || c >= l.cellCount)
+        {
+            v.quick[k].label[0] = v.quick[k].value[0] = 0;
+            continue;
+        }
+        abbreviate(v.cells[c].label, v.quick[k].label, (int)sizeof(v.quick[k].label) - 1);
+        if (l.cell[c].kind == kCellAction)
+            v.quick[k].value[0] = 0;
+        else
+            snprintf(v.quick[k].value, sizeof(v.quick[k].value), "%.9s", v.cells[c].value);
+    }
+
+    // the tabs: the page names, or with Shift the tools
+    for (int i = 0; i < 8; i++)
+    {
+        const char* t = m.page[i].title;
+        const bool own = i > kPageMain && t[0] && strlen(t) <= 6;
+        if (info.tabNames != nullptr)
+            upper(info.tabNames[i], sizeof(info.tabNames[i]), own ? t : kPageNames[i]);
+        v.tabText[i] = v.shift ? kTools[i] : (info.tabNames != nullptr ? info.tabNames[i] : kPageNames[i]);
+        v.tabOn[i] = v.shift ? (i == 4 && info.comparing) : (i == page);
+    }
+    snprintf(v.message, sizeof(v.message), "%s", info.message ? info.message : "");
+}
+
+} // namespace sampleui
+} // namespace gibgob
