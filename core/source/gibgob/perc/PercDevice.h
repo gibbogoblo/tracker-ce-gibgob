@@ -2,15 +2,14 @@
 #ifndef GIBGOB_PERC_DEVICE_H_
 #define GIBGOB_PERC_DEVICE_H_
 
-// The Mini side of PERC (Perc.h): the one engine, which drum tracks play it, the project's PERC file
+// The Mini side of BONOBONGO (Perc.h): the one engine, which tracks play it, the project's file
 // (perc.bin, next to the synth patches) and the audio.
 //
-// PERC mode is the project's: the drum overview shows either the sample drums or PERC (long press
-// Rec there switches). In PERC mode a drum track plays its PERC voice (the track's sample is left
-// alone, its steps stay) unless the track's Source is set to Sample (a one-shot track among the PERC
-// ones). Slice tracks and melodic tracks never play PERC.
+// BONOBONGO is a track type (TrackType::Bongo, per pattern like the others): a BONOBONGO track's
+// steps play its voice. Each of the 8 tracks has its own voice and sound for the whole project.
 
 #include "gibgob/perc/Perc.h"
+#include "mtSequencer.h"
 
 #include <stdint.h>
 
@@ -22,13 +21,12 @@ namespace perc
 // once, when the UI starts (the hook into the note engine)
 void init();
 
-bool modeOn();
-// switching on the first time in a project gives the drum tracks kick, snare, hat and cowbell
-void setMode(bool on);
-// a drum track's source in PERC mode: true = PERC (the default), false = its sample
-bool trackSource(int track);
-void setTrackSource(int track, bool perc);
-// does this track play PERC now (mode on, a drum track, not a slice track, source PERC)
+// a track just became a BONOBONGO track: the first time, it gets kick, snare, hat or cowbell
+void becameBongo(int track);
+// a project from before BONOBONGO was a track type: the pattern's drum tracks become BONOBONGO
+// tracks (true: something changed; call when a pattern is opened)
+bool migratePattern(Sequencer::strPattern* p);
+// does this track play BONOBONGO (its type is BONOBONGO)
 bool playsPerc(int track);
 
 // the track's sound (UI thread; the audio interrupt is held off while it changes)

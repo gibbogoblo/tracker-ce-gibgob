@@ -112,8 +112,11 @@ class AudioFilterStateVariable : public AudioStream
     {
         kFilterTypeLowPass = 0,
         kFilterTypeHighPass,
-        kFilterTypeBandPass
+        kFilterTypeBandPass,
+        kFilterTypeComb, // GibGob OS: a feedback comb (cutoff: its pitch 40 Hz .. 10 kHz, resonance: feedback)
     };
+    void update_comb(const int16_t* in, int16_t* out);
+    void* combState = nullptr; // its delay line (filter_variable.cpp's pool, in the external memory)
 
     static float filterFreq[kFrequencyLookupSize];
     static int32_t filterFmult[kFrequencyLookupSize];

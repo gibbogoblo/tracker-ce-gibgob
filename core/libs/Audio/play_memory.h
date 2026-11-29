@@ -240,6 +240,7 @@ class AudioPlayMemory : public AudioStream
     void playBeatSlice(uint8_t instrIdx, int8_t note);
     void playGranular(uint8_t instrIdx, int8_t note);
     void playWavetable(uint8_t instrIdx, int8_t note);
+    void playStretch(uint8_t instrIdx, int8_t note); // GibGob OS (play_memory_stretch.cpp)
     // UPDATE OBSLUGA OGÓLNA
 
     // UPDATE Z PODZIALEM NA TRYBY
@@ -251,6 +252,7 @@ class AudioPlayMemory : public AudioStream
     audio_block_t* updateBeatSlice();
     audio_block_t* updateGranular();
     audio_block_t* updateWavetable();
+    audio_block_t* updateStretch();
 
     // singleShot
     audio_block_t* updateSingleShotNormal();

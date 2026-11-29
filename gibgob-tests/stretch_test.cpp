@@ -1,0 +1,114 @@
+// GibGob OS: the Stretch play mode's core (libs/Audio/stretch_core.h): the tempo sets how long the
+// sample lasts, the note its pitch; the level stays steady (no grain flutter).
+#include "stretch_core.h"
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+static int failures = 0;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
+
+// the pitch by autocorrelation (the grains' seams don't fool it like counting zero crossings would)
+static double freqOf(const std::vector<int16_t>& x, size_t from, size_t to)
+{
+    double best = -1;
+    int bestLag = 0;
+    std::vector<double> r(400, 0);
+    for (int lag = 20; lag < 400; lag++)
+    {
+        double num = 0, d0 = 0, d1 = 0;
+        for (size_t i = from; i + lag < to && i < from + 8000; i++)
+        {
+            num += (double)x[i] * x[i + lag];
+            d0 += (double)x[i] * x[i];
+            d1 += (double)x[i + lag] * x[i + lag];
+        }
+        r[lag] = num / sqrt(d0 * d1 + 1);
+        if (r[lag] > best && lag > 25 && r[lag] > r[lag - 1])
+        {
+            best = r[lag];
+            bestLag = lag;
+        }
+        if (best > 0.9 && r[lag] < best - 0.2)
+            break; // the first strong peak
+    }
+    const double a = r[bestLag - 1], b = r[bestLag], c = r[bestLag + 1];
+    const double shift = (a - 2 * b + c) != 0 ? 0.5 * (a - c) / (a - 2 * b + c) : 0;
+    return 44100.0 / (bestLag + shift);
+}
+
+// the level in 10 ms windows: how much it wobbles (max / min)
+static double wobble(const std::vector<int16_t>& x, size_t from, size_t to)
+{
+    double lo = 1e9, hi = 0;
+    for (size_t w = from; w + 441 <= to; w += 441)
+    {
+        double e = 0;
+        for (size_t i = w; i < w + 441; i++)
+            e += (double)x[i] * x[i];
+        e = sqrt(e / 441);
+        lo = fmin(lo, e);
+        hi = fmax(hi, e);
+    }
+    return hi / fmax(lo, 1);
+}
+
+static std::vector<int16_t> run(const std::vector<int16_t>& src, float speed, float pitch, uint32_t grain)
+{
+    StretchCore c;
+    c.start(src.data(), 0, (uint32_t)src.size(), grain);
+    std::vector<int16_t> out;
+    int16_t buf[128];
+    for (int guard = 0; guard < 100000; guard++)
+    {
+        const bool more = c.render(buf, 128, speed, pitch);
+        out.insert(out.end(), buf, buf + 128);
+        if (!more)
+            break;
+    }
+    return out;
+}
+
+int main()
+{
+    // one second of a 440 Hz tone
+    std::vector<int16_t> src(44100);
+    for (size_t i = 0; i < src.size(); i++)
+        src[i] = (int16_t)(12000 * sin(2 * M_PI * 440 * i / 44100.0));
+
+    // half speed: twice as long, the same pitch, a steady level
+    std::vector<int16_t> slow = run(src, 0.5f, 1.0f, 2048);
+    printf("half speed: %.2f s, %.0f Hz, level wobble %.3f\n", slow.size() / 44100.0, freqOf(slow, 4410, slow.size() - 4410),
+           wobble(slow, 4410, slow.size() - 4410));
+    CHECK(fabs(slow.size() / 44100.0 - 2.0) < 0.01);
+    CHECK(fabs(freqOf(slow, 4410, slow.size() - 4410) - 440) < 5);
+    CHECK(wobble(slow, 4410, slow.size() - 4410) < 1.35);
+
+    // double speed: half as long
+    std::vector<int16_t> fast = run(src, 2.0f, 1.0f, 2048);
+    printf("double speed: %.2f s, %.0f Hz, level wobble %.3f\n", fast.size() / 44100.0, freqOf(fast, 2205, fast.size() - 2205), wobble(fast, 2205, fast.size() - 2205));
+    CHECK(fabs(fast.size() / 44100.0 - 0.5) < 0.01);
+    CHECK(fabs(freqOf(fast, 2205, fast.size() - 2205) - 440) < 5);
+
+    // an octave up at the sample's own speed: the same length, twice the pitch
+    std::vector<int16_t> up = run(src, 1.0f, 2.0f, 2048);
+    printf("octave up: %.2f s, %.0f Hz\n", up.size() / 44100.0, freqOf(up, 4410, up.size() - 4410));
+    CHECK(fabs(up.size() / 44100.0 - 1.0) < 0.01);
+    CHECK(fabs(freqOf(up, 4410, up.size() - 4410) - 880) < 10);
+
+    // a hit's attack stays sharp: the first sample of a click is there at once
+    std::vector<int16_t> click(4410, 0);
+    for (int i = 0; i < 200; i++)
+        click[i] = (int16_t)(20000 * exp(-i / 40.0));
+    std::vector<int16_t> c = run(click, 0.5f, 1.0f, 1024);
+    CHECK(c[0] > 15000);
+
+    // an empty range plays nothing and ends
+    StretchCore e;
+    e.start(src.data(), 100, 100, 2048);
+    int16_t b[128];
+    CHECK(!e.render(b, 128, 1, 1) && b[0] == 0);
+
+    printf(failures ? "stretch_test: %d FAILED\n" : "stretch_test: all passed\n", failures);
+    return failures != 0;
+}

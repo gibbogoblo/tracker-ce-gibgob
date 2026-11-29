@@ -91,8 +91,9 @@ void itemText(int item, const pc::Sound& s, const Info& info, SynthCellText& t)
     switch (item)
     {
         case kItemVoices:
-            snprintf(t.label, sizeof(t.label), "Source");
-            snprintf(t.value, sizeof(t.value), "%s", info.sourcePerc ? "BONOBONGO" : "Sample");
+            // +/- here: the track becomes another kind (Drum, Slice, ...)
+            snprintf(t.label, sizeof(t.label), "Track type");
+            snprintf(t.value, sizeof(t.value), "BONOBONGO");
             break;
         case kItemDelay:
             snprintf(t.label, sizeof(t.label), "Hat");
@@ -227,7 +228,7 @@ void fillView(SynthView& v, const SynthModel& m, int page, int view, int cursor,
     {
         char name[16];
         upper(name, sizeof(name), s.name);
-        snprintf(v.headerInfo, sizeof(v.headerInfo), "TRK %d // %.13s%s", info.track + 1, name, info.sourcePerc ? "" : " (SAMPLE)");
+        snprintf(v.headerInfo, sizeof(v.headerInfo), "TRK %d // %.13s", info.track + 1, name);
     }
     if (views > 1)
         snprintf(v.pageText, sizeof(v.pageText), "%d/%d", view + 1, views);
@@ -261,13 +262,7 @@ void fillView(SynthView& v, const SynthModel& m, int page, int view, int cursor,
         snprintf(v.panelTitle[0], sizeof(v.panelTitle[0]), "VOICE TYPE");
         snprintf(v.panelTitle[1], sizeof(v.panelTitle[1]), "TRACK SOUND");
         snprintf(v.pathText, sizeof(v.pathText), "Middle on a type: change to it");
-        if (info.sourcePerc)
-            snprintf(v.hint, sizeof(v.hint), "Pads, Middle: play  Shift+8: back");
-        else
-        {
-            v.warn = true;
-            snprintf(v.hint, sizeof(v.hint), "Source Sample: plays its sample");
-        }
+        snprintf(v.hint, sizeof(v.hint), "Pads, Middle: play  Shift+8: back");
     }
     else if (l.style == kStylePatch)
     {

@@ -6,7 +6,7 @@
 #include "gibgob/gibgobMasterFx.h"
 #include "gibgob/gibgobSynth.h"
 #include "gibgob/gibgobLibrary.h"
-#include "gibgob/drumOverview.h"
+#include "gibgob/gibgobSong.h"
 #include "gibgob/gibgobPerc.h"
 #include "gibgob/MelodicTrack.h"
 #include <string.h>
@@ -80,14 +80,14 @@ const hModule Interface::modules[modulesCount] = {
     &imageViewer,       // 10
     &globalFileBrowser, // 11
     &masterParams,      // 12
-    &gibgobHome,        // 13  GibGob OS main screen (tracks as clips)
+    &gibgobHome,        // 13  GibGob OS main sequencer (every track as a row)
     &pianoRoll,         // 14  GibGob OS piano roll
     &gibgobPages,       // 15  GibGob OS track / chord palette pages
     &drumSeq,           // 16  GibGob OS drum track sequencer
     &gibgobMasterFx,    // 17  GibGob OS Master FX page (4th Master page)
     &gibgobSynth,       // 18  GibGob OS synth editor (synths with the GibGob layout)
     &gibgobLibrary,     // 19  GibGob OS sample library (track assign)
-    &drumOverview,      // 20  GibGob OS drum overview (every drum track)
+    &gibgobSong,        // 20  GibGob OS song mode (the song as clips)
     &gibgobPerc,        // 21  GibGob OS PERC editor (a PERC track's drum synth)
 };
 

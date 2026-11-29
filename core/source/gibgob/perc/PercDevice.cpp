@@ -29,9 +29,11 @@ bool s_ready = false;
 bool s_loaded = false; // a project's PERC is in the engine (or its defaults)
 
 // the project's PERC state (with the sounds in the engine)
-bool s_mode = false;
-bool s_assigned = false;   // the drum tracks got kick, snare, hat, cowbell
-uint8_t s_sampleMask = 0;  // drum tracks whose source is their sample
+uint8_t s_assignedMask = 0; // tracks that got their first BONOBONGO sound (kick, snare, hat, cowbell...)
+// a project from before BONOBONGO was a track type (PERC mode on): its drum tracks become BONOBONGO
+// tracks pattern by pattern as they are opened (migratePattern), except those set to play their sample
+bool s_legacyMode = false;
+uint8_t s_legacySampleMask = 0;
 bool s_dirty = false;
 uint8_t s_look = 1;         // the editor's look (1 BLAST, 2 CLUB, 3 RED)
 
@@ -80,10 +82,10 @@ FileSystem* fs()
     return TrackerImpl::getInstance()->getPlatform()->getFileSystem();
 }
 
-bool isDrumTrack(int t)
+bool isBongoTrack(int t)
 {
     const Sequencer::strPattern* p = gibgob::current();
-    return p != nullptr && !gibgob::isMelodic(p, t) && !gibgob::isSliceTrack(p, t);
+    return p != nullptr && gibgob::getTrackType(p, t) == gibgob::TrackType::Bongo;
 }
 
 bool hookHit(int track, uint8_t pitch, uint8_t velocity, const uint8_t* locks)
@@ -110,9 +112,9 @@ void defaults()
         s_engine.setSound(t, s);
         s_pending[t] = 0;
     }
-    s_mode = false;
-    s_assigned = false;
-    s_sampleMask = 0;
+    s_assignedMask = 0;
+    s_legacyMode = false;
+    s_legacySampleMask = 0;
     s_look = 1;
     s_loaded = true;
 }
@@ -128,56 +130,43 @@ void init()
     g_percHit = hookHit;
 }
 
-bool modeOn()
+void becameBongo(int track)
 {
-    return s_mode;
-}
-
-void setMode(bool on)
-{
-    if (on && !s_assigned)
-    {
-        // the first time: the drum tracks in order get kick, snare, hat, cowbell
-        int k = 0;
-        for (int t = 0; t < Engine::kVoices && k < kDefaultTracks; t++)
-        {
-            if (!isDrumTrack(t))
-                continue;
-            Sound s;
-            defaultSound(k++, s);
-            setSound(t, s);
-        }
-        s_assigned = true;
-    }
-    if (!on)
-    {
-        Lock lock;
-        for (int t = 0; t < Engine::kVoices; t++)
-            s_engine.stop(t);
-    }
-    s_mode = on;
-    markChanged();
-}
-
-bool trackSource(int track)
-{
-    return validTrack(track) && !(s_sampleMask & (1u << track));
-}
-
-void setTrackSource(int track, bool perc)
-{
-    if (!validTrack(track))
+    if (!validTrack(track) || (s_assignedMask & (1u << track)))
         return;
-    if (perc)
-        s_sampleMask = (uint8_t)(s_sampleMask & ~(1u << track));
+    // its first BONOBONGO sound: kick, snare, hat, cowbell for the first four tracks to become one
+    int k = 0;
+    for (int t = 0; t < Engine::kVoices; t++)
+        k += (s_assignedMask >> t) & 1;
+    Sound s;
+    if (k < kDefaultTracks)
+        defaultSound(k, s);
     else
-        s_sampleMask = (uint8_t)(s_sampleMask | (1u << track));
-    markChanged();
+        initSound(s, kDrum);
+    s_assignedMask = (uint8_t)(s_assignedMask | (1u << track));
+    setSound(track, s);
+}
+
+bool migratePattern(Sequencer::strPattern* p)
+{
+    if (!s_legacyMode || p == nullptr)
+        return false;
+    bool changed = false;
+    for (int t = 0; t < Engine::kVoices; t++)
+    {
+        if (s_legacySampleMask & (1u << t))
+            continue;
+        if (gibgob::getTrackType(p, t) != gibgob::TrackType::Drum || gibgob::isSliceTrack(p, t))
+            continue;
+        gibgob::setTrackType(p, t, gibgob::TrackType::Bongo);
+        changed = true;
+    }
+    return changed;
 }
 
 bool playsPerc(int track)
 {
-    return s_ready && s_mode && validTrack(track) && trackSource(track) && isDrumTrack(track);
+    return s_ready && validTrack(track) && isBongoTrack(track);
 }
 
 const Sound& sound(int track)
@@ -226,7 +215,7 @@ void loadKit(int kit)
     int k = 0;
     for (int t = 0; t < Engine::kVoices && k < kKitSlotCount; t++)
     {
-        if (!isDrumTrack(t) || !trackSource(t))
+        if (!isBongoTrack(t))
             continue;
         Sound s;
         soundFromKit(kit, kOrder[k++], s);
@@ -351,9 +340,15 @@ void loadWorkspace()
                 for (int t = 0; t < Engine::kVoices; t++)
                     s_engine.setSound(t, sounds[t]);
             }
-            s_mode = hd.mode != 0;
-            s_sampleMask = hd.sampleMask;
-            s_assigned = (hd.flags & 1) != 0;
+            if (hd.flags & 2)
+                s_assignedMask = hd.sampleMask; // (this byte holds the assigned tracks now)
+            else
+            {
+                // from before BONOBONGO was a track type
+                s_legacyMode = hd.mode != 0;
+                s_legacySampleMask = hd.sampleMask;
+                s_assignedMask = (hd.flags & 1) ? 0xFF : 0;
+            }
             s_look = hd.look >= 1 && hd.look <= 3 ? hd.look : 1;
         }
     }
@@ -376,10 +371,10 @@ void saveWorkspace()
     memset(&hd, 0, sizeof(hd));
     hd.magic = kMagic;
     hd.version = kVersion;
-    hd.mode = s_mode ? 1 : 0;
-    hd.sampleMask = s_sampleMask;
+    hd.mode = 0;
+    hd.sampleMask = s_assignedMask;
     hd.paramCount = kParamCount;
-    hd.flags = s_assigned ? 1 : 0;
+    hd.flags = 2; // 2: BONOBONGO is a track type (sampleMask = the tracks that got their first sound)
     hd.look = s_look;
     bool good = f->writeFile(&hd, sizeof(hd), h) == (int32_t)sizeof(hd);
     for (int t = 0; t < Engine::kVoices && good; t++)

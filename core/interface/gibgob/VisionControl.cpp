@@ -335,6 +335,18 @@ void VisionControl::update()
         }
     }
 
+    // a clip's pattern number, large (an empty place: a dim "+")
+    for (int t = 0; t < 8; t++)
+    {
+        const VisionTile& tile = view->tiles[t];
+        if (!tile.big[0])
+            continue;
+        int x1, y1, x2, y2;
+        cellRect(visionCellOfTrack(t), x1, y1, x2, y2);
+        draw::color(tile.empty ? kMutedGrey : (tile.muted ? color::kTextDim : color::kText));
+        draw::text((x1 + x2) / 2, (y1 + kHeaderH + y2) / 2 - 8, 31, OPT_CENTER, tile.big);
+    }
+
     // text last: names, lengths, mute / solo tags
     for (int t = 0; t < 8; t++)
     {
@@ -357,7 +369,24 @@ void VisionControl::update()
         draw::color(color::kTextDark);
         draw::text(x2 - 29, y2 - 12, fRegular, OPT_CENTER, tile.soloed ? "SOLO" : "MUTE");
     }
-    if (!view->pictureLoaded && view->pictureHint != nullptr)
+    if (view->pick)
+    {
+        // the clip being set, over the picture
+        int x1, y1, x2, y2;
+        cellRect(4, x1, y1, x2, y2);
+        draw::color(view->pickColor);
+        draw::rect(x1 - 4, y1 - 4, x2 + 4, y2 + 4);
+        draw::color(color::kPanel);
+        draw::rect(x1, y1, x2, y2);
+        draw::color(view->pickColor);
+        draw::text((x1 + x2) / 2, y1 + 18, fBold, OPT_CENTER, view->pickTitle);
+        draw::color(color::kText);
+        draw::text((x1 + x2) / 2, (y1 + y2) / 2 - 4, 30, OPT_CENTER, view->pickValue);
+        draw::color(color::kTextDim);
+        draw::text((x1 + x2) / 2, y2 - 34, fRegular, OPT_CENTER, view->pickInfo);
+        draw::text((x1 + x2) / 2, y2 - 14, fRegular, OPT_CENTER, "Middle: OK   Delete: cancel");
+    }
+    else if (!view->pictureLoaded && view->pictureHint != nullptr)
     {
         int x1, y1, x2, y2;
         cellRect(4, x1, y1, x2, y2);

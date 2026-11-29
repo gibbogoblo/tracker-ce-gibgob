@@ -1,4 +1,5 @@
 #include "gibgob/MelodicTrack.h"
+#include "gibgob/Song.h"
 #include "mtAudioEngine.h"
 #include "mtMidi.h"
 #include "interruptsControl.h"
@@ -117,6 +118,40 @@ static Note mk(int start, int len, int pitch, int vel = 100)
 
 int main()
 {
+    {
+        // the song: clips <-> the stock playlist (and where each clip starts)
+        using namespace gibgob::song;
+        uint8_t pl[kPlaylistSize] = { 0 }, bd[kBoundBytes] = { 0 };
+        Clip out[kMaxClips];
+        pl[0] = 1; // a new project's playlist
+        CHECK(decode(pl, nullptr, out, kMaxClips) == 0);
+        const Clip c[4] = { { 3, 2 }, { 3, 1 }, { 7, 4 }, { 1, 1 } };
+        CHECK(encode(c, 4, pl, bd));
+        CHECK(pl[0] == 3 && pl[1] == 3 && pl[2] == 3 && pl[3] == 7 && pl[6] == 7 && pl[7] == 1 && pl[8] == 0);
+        CHECK(decode(pl, bd, out, kMaxClips) == 4); // the two pattern-3 clips stay two
+        CHECK(out[0].pattern == 3 && out[0].repeats == 2 && out[1].repeats == 1 && out[2].pattern == 7 && out[2].repeats == 4);
+        CHECK(decode(pl, nullptr, out, kMaxClips) == 3 && out[0].repeats == 3); // an older song: runs
+        int rep = -1;
+        CHECK(clipAt(c, 4, 0, &rep) == 0 && rep == 0);
+        CHECK(clipAt(c, 4, 2, &rep) == 1 && rep == 0);
+        CHECK(clipAt(c, 4, 5, &rep) == 2 && rep == 2);
+        CHECK(clipAt(c, 4, 7, &rep) == 3);
+        CHECK(clipAt(c, 4, 8, &rep) == -1);
+        CHECK(clipStart(c, 4, 2) == 3 && clipStart(c, 4, 3) == 7);
+        Clip big[kMaxClips];
+        for (int k = 0; k < kMaxClips; k++) big[k] = Clip{ (uint8_t)(k + 1), 4 };
+        CHECK(!encode(big, kMaxClips, pl, bd)); // 256 passes: too many
+        CHECK(encode(big, 63, pl, bd) && decode(pl, bd, out, kMaxClips) == 63 && out[62].pattern == 63);
+        // the project: kept in the playlist and the spare bytes, no clips = the stock default
+        memset(&mtProject, 0, sizeof(mtProject));
+        mtProject.song.playlist[0] = 1;
+        CHECK(clips(out, kMaxClips) == 0);
+        CHECK(setClips(c, 4) && clips(out, kMaxClips) == 4 && out[1].pattern == 3 && out[1].repeats == 1);
+        CHECK(setClips(c, 0) && clips(out, kMaxClips) == 0 && mtProject.song.playlist[0] == 1);
+        const Clip one[1] = { { 1, 1 } };
+        CHECK(setClips(one, 1) && clips(out, kMaxClips) == 1); // pattern 1 once is a song, not the default
+    }
+
     sequencer.playing = true;
 
     // T0: data layer

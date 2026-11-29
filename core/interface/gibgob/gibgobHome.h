@@ -2,11 +2,13 @@
 #define GIBGOB_HOME_H_
 
 #include "core/modulesBase.h"
-#include "gibgob/VisionControl.h"
+#include "gibgob/MainSeqControl.h"
+#include "gibgob/MelodicTrack.h"
 
-// GibGob OS main screen: the eight tracks as clips around your picture
-// (the Gibbon vision layout), with the main sequencer's controls. Notes are
-// edited in the drum overview / piano roll (Middle).
+// GibGob OS main sequencer: every track as a wavy row, the selected one wide. Drum and BONOBONGO
+// tracks are sequenced and locked here, step by step; Melodic, Slice and Stretch tracks show their
+// notes (Middle: the piano roll). Button 1: the song (gibgobSong.h).
+// Shortcuts: gibgobHelp.h (kHelpMain), Shift + Menu.
 class cGibGobHome : public ModuleBase
 {
   public:
@@ -14,13 +16,23 @@ class cGibGobHome : public ModuleBase
     enum Param : uint8_t
     {
         kParamNone = 0,
-        kParamLength,   // Note: the track's length
-        kParamVelocity, // Instr: how hard the top row plays / records
-        kParamSound,    // FX1: the track's sound
-        kParamPitch,    // FX2: the note the top row plays
+        // the track (on its name, or on a piano-roll track)
+        kParamLength,    // Note
+        kParamVelocity,  // Instr: how hard the top row plays / records
+        kParamSound,     // FX1
+        kParamPitch,     // FX2: the note the top row plays
         kParamAllLength, // Shift + Note: every track's length
         kParamTempo,     // Shift + FX1
         kParamSwing,     // Shift + FX2
+        // a step (on a step track's step)
+        kParamProb,      // Note
+        kParamStepVel,   // Instr
+        kParamNudge,     // FX1
+        kParamStepPitch, // FX2
+        kParamRatchet,   // Shift + Note: small +/- speed, big +/- length
+        kParamSample,    // Shift + Instr: the step's own sample
+        kParamFx1,       // Shift + FX1: the step's first effect (Up/Down: which, +/-: how much; BONOBONGO: a lock)
+        kParamFx2,       // Shift + FX2
     };
 
     virtual void update();
@@ -32,54 +44,72 @@ class cGibGobHome : public ModuleBase
     void setDefaultScreenFunct();
     void refresh();
 
+    // where the cursor is
+    bool stepTrack() const; // the selected track is a step track
+    int page() const;       // the selected track's page (16 steps)
+    int stepNotes(int track, int step, int* out, int maxOut);
+
     // actions
-    void moveCursor(int dCol, int dRow);
-    void openEditor();
+    void selectTrack(int delta);
+    void moveCursor(int delta);
+    void middle();
+    void openPianoRoll();
     void openTrackPage();
-    void trackButton(int track, bool pressed);
-    void releaseAllButtons();
+    void openSong();
+    void toggleStep(int step);
+    void deleteStep();
+    void clearTrack();
+    void duplicate();
     void toggleMute(int track);
     void toggleSolo(int track);
-    void duplicate();
-    void clearTrack();
-    void changeParam(int delta, bool big);
+    void changeParam(int dir, bool big);
+    void changeTrackParam(int dir, bool big);
+    void changeLength(int dir, bool fine);
+    void changeDrumStep(int track, const int* idx, int n, int dir, bool big); // ratchet / sample
+    void changeStepFx(int dir, bool big);
+    void pickStepFx(int dir);
+    void previewLocks(const gibgob::StepFx& fx);
+    void markFill(int fill);
+    void clearFillMark();
+    void copyPage();
+    void pastePage();
     void changePattern(int delta);
+    bool cycleKind(int dir); // a top button held: that track's kind
+    void trackButton(int track, bool pressed);
+    void releaseAllButtons();
     void openWelcome();
     void welcomeMove(int d);
     void welcomeChoose();
 
-    int cursor = 0; // the selected track
+    int sel = 0;        // the selected track
+    int cursor = 0;     // the selected track's step (0 .. length - 1)
+    bool onName = false; // the cursor is on the track name (left of step 1)
     Param param = kParamNone;
     bool patternHeld = false; // button 1 held: small +/- change the pattern
-    bool insertDown = false;  // Insert: tap = mute, hold = solo
+    bool patternUsed = false;
+    bool insertDown = false;  // Insert: on a step, held while playing = the fill; on a name / notes: tap = mute, hold = solo
     bool insertUsed = false;
     uint32_t insertAt = 0;
     int soloTrack = -1;
     uint8_t muteBeforeSolo[8] = { 0 };
     int velocity = 100; // how hard the top row plays
+    uint32_t auditionOffAt = 0;
 
     bool held[8] = { false };
     bool heldRecording[8] = { false };
+    bool heldUsed[8] = { false }; // a top button's track kind was changed while it was held
     uint8_t heldPitch[8] = { 0 };
     bool perfHeld[8] = { false };
 
-    // picture loading: slot 0 = frame 1, 1 = frame 2, 2 = done
-    int loadSlot = 2;
-    bool loadBusy = false;
-    int loadedW[2] = { 0, 0 }, loadedH[2] = { 0, 0 };
-    void pictureDone(bool ok);
-
     int lastPattern = -1;
-    int lastPlayX = -2;
-    int lastFrame = -1;
+    int lastPlay[8] = { -2, -2, -2, -2, -2, -2, -2, -2 };
     uint8_t lastSounding = 0;
     uint8_t lastPerfActive = 0;
     bool lastShift = false;
 
-    gibgob::VisionView* view = nullptr; // in the external memory
+    gibgob::MainSeqView* view = nullptr; // in the external memory
     hControl control = -1;
-    char barText[8][16];
-    char titleText[16];
+    char (*barText)[16] = nullptr; // [8] (external memory: the fast memory is full)
 };
 
 extern cGibGobHome gibgobHome;

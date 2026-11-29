@@ -27,7 +27,6 @@ int mainParam(int item, int voiceType);
 struct Info
 {
     int track = 0;
-    bool sourcePerc = true;
     const char* presetName = "";
     const char* kitName = "";
     int apeAmount = 30;

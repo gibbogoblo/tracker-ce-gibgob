@@ -1,9 +1,9 @@
 #ifndef GIBGOB_VISIONCONTROL_H_
 #define GIBGOB_VISIONCONTROL_H_
 
-// The main screen (Gibbon vision layout): a 3 x 3 grid, the eight tracks
-// around a two-frame picture from the SD card, each tile showing the 4 bars
-// that are playing now.
+// The song screen (Gibbon vision layout): a 3 x 3 grid, eight clips around a two-frame picture from
+// the SD card. A clip shows its pattern's number and how many times it plays (a block each); a tile
+// can also show a track's 4 bars (buildVisionTile).
 
 #include "displayControls.h"
 #include "gibgob/gibgobUi.h"
@@ -38,6 +38,8 @@ struct VisionTile
     bool soloed = false;
     bool flash = false;
     int playX = -1; // playhead in 1/4 steps, -1 = stopped
+    char big[6] = { 0 }; // drawn large in the middle (a clip's pattern number, "+")
+    bool empty = false;  // no clip here: drawn dim
     int count = 0;
     Mark marks[kMaxMarks];
 };
@@ -70,6 +72,12 @@ struct VisionView
     BottomBar bar;
     HelpView help;
     WelcomeView welcome;
+    // the clip being set (over the picture): its pattern and how many times
+    bool pick = false;
+    char pickTitle[24] = { 0 };
+    char pickValue[24] = { 0 };
+    char pickInfo[40] = { 0 };
+    uint32_t pickColor = 0;
 };
 
 // tile cell of track t in the 3 x 3 grid (the centre is the picture)

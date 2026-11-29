@@ -14,7 +14,6 @@
 #include "gibgob/gibgobHome.h"
 #include "gibgob/gibgobHelp.h"
 #include "gibgob/gibgobLibrary.h"
-#include "gibgob/drumOverview.h"
 #include "gibgob/gibgobUi.h"
 #include "gibgob/pianoRoll.h"
 #include "instrumentEditor/instrumentEditor.h"
@@ -974,8 +973,6 @@ void cGibGobPages::goBack()
     mtInterface.deactivateModule(this);
     if (origin == kFromPianoRoll)
         mtInterface.activateModule(&pianoRoll, (uint32_t)t);
-    else if (origin == kFromDrums)
-        mtInterface.activateModule(&drumOverview, homeOptions(t));
     else
         mtInterface.activateModule(&gibgobHome, homeOptions(t));
 }

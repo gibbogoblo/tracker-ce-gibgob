@@ -395,6 +395,7 @@ enum instrumentPlayMode
     playModeBeatSlice,
     playModeWavetable, // tylko na uzytek interface - sample type obsługuje to w silniku
     playModeGranular,
+    playModeStretch, // GibGob OS: time-stretched (the tempo sets the speed, the note the pitch)
     playModeCount
 };
 
@@ -411,6 +412,7 @@ enum filterType
     lowPass,
     highPass,
     bandPass,
+    combFilter, // GibGob OS: a feedback comb (cutoff = its pitch, resonance = its feedback)
 
     filterTypeMax
 };
@@ -786,7 +788,7 @@ static constexpr uint32_t kClmtElementCount = 64;
 
 inline bool isPlayModeStreamable(uint8_t playMode)
 {
-    if (playMode == playModeWavetable || playMode == playModeGranular)
+    if (playMode == playModeWavetable || playMode == playModeGranular || playMode == playModeStretch)
     {
         return false;
     }

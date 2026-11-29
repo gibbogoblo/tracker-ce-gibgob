@@ -13,7 +13,7 @@
 #include "gibgob/SynthEditControl.h"
 #include "gibgob/SynthLayout.h"
 #include "gibgob/PercEditView.h"
-#include "gibgob/drumOverview.h"
+#include "gibgob/TrackKind.h"
 #include "gibgob/gibgobHelp.h"
 #include "gibgob/gibgobHome.h"
 #include "gibgob/gibgobUi.h"
@@ -370,7 +370,6 @@ void cGibGobPerc::refresh()
     presetSound(type(), s_preset[type()], ps);
     percui::Info info;
     info.track = track;
-    info.sourcePerc = pc::trackSource(track);
     info.presetName = ps.name;
     info.kitName = pc::kitName(s_kit);
     info.apeAmount = s_apeAmount;
@@ -453,7 +452,15 @@ void cGibGobPerc::changeValue(int value)
         else
             switch (c.id)
             {
-                case kItemVoices: pc::setTrackSource(track, !pc::trackSource(track)); break;
+                case kItemVoices:
+                    // the track becomes another kind: back to the main sequencer, which shows it
+                    if (setTrackKind(current(), track, nextKind(current(), track, dir)))
+                    {
+                        newFileManager.setActualPatternStructChanged();
+                        back();
+                        return;
+                    }
+                    break;
                 case kItemDelay:
                     beginChange(-1);
                     pc::setHatOpen(track, !snd().hatOpen);
@@ -576,7 +583,7 @@ void cGibGobPerc::tool(int button)
 void cGibGobPerc::back()
 {
     mtInterface.deactivateModule(this);
-    mtInterface.activateModule(&drumOverview, homeOptions(track));
+    mtInterface.activateModule(&gibgobHome, homeOptions(track));
 }
 
 // ---------------------------------------------------------------------------

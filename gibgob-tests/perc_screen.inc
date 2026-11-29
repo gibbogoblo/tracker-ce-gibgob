@@ -33,7 +33,7 @@ static int percTests(int limit)
                     view = SynthView();
                     percui::Info info;
                     info.track = 2; info.presetName = "Badonka D1"; info.kitName = "Badonka";
-                    info.shift = shift; info.tabNames = tabs; info.sourcePerc = type != pc::kSnare; info.look = look;
+                    info.shift = shift; info.tabNames = tabs; info.look = look;
                     percui::fillView(view, model, page, vw, 1, s, info);
                     // every box has a name; every parameter box its value
                     for (int i = 0; i < view.layout.cellCount; i++)

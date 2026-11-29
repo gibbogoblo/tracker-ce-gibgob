@@ -29,6 +29,7 @@
 #include <cmath>
 #include <cr_section_macros.h>
 #include <stdint.h>
+#include <string.h>
 
 // State Variable Filter (Chamberlin) with 2X oversampling
 // http://www.musicdsp.org/showArchiveComment.php?ArchiveID=92
@@ -241,6 +242,91 @@ AUDIO_CORE_RAM bool AudioFilterStateVariable::isSettledOnSilence() const
 }
 #endif
 
+// ---- GibGob OS: the comb ----
+namespace
+{
+constexpr int kCombLength = 1152; // 40 Hz at 44.1 kHz needs 1103 samples
+constexpr int kCombSlots = 24;
+struct CombState
+{
+    const void* owner;
+    uint16_t pos;
+    float delay; // samples, smoothed
+    float buf[kCombLength];
+};
+__NOINIT(EXTERNAL_RAM) CombState s_comb[kCombSlots];
+bool s_combReady = false;
+
+CombState* combFor(const void* owner)
+{
+    if (!s_combReady)
+    {
+        for (int i = 0; i < kCombSlots; i++)
+            s_comb[i].owner = nullptr;
+        s_combReady = true;
+    }
+    for (int i = 0; i < kCombSlots; i++)
+        if (s_comb[i].owner == nullptr)
+        {
+            s_comb[i].owner = owner;
+            s_comb[i].pos = 0;
+            s_comb[i].delay = 0;
+            memset(s_comb[i].buf, 0, sizeof(s_comb[i].buf));
+            return &s_comb[i];
+        }
+    return nullptr;
+}
+} // namespace
+
+// y[n] = x[n] + g * y[n - D]: the delay from the cutoff (40 Hz .. 10 kHz on the same 0..1 the filter
+// uses), the feedback g from the resonance (0 .. 0.9); the level brought back down by (1 - g / 2)
+AUDIO_CORE_RAM void AudioFilterStateVariable::update_comb(const int16_t* in, int16_t* out)
+{
+    CombState* c = (CombState*)combState;
+    if (c == nullptr)
+    {
+        c = combFor(this);
+        combState = c;
+        if (c == nullptr)
+        {
+            memcpy(out, in, AUDIO_BLOCK_SAMPLES * sizeof(int16_t));
+            return;
+        }
+    }
+    // the filter's own settings: fmult = 2 sin(pi f / (2 fs)) (unity 2^30) for the cutoff's position,
+    // damp = 1 / q
+    const float fm = (float)setting_fmult / kUnityValue;
+    float pos01 = 0;
+    for (int i = 0; i < kFrequencyLookupSize; i++)
+        if ((float)filterFmult[i] / kUnityValue <= fm)
+            pos01 = (float)i / (float)(kFrequencyLookupSize - 1);
+    const float freq = 40.0f * exp2f(pos01 * 8.0f);
+    float target = AUDIO_SAMPLE_RATE_EXACT / freq;
+    target = target < 2.0f ? 2.0f : (target > (float)(kCombLength - 2) ? (float)(kCombLength - 2) : target);
+    const float q = setting_damp > 0 ? kUnityValue / (float)setting_damp : 0.7f;
+    float g = (q - 0.7f) / (5.0f - 0.7f) * 0.9f;
+    g = g < 0 ? 0 : (g > 0.9f ? 0.9f : g);
+    const float outGain = 1.0f - 0.5f * g;
+    if (c->delay < 1.0f)
+        c->delay = target;
+    for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
+    {
+        c->delay += (target - c->delay) * 0.002f;
+        float rp = (float)c->pos - c->delay;
+        while (rp < 0)
+            rp += (float)kCombLength;
+        const int k = (int)rp;
+        const float f = rp - (float)k;
+        const float d0 = c->buf[k], d1 = c->buf[(k + 1) % kCombLength];
+        const float delayed = d0 + f * (d1 - d0);
+        const float y = (float)in[i] + g * delayed;
+        c->buf[c->pos] = y;
+        c->pos = (uint16_t)((c->pos + 1) % kCombLength);
+        const float o = y * outGain;
+        out[i] = (int16_t)(o > 32767.0f ? 32767 : (o < -32768.0f ? -32768 : (int32_t)o));
+    }
+}
+
 AUDIO_CORE_RAM void AudioFilterStateVariable::update(void)
 {
     audio_block_t* input_block = nullptr;
@@ -251,7 +337,9 @@ AUDIO_CORE_RAM void AudioFilterStateVariable::update(void)
     if (nullptr == input_block)
     {
 #ifdef AUDIO_NULL_IS_SILENCE
-        if (isEnabled == lastEnabled && filterType == lastFilterType)
+        // (a comb rings on after its input stops: it keeps running)
+        if (isEnabled == lastEnabled && filterType == lastFilterType &&
+            !(isEnabled && filterType == kFilterTypeComb))
         {
             if (!isEnabled)
             {
@@ -317,7 +405,11 @@ AUDIO_CORE_RAM void AudioFilterStateVariable::update(void)
         filter_block = input_block;
     }
 
-    if (isEnabled)
+    if (isEnabled && filterType == kFilterTypeComb)
+    {
+        update_comb(filter_block->data, out_block->data);
+    }
+    else if (isEnabled)
     {
         update_fixed(filter_block->data, out_block->data, AUDIO_BLOCK_SAMPLES);
     }

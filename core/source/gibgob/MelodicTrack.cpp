@@ -50,6 +50,7 @@ constexpr uint8_t kVersion = 1;
 
 constexpr uint8_t kHeaderFlagMelodic = 0x01;
 constexpr uint8_t kHeaderFlagDrumSteps = 0x02; // ratchet / sample per step in use (drum tracks)
+constexpr uint8_t kHeaderFlagBongo = 0x04;     // BONOBONGO (never with kHeaderFlagMelodic)
 constexpr uint8_t kArpFlagApe = 0x01;
 
 constexpr int kSlotBytes = 8;
@@ -168,7 +169,8 @@ Header defaultHeader(int track)
     h.version = kVersion;
     h.count = 0;
     h.sound = g_def.sound[track];
-    h.flags = g_def.melodic[track] ? kHeaderFlagMelodic : 0;
+    // melodic: 1 melodic, 2 BONOBONGO, 0 drum
+    h.flags = g_def.melodic[track] == 1 ? kHeaderFlagMelodic : (g_def.melodic[track] == 2 ? kHeaderFlagBongo : 0);
     return h;
 }
 
@@ -919,7 +921,31 @@ TrackType getTrackType(const Sequencer::strPattern* p, int track)
     if (!validTrack(track) || p == nullptr)
         return TrackType::Drum;
     Header h = headerOrDefault(p, track);
-    return (h.flags & kHeaderFlagMelodic) ? TrackType::Melodic : TrackType::Drum;
+    if (h.flags & kHeaderFlagMelodic)
+        return TrackType::Melodic;
+    return (h.flags & kHeaderFlagBongo) ? TrackType::Bongo : TrackType::Drum;
+}
+
+const char* const kTrackKindNames[(int)TrackKind::Count] = { "Drum", "BONOBONGO", "Slice", "Stretch", "Melodic" };
+
+bool isStretchSound(uint8_t instrument)
+{
+    if (!isSampleInstrument(instrument))
+        return false;
+    const strInstrument& in = mtProject.instrument[instrument];
+    return in.isActive == 1 && in.playMode == playModeStretch;
+}
+
+TrackKind trackKind(const Sequencer::strPattern* p, int track)
+{
+    const TrackType t = getTrackType(p, track);
+    if (t == TrackType::Bongo)
+        return TrackKind::Bongo;
+    if (isSliceTrack(p, track))
+        return TrackKind::Slice;
+    if (t == TrackType::Melodic)
+        return isStretchSound(getSound(p, track)) ? TrackKind::Stretch : TrackKind::Melodic;
+    return TrackKind::Drum;
 }
 
 void setTrackType(Sequencer::strPattern* p, int track, TrackType type)
@@ -928,7 +954,10 @@ void setTrackType(Sequencer::strPattern* p, int track, TrackType type)
         return;
     AudioLock lock;
     Header h = headerOrDefault(p, track);
-    if (type == TrackType::Melodic)
+    h.flags &= (uint8_t)~kHeaderFlagBongo;
+    if (type == TrackType::Bongo)
+        h.flags = (uint8_t)((h.flags | kHeaderFlagBongo) & ~kHeaderFlagMelodic);
+    else if (type == TrackType::Melodic)
     {
         h.flags |= kHeaderFlagMelodic;
         if (h.flags & kHeaderFlagDrumSteps)
@@ -943,7 +972,7 @@ void setTrackType(Sequencer::strPattern* p, int track, TrackType type)
     else
         h.flags &= (uint8_t)~kHeaderFlagMelodic;
     writeHeaderLocked(p, track, h);
-    g_def.melodic[track] = (type == TrackType::Melodic) ? 1 : 0;
+    g_def.melodic[track] = (uint8_t)type;
 }
 
 bool isMelodic(const Sequencer::strPattern* p, int track)
@@ -1647,7 +1676,7 @@ void adoptDefaults(const Sequencer::strPattern* p)
         Header h;
         if (readHeader(p, t, h))
         {
-            g_def.melodic[t] = (h.flags & kHeaderFlagMelodic) ? 1 : 0;
+            g_def.melodic[t] = (h.flags & kHeaderFlagMelodic) ? 1 : ((h.flags & kHeaderFlagBongo) ? 2 : 0);
             g_def.sound[t] = instrumentOrDefault(h.sound, t);
             if (h.reserved == kSliceMapMagic)
             {

@@ -69,7 +69,7 @@ class Sequencer
     {
         MINSTEP = 0,
         MAXSTEP = 127,
-        DEFAULT_PATTERN_LENGTH = 32,
+        DEFAULT_PATTERN_LENGTH = 16, // GibGob OS: a drum track is 16 steps
 
     };
 

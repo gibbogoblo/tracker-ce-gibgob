@@ -4,7 +4,7 @@
 #include "gibgob/DrumSeqControl.h"
 #include "gibgob/PerformControl.h"
 #include "gibgob/VisionControl.h"
-#include "gibgob/DrumOverviewControl.h"
+#include "gibgob/MainSeqControl.h"
 #include "gibgob/GameMenuControl.h"
 #include "gibgob/PerformFx.h"
 #include "gibgob/gibgobChordList.h"
@@ -426,6 +426,42 @@ int main()
         render(vc, "main screen, no picture, full", kLimit);
         vv.pictureLoaded = true; vv.frameW = kVisionTileW; vv.frameH = kVisionTileH; vv.frameAddress[0] = 350000; vv.frameAddress[1] = 410000;
         render(vc, "main screen, picture, full", kLimit);
+        {
+            // song mode: 8 clips (pattern 255, played 16 times), one playing, then the clip picker
+            VisionView sv = vv;
+            for (int t = 0; t < 8; t++)
+            {
+                VisionTile& tile = sv.tiles[t];
+                tile = VisionTile();
+                snprintf(tile.name, sizeof(tile.name), "Clip %d", 56 + t + 1);
+                snprintf(tile.info, sizeof(tile.info), "Pat 255  x16");
+                snprintf(tile.big, sizeof(tile.big), "%s", t == 7 ? "+" : "255");
+                tile.empty = t == 7;
+                tile.color = t == 7 ? 0x3C3C46 : 0x5F53B8;
+                for (int r = 0; r < 16 && t != 7; r++)
+                {
+                    VisionTile::Mark& m = tile.marks[tile.count++];
+                    m.x0 = (uint16_t)(r * 16 + 2); m.x1 = (uint16_t)(r * 16 + 14); m.y0 = 205; m.y1 = 245;
+                }
+                tile.flash = t == 2; tile.playX = t == 2 ? 140 : -1;
+            }
+            snprintf(sv.patText, sizeof(sv.patText), "Song");
+            snprintf(sv.title, sizeof(sv.title), "64 clips   254 passes   page 8/8");
+            snprintf(sv.mode, sizeof(sv.mode), "PLAYING");
+            prop.data = &sv;
+            VisionControl svc(&prop);
+            render(svc, "song, 8 clips, full", kLimit);
+            sv.pick = true; sv.pickColor = 0x5F53B8;
+            snprintf(sv.pickTitle, sizeof(sv.pickTitle), "Clip 64");
+            snprintf(sv.pickValue, sizeof(sv.pickValue), "Pat 255  x16");
+            snprintf(sv.pickInfo, sizeof(sv.pickInfo), "Up/Down, +/-: pattern   L/R: times");
+            render(svc, "song, picking a clip, full", kLimit);
+            sv.help.active = true; sv.help.lines = kHelpSong; sv.help.count = (int)(sizeof(kHelpSong) / sizeof(kHelpSong[0])); sv.help.title = "Song - shortcuts";
+            words = 0; svc.update();
+            printf("%-34s %4d words\n", "help: song (own screen)", words);
+            if (words > kLimit || draw::skipped()) { printf("  help too big\n"); fails++; }
+            prop.data = &vv;
+        }
         vv.welcome.active = true; vv.welcome.choice = 2;
         render(vc, "welcome window", kLimit, false);
         vv.welcome.active = false;
@@ -670,116 +706,106 @@ int main()
             render(lc, "sample library", kLimit, false); // Shift only swaps the top row here: no frame
         }
         {
-            // drum overview: 1..8 tracks, every step a hit, every lock and fill tag shown, Shift
-            static DrumOverviewView dv;
-            static const char* const kNm[8] = { "kick", "snare", "hi-hat", "clap", "rim", "tom", "perc", "shaker" };
-            auto fillAll = [&](int count, bool worst)
+            // the main sequencer: 8 rows of every kind, each selected in turn, every step a hit, every
+            // lock and fill tag, the most notes, Shift, the effect list, the cursor on the name
+            static MainSeqView mv;
+            static const char* const kNm[8] = { "kick", "snare", "hi-hat", "Badonka SN", "bass", "chops", "pad", "vox" };
+            static const char* const kTag[8] = { "DRUM", "DRUM", "BONOBONGO", "BONOBONGO", "MELODIC", "SLICE", "STRETCH", "MELODIC" };
+            static const uint32_t kCol[8] = { color::kDrum, color::kDrum, color::kBongo, color::kBongo, color::kMelodic, color::kSlice, color::kStretch, color::kMelodic };
+            auto fillAll = [&](int sel, bool worst)
             {
-                dv = DrumOverviewView();
-                dv.count = count; dv.sel = count > 1 ? 1 : 0; dv.cursor = 2; dv.play = 4;
-                for (int t = 0; t < count; t++)
+                mv = MainSeqView();
+                mv.sel = sel; mv.cursor = 2; mv.firstStep = 16;
+                for (int t = 0; t < 8; t++)
                 {
-                    snprintf(dv.tracks[t].name, sizeof(dv.tracks[t].name), "%s", worst ? "WWWWWWWW" : kNm[t]);
-                    dv.tracks[t].exists = 0xFF;
-                    dv.tracks[t].hit = worst ? 0xFF : (uint8_t)(0x11 << (t % 4));
-                    dv.tracks[t].fillOnly = worst ? 0x0F : 0x40;
-                    dv.tracks[t].noFill = worst ? 0xF0 : 0x00;
-                    dv.tracks[t].muted = worst && t == 6;
+                    MainSeqRow& r = mv.rows[t];
+                    snprintf(r.name, sizeof(r.name), "%s", worst ? "WWWWWWWWWWW" : kNm[t]);
+                    snprintf(r.tag, sizeof(r.tag), "%s", kTag[t]);
+                    r.color = kCol[t];
+                    r.steps = t < 4;
+                    r.exists = 0xFFFF;
+                    r.hit = worst ? 0xFFFF : (uint16_t)(0x1111 << (t % 4));
+                    r.fillOnly = worst ? 0x0F0F : 0x0040;
+                    r.noFill = worst ? 0xF0F0 : 0;
+                    r.muted = worst && t == 6;
+                    r.soloed = worst && t == 1;
+                    r.play = (int8_t)(t % 2 ? 5 : -1);
+                    if (!r.steps)
+                    {
+                        r.noteCount = worst ? MainSeqRow::kMaxNotes : 6;
+                        r.pitchLo = 36; r.pitchHi = 84;
+                        for (int k = 0; k < r.noteCount; k++)
+                        {
+                            r.noteFrom[k] = (uint8_t)(k * 64 / r.noteCount);
+                            r.noteTo[k] = (uint8_t)((k + 1) * 64 / r.noteCount);
+                            r.notePitch[k] = (uint8_t)(36 + (k * 7) % 49);
+                        }
+                    }
                 }
-                snprintf(dv.labelTop[0], 10, "prob"); snprintf(dv.labelTop[1], 10, "vel");
-                snprintf(dv.labelBot[0], 10, "nudge"); snprintf(dv.labelBot[1], 10, "pitch");
-                for (int st = 0; st < 8; st++)
+                snprintf(mv.title, sizeof(mv.title), "%s", worst ? "Pat 255   8 WWWWWWWWWWW   step 128/128   page 8/8" : "Pat 1   1 kick   step 3/16   page 1/1");
+                snprintf(mv.mode, sizeof(mv.mode), "%s", worst ? "Q REC" : "");
+                mv.modeColor = color::kRec;
+                snprintf(mv.labelTop[0], 10, "prob"); snprintf(mv.labelTop[1], 10, "vel");
+                snprintf(mv.labelBot[0], 10, "nudge"); snprintf(mv.labelBot[1], 10, "pitch");
+                for (int st = 0; st < 16; st++)
                     if (worst || st == 2)
                     {
-                        snprintf(dv.lockTop[st][0], 8, worst ? "NO FIL" : "1:2"); snprintf(dv.lockTop[st][1], 8, worst ? "127" : "100");
-                        snprintf(dv.lockBot[st][0], 8, worst ? "-24" : "-3"); snprintf(dv.lockBot[st][1], 8, worst ? "C#10" : "+2");
+                        snprintf(mv.lockTop[st][0], 7, worst ? "NO FI" : "1:2"); snprintf(mv.lockTop[st][1], 7, worst ? "127" : "100");
+                        snprintf(mv.lockBot[st][0], 7, worst ? "-24" : "-3"); snprintf(mv.lockBot[st][1], 7, worst ? "C#10" : "+2");
                     }
                 static const char* const kCl[4] = { "prob", "vel", "nudge", "pitch" };
-                for (int k = 0; k < 4; k++) { snprintf(dv.cloudLabel[k], 10, "%s", kCl[k]); snprintf(dv.cloudValue[k], 10, "%s", worst ? "NO FILL" : (k == 0 ? "1:2" : "96")); }
-                snprintf(dv.lengthText, 12, worst ? "128 steps" : "64 steps"); snprintf(dv.pageText, 8, worst ? "16/16" : "1/8");
-                dv.bar = bar;
+                for (int k = 0; k < 4; k++) { snprintf(mv.cloudLabel[k], 10, "%s", kCl[k]); snprintf(mv.cloudValue[k], 10, "%s", worst ? "NO FILL" : (k == 0 ? "1:2" : "96")); }
+                mv.bar = bar;
             };
             strControlProperties dp; dp.y = 0; dp.w = 800; dp.h = 480;
-            dp.data = &dv;
-            DrumOverviewControl dc2(&dp);
+            dp.data = &mv;
+            MainSeqControl mc2(&dp);
             g_minY = 0; // this screen draws its own header (no title bar)
-            for (int count : { 1, 2, 4, 8 })
+            for (int sel = 0; sel < 8; sel++)
             {
-                fillAll(count, true);
-                char nm[48]; snprintf(nm, sizeof(nm), "drum overview, %d tracks, full", count);
-                render(dc2, nm, kLimit, false);
-                dv.shift = true; dv.fillOn = true; dv.cloudLit = 2;
-                snprintf(nm, sizeof(nm), "drum overview, %d tracks, shift, full", count);
-                render(dc2, nm, kLimit, true);
+                fillAll(sel, true);
+                char nm[48]; snprintf(nm, sizeof(nm), "main seq, track %d, full", sel + 1);
+                render(mc2, nm, kLimit, false);
+                mv.shift = true; mv.fillOn = true; mv.cloudLit = 2;
+                snprintf(nm, sizeof(nm), "main seq, track %d, shift, full", sel + 1);
+                render(mc2, nm, kLimit, true);
                 // Shift + FX2 held: the effect list open, every step with effects
-                dv.fxMark = 0xFF; dv.fxList = 3; dv.fxCount = kStepFxCount; dv.fxSel = kStepFxCount - 1; dv.cloudLit = 3;
-                for (int i = 0; i < kStepFxCount; i++) dv.fxNames[i] = kStepFxNames[i];
-                snprintf(nm, sizeof(nm), "drum overview, %d tracks, fx list", count);
-                render(dc2, nm, kLimit, true);
+                mv.fxMark = 0xFFFF; mv.fxList = 3; mv.fxCount = kStepFxCount; mv.fxSel = kStepFxCount - 1; mv.cloudLit = 3;
+                for (int i = 0; i < kStepFxCount; i++) mv.fxNames[i] = kStepFxNames[i];
+                snprintf(nm, sizeof(nm), "main seq, track %d, fx list, full", sel + 1);
+                render(mc2, nm, kLimit, true);
+                fillAll(sel, true); mv.cursor = -1; // the cursor on the track name
+                snprintf(nm, sizeof(nm), "main seq, track %d, on the name, full", sel + 1);
+                render(mc2, nm, kLimit, false);
             }
-            fillAll(4, true); dv.cursor = -1; // the cursor on the track name
-            render(dc2, "drum overview, cursor on the name, full", kLimit, false);
-            // PERC mode: the teal look, a sample track among the PERC ones, the selected one too
-            for (int count : { 4, 8 })
+            // a short track: 8 steps (no second page of groups), the playhead on the selected one
+            fillAll(0, false); mv.rows[0].exists = 0x00FF; mv.rows[0].play = 7;
+            render(mc2, "main seq, an 8-step track", kLimit, false);
+            // the everyday look: nothing may be dropped
+            fillAll(4, false);
+            render(mc2, "main seq, melodic selected", kLimit, false);
+            fillAll(1, false);
+            render(mc2, "main seq, drum selected", kLimit, false);
+            if (const char* out = getenv("MAIN_SVG"))
             {
-                fillAll(count, true); dv.perc = true;
-                for (int t = 0; t < count; t++) dv.tracks[t].sampleTag = (t % 2) == 1;
-                dv.tracks[6 < count ? 6 : 0].muted = true;
-                char nm[48]; snprintf(nm, sizeof(nm), "drum overview PERC, %d tracks, full", count);
-                render(dc2, nm, kLimit, false);
-                dv.shift = true;
-                snprintf(nm, sizeof(nm), "drum overview PERC, %d tracks, shift, full", count);
-                render(dc2, nm, kLimit, true);
-            }
-            if (const char* out = getenv("DRUM_SVG"))
-            {
-                fillAll(4, false); dv.perc = true; dv.tracks[3].sampleTag = true;
-                static const char* const kPercNm[4] = { "Badonka D1", "Badonka SN", "Badonka CH", "clap" };
-                for (int t = 0; t < 4; t++) snprintf(dv.tracks[t].name, sizeof(dv.tracks[t].name), "%s", kPercNm[t]);
-                char path[256]; snprintf(path, sizeof(path), "%s.perc.svg", out);
-                g_svg = fopen(path, "w");
-                fprintf(g_svg, "<svg xmlns='http://www.w3.org/2000/svg' width='800' height='480'>\n");
-                words = 0; dc2.update();
-                fprintf(g_svg, "</svg>\n");
-                fclose(g_svg); g_svg = nullptr;
-            }
-            fillAll(4, false); snprintf(dv.message, sizeof(dv.message), "No drum tracks in this pattern");
-            render(dc2, "drum overview, no drum tracks", kLimit, false);
-            dv.help.active = true; dv.help.lines = kHelpDrumOverview; dv.help.count = (int)(sizeof(kHelpDrumOverview) / sizeof(kHelpDrumOverview[0])); dv.help.title = "Drum overview - shortcuts";
-            words = 0; dc2.update(); // help: checked like the other help lists (it starts its own count)
-            printf("%-34s %4d words\n", "help: drum overview", words);
-            if (words > kLimit || draw::skipped()) { printf("  help too big\n"); fails++; }
-            dv.help.active = false;
-            if (const char* out = getenv("DRUM_SVG"))
-            {
-                // pictures: 4 tracks as in the design, 8 tracks, 2 tracks, Shift + fill
-                const int counts[4] = { 4, 8, 2, 4 };
+                const int sels[4] = { 1, 3, 4, 6 };
                 for (int k = 0; k < 4; k++)
                 {
-                    fillAll(counts[k], false);
-                    if (k == 3)
-                    {
-                        // Shift + FX1 held: the effect list under its box, effects on steps 3 and 6
-                        dv.shift = true; dv.fillOn = true; dv.cloudLit = 2; dv.tracks[1].noFill = 0x10; dv.tracks[1].hit |= 0x24;
-                        dv.fxMark = 0x24; dv.fxList = 2; dv.fxCount = kStepFxCount; dv.fxSel = kStepFxReverb;
-                        for (int i = 0; i < kStepFxCount; i++) dv.fxNames[i] = kStepFxNames[i];
-                        snprintf(dv.labelTop[0], 10, "ratchet"); snprintf(dv.labelTop[1], 10, "sample");
-                        snprintf(dv.labelBot[0], 10, "fx1"); snprintf(dv.labelBot[1], 10, "fx2");
-                        for (int st = 0; st < 8; st++) for (int q = 0; q < 2; q++) { dv.lockTop[st][q][0] = 0; dv.lockBot[st][q][0] = 0; }
-                        snprintf(dv.lockBot[2][0], 8, "Rvb"); snprintf(dv.lockBot[2][1], 8, "LP"); snprintf(dv.lockBot[5][0], 8, "Drop");
-                        snprintf(dv.cloudLabel[0], 10, "ratchet"); snprintf(dv.cloudLabel[1], 10, "sample");
-                        snprintf(dv.cloudLabel[2], 10, "fx1"); snprintf(dv.cloudLabel[3], 10, "fx2");
-                        snprintf(dv.cloudValue[0], 10, "off"); snprintf(dv.cloudValue[1], 10, "kick");
-                        snprintf(dv.cloudValue[2], 10, "Rvb 40"); snprintf(dv.cloudValue[3], 10, "LP 35");
-                    }
+                    fillAll(sels[k], false);
+                    if (k == 1) { mv.shift = true; mv.fxMark = 0x0024; snprintf(mv.lockBot[2][0], 7, "Dec"); }
                     char path[256]; snprintf(path, sizeof(path), "%s.%d.svg", out, k);
                     g_svg = fopen(path, "w");
                     fprintf(g_svg, "<svg xmlns='http://www.w3.org/2000/svg' width='800' height='480'>\n");
-                    words = 0; dc2.update();
+                    words = 0; mc2.update();
                     fprintf(g_svg, "</svg>\n");
                     fclose(g_svg); g_svg = nullptr;
                 }
             }
+            mv.help.active = true; mv.help.lines = kHelpMain; mv.help.count = (int)(sizeof(kHelpMain) / sizeof(kHelpMain[0])); mv.help.title = "Main sequencer - shortcuts";
+            words = 0; mc2.update(); // help: checked like the other help lists (it starts its own count)
+            printf("%-34s %4d words\n", "help: main sequencer (own screen)", words);
+            if (words > kLimit || draw::skipped()) { printf("  help too big\n"); fails++; }
+            mv.help.active = false;
             g_minY = 27;
             prop.data = &tv;
         }
@@ -990,7 +1016,7 @@ int main()
                                 { "help: master fx", kHelpMasterFx, (int)(sizeof(kHelpMasterFx) / sizeof(kHelpMasterFx[0])) },
                                 { "help: synth editor", kHelpSynth, (int)(sizeof(kHelpSynth) / sizeof(kHelpSynth[0])) },
                                 { "help: PERC", kHelpPerc, (int)(sizeof(kHelpPerc) / sizeof(kHelpPerc[0])) },
-                                { "help: drum overview (lines)", kHelpDrumOverview, (int)(sizeof(kHelpDrumOverview) / sizeof(kHelpDrumOverview[0])) } };
+                                { "help: song", kHelpSong, (int)(sizeof(kHelpSong) / sizeof(kHelpSong[0])) } };
             for (const H& h : lists)
             {
                 dv.help.lines = h.lines; dv.help.count = h.count;

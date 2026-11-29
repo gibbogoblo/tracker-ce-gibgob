@@ -42,7 +42,28 @@ enum class TrackType : uint8_t
 {
     Drum = 0,
     Melodic = 1,
+    Bongo = 2, // BONOBONGO, the drum synth
 };
+
+// What a track is, as the main sequencer shows and cycles it (hold a top button + +/-): the type
+// and, for samples, the sample's play mode (a Slice or Stretch sample makes the track one).
+enum class TrackKind : uint8_t
+{
+    Drum = 0, // one-shot sample hits (16 steps)
+    Bongo,    // BONOBONGO hits
+    Slice,    // a sliced sample, played from the slice editor's lane
+    Stretch,  // a time-stretched sample in a piano roll
+    Melodic,  // notes in a piano roll (a synth, or a sample played across the keys)
+    Count
+};
+extern const char* const kTrackKindNames[(int)TrackKind::Count];
+TrackKind trackKind(const Sequencer::strPattern* p, int track);
+bool isStretchSound(uint8_t instrument);
+// the track plays steps (Drum, BONOBONGO) rather than a piano roll
+inline bool kindHasSteps(TrackKind k)
+{
+    return k == TrackKind::Drum || k == TrackKind::Bongo;
+}
 
 struct Note
 {
