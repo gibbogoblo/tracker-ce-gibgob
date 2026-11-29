@@ -222,7 +222,7 @@ void fillView(SynthView& v, const SynthModel& m, int page, int view, int cursor,
     v.shift = info.shift;
     v.editing = true;
     v.cute = v.jungle = v.angelic = false;
-    v.look = (uint8_t)(info.look >= kLookBlast && info.look < kLookCount ? info.look : kLookBlast);
+    v.look = (uint8_t)(info.look >= kLookBlast && info.look <= kLookRed ? info.look : kLookBlast);
 
     snprintf(v.synthName, sizeof(v.synthName), "BONOBONGO %s", kTypeUpper[s.type % pc::kVoiceTypeCount]);
     {

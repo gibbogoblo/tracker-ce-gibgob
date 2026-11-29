@@ -28,7 +28,7 @@ static int percTests(int limit)
             { printf("  perc: %s has nothing on page %d\n", pc::kVoiceTypeNames[type], page); fails++; }
             for (int vw = 0; vw < views; vw++)
                 for (int shift = 0; shift < 2; shift++)
-                for (int look = kLookBlast; look < kLookCount; look++)
+                for (int look = kLookBlast; look <= kLookRed; look++)
                 {
                     view = SynthView();
                     percui::Info info;
@@ -46,7 +46,7 @@ static int percTests(int limit)
                         if (c.id >= 0 && c.id < pc::kParamCount && !pc::paramUsed(c.id, type))
                         { printf("  perc: %s page %d shows '%s' it has not\n", pc::kVoiceTypeNames[type], page, view.cells[i].label); fails++; }
                     }
-                    static const char* const kLookNames[kLookCount] = { "", "blast", "club", "red" };
+                    static const char* const kLookNames[kLookRed + 1] = { "", "blast", "club", "red" };
                     if (view.look != look) { printf("  perc: look %d not set\n", look); fails++; }
                     char nm[64]; snprintf(nm, sizeof(nm), "BONOBONGO %s %s%s %s%s", pc::kVoiceTypeNames[type], kPageNames[page], vw ? " 2" : "", kLookNames[look], shift ? " shift" : "");
                     render(sc, nm, limit, shift);

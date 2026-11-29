@@ -546,8 +546,8 @@ void cGibGobPerc::tool(int button)
         case 2:
         {
             // the next look: BLAST, CLUB, RED
-            static const char* const kNames[kLookCount] = { "", "Look: BLAST", "Look: CLUB", "Look: RED" };
-            const int next = pc::look() + 1 >= kLookCount ? kLookBlast : pc::look() + 1;
+            static const char* const kNames[kLookRed + 1] = { "", "Look: BLAST", "Look: CLUB", "Look: RED" };
+            const int next = pc::look() + 1 > kLookRed ? kLookBlast : pc::look() + 1;
             pc::setLook(next);
             say(kNames[next]);
             break;

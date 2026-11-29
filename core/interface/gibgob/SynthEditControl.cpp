@@ -62,6 +62,11 @@ const Look kLooks[kLookCount] = {
     { 0x0A0A0A, 0x151515, 0xD10A0A, 0x1E1E1E, 0x420707, 0x050505, 0x2A2A2A, 0xFF2A2A, 0x8E0000, 0xFFFFFF, 0xFFFFFF,
       0xBDBDBD, 0x000000, 0x303030, 0xFF2A2A, 0x7A0000, 0xFF2A2A, 0xFF2A2A, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
       { 0xFF2A2A, 0xFFFFFF, 0xB0B0B0, 0xFF8080 }, 0xE6E6E6 },
+    // CHURCH (GIBBORGAN): a holy church rave. Cathedral night, gold chrome, stained-glass panels
+    // (ruby, sapphire, emerald, amber), a laser-mint cursor and magenta lasers
+    { 0x07050F, 0x130D22, 0xD4A63A, 0x1C1430, 0x3B1C4E, 0x05030C, 0x241A3C, 0xFFF4D0, 0xC8902A, 0x1A0E00, 0xFFFFFF,
+      0xCDBDEB, 0x0A0612, 0x2C2044, 0x39FFB6, 0xD4A63A, 0xFF3DCB, 0xFFD447, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
+      { 0xFF3B5C, 0x4C86FF, 0x2FE38A, 0xFFB23D }, 0xF2E6C8 },
 };
 const Look* L = &kLooks[0];
 
@@ -114,6 +119,66 @@ void drawLookDecor(const SynthView& v)
         draw::lineWidth(16);
         return;
     }
+    if (v.look == kLookChurch)
+    {
+        // a rose window between the page's title and the quick boxes, lasers fanning out of it over
+        // the nave (they show between the panels), a gold rule under the header
+        const int16_t cx = 282, cy = 49;
+        // each colour's rays as one strip: out to a far point and back to the window
+        static const int16_t kTo[3][3][2] = { { { 0, 479 }, { 520, 479 }, { 799, 130 } },
+                                              { { 140, 479 }, { 760, 479 }, { 0, 250 } },
+                                              { { 330, 479 }, { 799, 330 }, { 0, 400 } } };
+        static const uint32_t kLaser[3] = { 0x39FFB6, 0xFF3DCB, 0x4C86FF };
+        draw::color(0xD4A63A);
+        draw::rect(0, 29, kScreenW - 1, 30);
+        if (v.shift)
+            return; // (the Shift wash would hide the rest anyway, and its room is needed)
+        draw::alpha(70);
+        draw::lineWidth(28);
+        for (int c = 0; c < 3; c++)
+        {
+            int16_t xy[14];
+            int n = 0;
+            xy[n++] = cx;
+            xy[n++] = cy;
+            for (int k = 0; k < 3; k++)
+            {
+                xy[n++] = kTo[c][k][0];
+                xy[n++] = kTo[c][k][1];
+                xy[n++] = cx;
+                xy[n++] = cy;
+            }
+            draw::color(kLaser[c]);
+            draw::lineStrip(xy, n / 2);
+        }
+        draw::alpha(255);
+        draw::lineWidth(16);
+        draw::color(0xD4A63A);
+        // the rose: a gold ring, eight panes of glass (ruby and sapphire in turn), a white heart
+        const int16_t ring[3] = { cx, cy, 19 }, inner[3] = { cx, cy, 16 };
+        draw::dots(ring, 1);
+        draw::color(0x0A0612);
+        draw::dots(inner, 1);
+        static const int8_t kPetal[2][4][2] = { { { 0, -10 }, { 10, 0 }, { 0, 10 }, { -10, 0 } },
+                                                { { 7, -7 }, { 7, 7 }, { -7, 7 }, { -7, -7 } } };
+        static const uint32_t kGlass[2] = { 0xFF3B5C, 0x4C86FF };
+        for (int c = 0; c < 2; c++)
+        {
+            int16_t d[12];
+            for (int k = 0; k < 4; k++)
+            {
+                d[3 * k] = (int16_t)(cx + kPetal[c][k][0]);
+                d[3 * k + 1] = (int16_t)(cy + kPetal[c][k][1]);
+                d[3 * k + 2] = 5;
+            }
+            draw::color(kGlass[c]);
+            draw::dots(d, 4);
+        }
+        const int16_t heart[3] = { cx, cy, 4 };
+        draw::color(0xFFF4D0);
+        draw::dots(heart, 1);
+        return;
+    }
     if (v.look == kLookRed)
     {
         // a red rule under the header (the racing stripes go on the header itself: drawLookHeader)
@@ -125,6 +190,20 @@ void drawLookDecor(const SynthView& v)
 // on the header bar, under its text: the red look's racing stripes (white and black)
 void drawLookHeader(const SynthView& v)
 {
+    if (v.look == kLookChurch)
+    {
+        // three arched windows of stained glass on the gold chrome
+        static const uint32_t kGlass[3] = { 0xFF3B5C, 0x4C86FF, 0x2FE38A };
+        draw::color(0x5A3A0A);
+        draw::roundRect(356, 2, 430, 26, 9);
+        for (int k = 0; k < 3; k++)
+        {
+            const int x1 = 360 + k * 24, x2 = x1 + 14;
+            draw::color(kGlass[k]);
+            draw::rect(x1, 5, x2, 24);
+        }
+        return;
+    }
     if (v.look != kLookRed)
         return;
     for (int k = 0; k < 3; k++)

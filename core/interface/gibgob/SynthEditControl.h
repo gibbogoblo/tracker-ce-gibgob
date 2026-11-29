@@ -121,7 +121,7 @@ struct SynthView
     bool cute = false;   // the round look (pink for LILITRON); Shift does not lighten it
     bool jungle = false; // with cute: the night jungle colours (GORILLAGRAIN)
     bool angelic = false; // with cute: the Y2K cyber angelic look (CHILLAMANG): pearl, halos, wings
-    uint8_t look = 0;     // not cute: 0 the Y2K look, BONOBONGO's kLookBlast / kLookClub / kLookRed
+    uint8_t look = 0;     // not cute: 0 the Y2K look, BONOBONGO's kLookBlast / kLookClub / kLookRed, GIBBORGAN's kLookChurch
     char message[64];
     HelpView help;
 };
@@ -133,6 +133,7 @@ enum : uint8_t
     kLookBlast, // explosive Y2K edge
     kLookClub,  // rainforest nightclub
     kLookRed,   // red and black, 90s cool
+    kLookChurch, // GIBBORGAN: the holy church rave (stained glass, gold, lasers)
     kLookCount
 };
 
