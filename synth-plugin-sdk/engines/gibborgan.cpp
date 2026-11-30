@@ -77,6 +77,19 @@ enum class OrganParamId : int
     kReverbDecay,
     kReverbTone,
     kReverbMix,
+    // LFOs (0.53)
+    kLfo1Shape,
+    kLfo1Rate,
+    kLfo1Sync,
+    kLfo1Retrig,
+    kLfo1Dest,
+    kLfo1Amount,
+    kLfo2Shape,
+    kLfo2Rate,
+    kLfo2Sync,
+    kLfo2Retrig,
+    kLfo2Dest,
+    kLfo2Amount,
 };
 
 namespace
@@ -89,6 +102,16 @@ constexpr const char* kDelayTimeNames[morph::kDelayTimeCount] = {
     "1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/4D", "1/2",
 };
 constexpr const char* kReverbTypeNames[morph::kReverbTypeCount] = { "Off", "Plate", "Dark", "Shimmer" };
+constexpr const char* kLfoShapeNames[morph::kLfoShapeCount] = {
+    "Sine", "Triangle", "Saw up", "Saw down", "Square", "S&H", "Smooth rnd",
+};
+constexpr const char* kLfoSyncNames[morph::kLfoSyncCount] = {
+    "Free", "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/4D",
+};
+constexpr const char* kOnOffNames[2] = { "Off", "On" };
+constexpr const char* kLfoDestNames[organ::kLfoDestCount] = {
+    "Off", "Pitch", "Cutoff", "Resonance", "Drive", "Buzz", "Detune", "Percussion", "Vibrato", "Volume", "Pan",
+};
 
 inline int toIndex(float v, int count)
 {
@@ -174,14 +197,14 @@ class GibborganVoice : public sdk::CustomSynthVoice<GibborganVoice, OrganParamId
         gate = false;
     }
 
-    void renderVoiceAudio(const InstrumentVoiceContext& /*ctx*/, AudioBufferStereoRef outputBuffer) final
+    void renderVoiceAudio(const InstrumentVoiceContext& ctx, AudioBufferStereoRef outputBuffer) final
     {
         auto left = outputBuffer[0];
         auto right = outputBuffer[1];
         const int n = static_cast<int>(std::min(left.size(), right.size()));
         std::fill(left.begin(), left.begin() + n, 0.0f);
         std::fill(right.begin(), right.begin() + n, 0.0f);
-        dsp.render(params, bendForBlock(n), left.data(), right.data(), n);
+        dsp.renderModulated(params, bendForBlock(n), ctx.tempo, left.data(), right.data(), n);
         for (int i = 0; i < n && i < static_cast<int>(lastGraphSamples.size()); ++i)
             lastGraphSamples[i] = 0.5f * (left[i] + right[i]);
     }
@@ -449,6 +472,25 @@ void GibborganVoice::createMetadata(const Patch& /*patch*/, Patch::Metadata& met
     ADD_FLOAT(kReverbMix, reverbMix, .displayName = "Rev mix", .defaultValue = d.reverbMix, .minValue = 0,
               .maxValue = 1, .midiCC = *MidiCCs::kReverbSend, .valueFormatter = createPercentFormatter());
 
+    // ---- LFOs (one destination each)
+#define ADD_LFO(n, i)                                                                              \
+    ADD_ENUM(kLfo##n##Shape, lfo[i].shape, kLfoShapeNames, d.lfo[i].shape, "LFO" #n " shape", (void)0); \
+    ADD_FLOAT(kLfo##n##Rate, lfo[i].rateHz, .displayName = "LFO" #n " rate", .defaultValue = d.lfo[i].rateHz, \
+              .minValue = 0.02f, .maxValue = 40.0f, .editCurve = Curve::kExponential,              \
+              .valueFormatter = createFrequencyFormatter());                                       \
+    ADD_ENUM(kLfo##n##Sync, lfo[i].sync, kLfoSyncNames, 0, "LFO" #n " sync", (void)0);              \
+    helper.addParam(CP(kLfo##n##Retrig),                                                           \
+                    Param{ .displayName = "LFO" #n " trig", .defaultValue = 0, .minValue = 0,       \
+                           .maxValue = 1, .isEnum = true, .valueFormatter = enumFormatter(kOnOffNames) }, \
+                    [](auto& v, Patch::optional_paramvalue_t x) { v.params.lfo[i].retrig = toIndex(*x, 2) == 1; }); \
+    ADD_ENUM(kLfo##n##Dest, lfo[i].dest, kLfoDestNames, organ::kLfoToOff, "LFO" #n " dest", (void)0); \
+    ADD_FLOAT(kLfo##n##Amount, lfo[i].amount, .displayName = "LFO" #n " amount",                    \
+              .defaultValue = d.lfo[i].amount, .minValue = -1, .maxValue = 1,                      \
+              .valueFormatter = bipolarPercent())
+    ADD_LFO(1, 0);
+    ADD_LFO(2, 1);
+#undef ADD_LFO
+
     // ---- layouts: layout33 drives the GibGob OS editor, the flat one the stock editor
     using E = EditorElement;
     auto el = [](OrganParamId id) { return E{ .type = E::Type::kParam, .id = *id }; };
@@ -478,11 +520,12 @@ void GibborganVoice::createMetadata(const Patch& /*patch*/, Patch::Metadata& met
               { .name = "Percussion", .elements = { el(P::kPerc), el(P::kPercDecay), el(P::kPercHarm),
                                                     el(P::kClick) } },
             } },
-          { .name = "Rotary", .shortName = "LFO",
+          { .name = "LFOs", .shortName = "LFO",
             .subsections = {
-              { .name = "Rotary", .elements = { el(P::kRotary), el(P::kRotorSpeed), el(P::kSlowRate),
-                                                el(P::kFastRate), el(P::kRamp) } },
-              { .name = "Vibrato", .elements = { el(P::kVibDepth), el(P::kVibRate) } },
+              { .name = "LFO 1", .elements = { el(P::kLfo1Shape), el(P::kLfo1Rate), el(P::kLfo1Sync),
+                                               el(P::kLfo1Retrig), el(P::kLfo1Dest), el(P::kLfo1Amount) } },
+              { .name = "LFO 2", .elements = { el(P::kLfo2Shape), el(P::kLfo2Rate), el(P::kLfo2Sync),
+                                               el(P::kLfo2Retrig), el(P::kLfo2Dest), el(P::kLfo2Amount) } },
             } },
           { .name = "Filter env", .shortName = "Env",
             .subsections = {
@@ -491,6 +534,8 @@ void GibborganVoice::createMetadata(const Patch& /*patch*/, Patch::Metadata& met
             } },
           { .name = "Effects", .shortName = "FX",
             .subsections = {
+              { .name = "Rotary", .elements = { el(P::kRotary), el(P::kRotorSpeed), el(P::kSlowRate),
+                                                el(P::kFastRate), el(P::kRamp), el(P::kVibDepth), el(P::kVibRate) } },
               { .name = "Chorus", .elements = { el(P::kChorusMix), el(P::kChorusRate), el(P::kChorusDepth) } },
               { .name = "Delay", .elements = { el(P::kDelayType), el(P::kDelayTime), el(P::kDelayFeedback),
                                                el(P::kDelayMix) } },

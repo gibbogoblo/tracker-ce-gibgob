@@ -724,6 +724,32 @@ int main(int argc, char** argv)
         printf("perform fx: demos -> %s\n", argv[1]);
         demos(argv[1]);
     }
+    // nothing held: the mix passes untouched (the quick idle path), and a roll pressed after a
+    // long idle still repeats what was just played (the recording went on)
+    {
+        Music m = makeJungle(120.0f, 4);
+        Cell cells[8];
+        cells[0] = defaultCell(kFxRoll);
+        std::vector<float> L, R;
+        run(m, cells, {}, L, R);
+        float worst = 0.0f;
+        for (int i = 0; i < m.frames; i++)
+            worst = std::max(worst, std::max(std::fabs(L[i] - m.l[i]), std::fabs(R[i] - m.r[i])));
+        CHECK(worst < 1e-6f, "idle changed the mix by %g", worst);
+        const float S = kSr * 60.0f / 120.0f / 4.0f;
+        run(m, cells, { { 0, 48.0f, 56.0f } }, L, R);
+        // the roll repeats the 1/16 from step 48: step 49 sounds like step 48
+        double diff = 0, en = 0;
+        const int a = (int)(48 * S), b = (int)(49 * S);
+        for (int i = 2000; i < (int)S - 200; i++)
+        {
+            diff += std::fabs(L[b + i] - m.l[a + i]);
+            en += std::fabs(m.l[a + i]);
+        }
+        CHECK(en > 1.0 && diff < en * 0.15, "roll after idle: %.2f of %.2f", diff, en);
+        printf("perform fx: idle passes the mix untouched\n");
+    }
+
     printf(failures ? "%d PERFORM FX FAILURES\n" : "ALL PERFORM FX TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }

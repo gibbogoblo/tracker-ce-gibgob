@@ -216,6 +216,88 @@ inline const uint8_t* notePtr(const Sequencer::strPattern* p, int track, int idx
     return rawBytes(p, track) + (kSlotNotes + idx) * kSlotBytes;
 }
 
+// ---- overflow: notes 124..251 ----
+// Note kMainNotes + k lives in the track's own tracker step k (track[t].step[k]),
+// which a GibGob track never plays (the stock player blanks the whole step, see
+// mtSequencer.cpp). The step's note byte stays "empty" for the stock code; the
+// other 7 bytes hold the note packed into 56 bits:
+//   start 13 | length 13 | pitch 7 | velocity 7 | flags 8 | chanceInv 8
+// A step that holds a note has no step effects (getStepFx / setStepFx skip it).
+inline uint8_t* overflowPtr(Sequencer::strPattern* p, int track, int k)
+{
+    return reinterpret_cast<uint8_t*>(&p->track[track].step[k]);
+}
+inline const uint8_t* overflowPtr(const Sequencer::strPattern* p, int track, int k)
+{
+    return reinterpret_cast<const uint8_t*>(&p->track[track].step[k]);
+}
+inline void packOverflow(const Note& n, uint8_t* b)
+{
+    const uint64_t v = (uint64_t)(n.start & 0x1FFF) | ((uint64_t)(n.length > 0x1FFF ? 0x1FFF : n.length) << 13) |
+                       ((uint64_t)(n.pitch & 0x7F) << 26) | ((uint64_t)(n.velocity & 0x7F) << 33) |
+                       ((uint64_t)n.flags << 40) | ((uint64_t)n.chanceInv << 48);
+    b[0] = (uint8_t)Sequencer::STEP_NOTE_EMPTY;
+    for (int i = 0; i < 7; i++)
+        b[1 + i] = (uint8_t)(v >> (8 * i));
+}
+inline void unpackOverflow(const uint8_t* b, Note& n)
+{
+    uint64_t v = 0;
+    for (int i = 0; i < 7; i++)
+        v |= (uint64_t)b[1 + i] << (8 * i);
+    n.start = (uint16_t)(v & 0x1FFF);
+    n.length = (uint16_t)((v >> 13) & 0x1FFF);
+    n.pitch = (uint8_t)((v >> 26) & 0x7F);
+    n.velocity = (uint8_t)((v >> 33) & 0x7F);
+    n.flags = (uint8_t)(v >> 40);
+    n.chanceInv = (uint8_t)(v >> 48);
+}
+// the step back to an empty tracker step
+inline void clearOverflowStep(Sequencer::strPattern* p, int track, int k)
+{
+    auto& st = p->track[track].step[k];
+    st.note = Sequencer::STEP_NOTE_EMPTY;
+    st.instrument = 0;
+    st.fx[0].type = st.fx[1].type = 0;
+    st.fx[0].value = st.fx[1].value = 0;
+    st.volume = Sequencer::STEP_VELO_DEFAULT;
+    st.micromove = -1;
+}
+inline void loadNote(const Sequencer::strPattern* p, int track, int idx, Note& n)
+{
+    if (idx < kMainNotes)
+        memcpy(&n, notePtr(p, track, idx), sizeof(Note));
+    else
+        unpackOverflow(overflowPtr(p, track, idx - kMainNotes), n);
+}
+inline void storeNote(Sequencer::strPattern* p, int track, int idx, const Note& n)
+{
+    if (idx < kMainNotes)
+        memcpy(notePtr(p, track, idx), &n, sizeof(Note));
+    else
+        packOverflow(n, overflowPtr(p, track, idx - kMainNotes));
+}
+// just the start (the player checks every note on every micro step)
+inline uint16_t noteStartAt(const Sequencer::strPattern* p, int track, int idx)
+{
+    if (idx < kMainNotes)
+    {
+        uint16_t s;
+        memcpy(&s, notePtr(p, track, idx), sizeof(s));
+        return s;
+    }
+    const uint8_t* b = overflowPtr(p, track, idx - kMainNotes);
+    return (uint16_t)((b[1] | (b[2] << 8)) & 0x1FFF);
+}
+// how many of the track's tracker steps hold notes
+inline int overflowSteps(const Sequencer::strPattern* p, int track)
+{
+    Header h;
+    if (p == nullptr || track < 0 || track >= kTracks || !readHeader(p, track, h))
+        return 0;
+    return h.count > kMainNotes ? h.count - kMainNotes : 0;
+}
+
 TrackSettings decodeSettings(const uint8_t* s, const Header& h)
 {
     TrackSettings t;
@@ -963,9 +1045,13 @@ void setTrackType(Sequencer::strPattern* p, int track, TrackType type)
         if (h.flags & kHeaderFlagDrumSteps)
         {
             // ratchets and step samples are no slides, accents or envelopes
-            uint8_t* base = rawBytes(p, track) + kSlotNotes * kSlotBytes;
             for (int i = 0; i < h.count; i++)
-                base[i * sizeof(Note) + offsetof(Note, flags)] &= 0x03;
+            {
+                Note n;
+                loadNote(p, track, i, n);
+                n.flags &= 0x03;
+                storeNote(p, track, i, n);
+            }
             h.flags &= (uint8_t)~kHeaderFlagDrumSteps;
         }
     }
@@ -995,9 +1081,13 @@ void enableDrumSteps(Sequencer::strPattern* p, int track)
     Header h = headerOrDefault(p, track);
     writeHeaderLocked(p, track, h); // the first header write clears the track: before the notes
     // whatever melodic bits the notes still carry would read as ratchets / samples
-    uint8_t* base = rawBytes(p, track) + kSlotNotes * kSlotBytes;
     for (int i = 0; i < h.count; i++)
-        base[i * sizeof(Note) + offsetof(Note, flags)] &= 0x03;
+    {
+        Note n;
+        loadNote(p, track, i, n);
+        n.flags &= 0x03;
+        storeNote(p, track, i, n);
+    }
     h.flags |= kHeaderFlagDrumSteps;
     writeHeaderLocked(p, track, h);
 }
@@ -1233,6 +1323,8 @@ StepFx getStepFx(const Sequencer::strPattern* p, int track, int step)
     StepFx fx{ { kStepFxOff, kStepFxOff }, { 0, 0 }, kStepFxSetSample };
     if (!validTrack(track) || p == nullptr || step < 0 || step > Sequencer::MAXSTEP || !hasHeader(p, track))
         return fx;
+    if (step < overflowSteps(p, track))
+        return fx; // the step holds a note (overflow), no effects
     const auto& st = p->track[track].step[step];
     if ((st.micromove != kStepFxMark && st.micromove != kStepLockMark) || st.note != Sequencer::STEP_NOTE_EMPTY)
         return fx;
@@ -1271,6 +1363,8 @@ void setStepFx(Sequencer::strPattern* p, int track, int step, const StepFx& fx)
 {
     if (!validTrack(track) || p == nullptr || step < 0 || step > Sequencer::MAXSTEP)
         return;
+    if (step < overflowSteps(p, track))
+        return; // the step holds a note (overflow): no room for effects
     AudioLock lock;
     ensureHeaderLocked(p, track);
     auto& st = p->track[track].step[step];
@@ -1307,7 +1401,7 @@ void clearAllStepFx(Sequencer::strPattern* p, int track)
     if (!validTrack(track) || p == nullptr || !hasHeader(p, track))
         return;
     const StepFx none{ { kStepFxOff, kStepFxOff }, { 0, 0 }, kStepFxSetSample };
-    for (int s = 0; s <= Sequencer::MAXSTEP; s++)
+    for (int s = overflowSteps(p, track); s <= Sequencer::MAXSTEP; s++)
         if (p->track[track].step[s].micromove == kStepFxMark || p->track[track].step[s].micromove == kStepLockMark)
             setStepFx(p, track, s, none);
 }
@@ -1594,7 +1688,7 @@ Note getNote(const Sequencer::strPattern* p, int track, int idx)
     Note n{};
     if (idx < 0 || idx >= noteCount(p, track))
         return n;
-    memcpy(&n, notePtr(p, track, idx), sizeof(Note));
+    loadNote(p, track, idx, n);
     return n;
 }
 
@@ -1603,7 +1697,7 @@ void setNote(Sequencer::strPattern* p, int track, int idx, const Note& n)
     if (idx < 0 || idx >= noteCount(p, track))
         return;
     AudioLock lock;
-    memcpy(notePtr(p, track, idx), &n, sizeof(Note));
+    storeNote(p, track, idx, n);
 }
 
 int addNote(Sequencer::strPattern* p, int track, const Note& n)
@@ -1615,8 +1709,15 @@ int addNote(Sequencer::strPattern* p, int track, const Note& n)
     if (h.count >= kMaxNotes)
         return -1;
     int idx = h.count;
+    // past the first 123: the tracker step must be free (no step effects on it)
+    if (idx >= kMainNotes)
+    {
+        const auto& st = p->track[track].step[idx - kMainNotes];
+        if (st.micromove == kStepFxMark || st.micromove == kStepLockMark)
+            return -1;
+    }
     writeHeaderLocked(p, track, h); // makes sure the track is initialised
-    memcpy(notePtr(p, track, idx), &n, sizeof(Note));
+    storeNote(p, track, idx, n);
     h.count++;
     memcpy(rawBytes(p, track), &h, sizeof(Header));
     return idx;
@@ -1633,8 +1734,20 @@ void removeNote(Sequencer::strPattern* p, int track, int idx)
     int count = h.count;
     if (idx < 0 || idx >= count)
         return;
-    memmove(notePtr(p, track, idx), notePtr(p, track, idx + 1), (size_t)(count - idx - 1) * sizeof(Note));
-    memset(notePtr(p, track, count - 1), 0, sizeof(Note));
+    // the main ones by memmove, then any overflow ones one by one
+    const int mainEnd = count < kMainNotes ? count : kMainNotes;
+    if (idx < mainEnd - 1)
+        memmove(notePtr(p, track, idx), notePtr(p, track, idx + 1), (size_t)(mainEnd - idx - 1) * sizeof(Note));
+    for (int i = idx > mainEnd - 1 ? idx : mainEnd - 1; i < count - 1; i++)
+    {
+        Note n;
+        loadNote(p, track, i + 1, n);
+        storeNote(p, track, i, n);
+    }
+    if (count - 1 >= kMainNotes)
+        clearOverflowStep(p, track, count - 1 - kMainNotes);
+    else
+        memset(notePtr(p, track, count - 1), 0, sizeof(Note));
     h.count = (uint8_t)(count - 1);
     memcpy(rawBytes(p, track), &h, sizeof(Header));
 }
@@ -1645,9 +1758,12 @@ void clearNotes(Sequencer::strPattern* p, int track)
         return;
     AudioLock lock;
     Header h = headerOrDefault(p, track);
+    const int old = hasHeader(p, track) ? h.count : 0;
+    for (int k = 0; k + kMainNotes < old; k++)
+        clearOverflowStep(p, track, k);
     h.count = 0;
     writeHeaderLocked(p, track, h);
-    memset(notePtr(p, track, 0), 0, kMaxNotes * sizeof(Note));
+    memset(notePtr(p, track, 0), 0, kMainNotes * sizeof(Note));
 }
 
 int findNoteAt(const Sequencer::strPattern* p, int track, int tick, int pitch)
@@ -2107,11 +2223,11 @@ int renderArp(Sequencer::strPattern* p, int track)
 
     // copy of the source notes (they are replaced below)
     int count = noteCount(p, track);
-    Note src[kMaxNotes];
+    __NOINIT(EXTERNAL_RAM) static Note src[kMaxNotes]; // (UI only: off the stack)
     for (int i = 0; i < count; i++)
         src[i] = getNote(p, track, i);
 
-    Note out[kMaxNotes];
+    __NOINIT(EXTERNAL_RAM) static Note out[kMaxNotes];
     int outCount = 0;
     ArpState a{};
     for (int tick = 0; tick < outTicks && outCount < kMaxNotes; tick++)
@@ -2251,7 +2367,6 @@ AUDIO_CORE_RAM void playMicroStep(int track, int tickInPattern, int patternTicks
     const bool rollDue = st.rollLeft > 0 && --st.rollIn <= 0;
 
     // 3. notes that begin on this micro step
-    const uint8_t* base = raw + kSlotNotes * kSlotBytes;
 
     // 3a. a slice track's FX lane: the effects that start now come on first,
     // so the slices starting at the same moment already get them
@@ -2261,9 +2376,11 @@ AUDIO_CORE_RAM void playMicroStep(int track, int tickInPattern, int patternTicks
     {
         for (int i = 0; i < h.count; i++)
         {
+            if (noteStartAt(p, track, i) != tick)
+                continue;
             Note n;
-            memcpy(&n, base + i * sizeof(Note), sizeof(Note));
-            if (n.start != tick || n.length == 0 || !isSliceFxPitch(n.pitch))
+            loadNote(p, track, i, n);
+            if (n.length == 0 || !isSliceFxPitch(n.pitch))
                 continue;
             const int chance = n.chance();
             if (chance < 100 && !percent(chance))
@@ -2283,9 +2400,11 @@ AUDIO_CORE_RAM void playMicroStep(int track, int tickInPattern, int patternTicks
 
     for (int i = 0; i < h.count; i++)
     {
+        if (noteStartAt(p, track, i) != tick) // (most notes: the start alone)
+            continue;
         Note n;
-        memcpy(&n, base + i * sizeof(Note), sizeof(Note));
-        if (n.start != tick || n.length == 0)
+        loadNote(p, track, i, n);
+        if (n.length == 0)
             continue;
         if (sliceTrk && isSliceFxPitch(n.pitch))
             continue; // an FX lane note: no sound of its own (3a)

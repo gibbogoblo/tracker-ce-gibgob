@@ -97,12 +97,22 @@ inline float shaped(int p)
     const float w = (float)p / 5.0f;
     return w * (0.35f + 0.65f * w);
 }
+// sin(2 pi t) for t in turns: a branch-free polynomial (error under 1e-6), much cheaper
+// on the Mini than the library's sinf, which ran twice a sample for the wobbles
+inline float fastSinTurns(float phase)
+{
+    const float t = phase - floorf(phase + 0.5f);                 // -1/2 .. 1/2
+    const float q = 0.25f - fabsf(0.25f - fabsf(t));              // 0 .. 1/4
+    const float u = t < 0.0f ? -q : q;
+    const float t2 = u * u;
+    return u * (6.283164f + t2 * (-41.337143f + t2 * (81.340782f + t2 * -70.993568f)));
+}
 inline float lfo(float& phase, float hz)
 {
     phase += hz / kSr;
     if (phase >= 1.0f)
         phase -= 1.0f;
-    return sinf(2.0f * kPi * phase);
+    return fastSinTurns(phase);
 }
 } // namespace
 
@@ -440,7 +450,7 @@ AUDIO_CORE_RAM void Engine::process(float* l, float* r, int n)
                         // 33 rpm, off-centre and warped: the speed and depth wander
                         const float wa = st.wanderA.step(st.rng, 26000), wb = st.wanderB.step(st.rng, 40000);
                         const float d = 340.0f + wow * (220.0f * (0.7f + 0.3f * wb) * lfo(st.phase1, 0.55f * (1.0f + 0.25f * wa)) +
-                                                         40.0f * sinf(4.0f * kPi * st.phase1) + 50.0f * wa);
+                                                         40.0f * fastSinTurns(2.0f * st.phase1) + 50.0f * wa);
                         const float pos = (float)st.write - d;
                         int i0 = (int)floorf(pos);
                         const float fr = pos - (float)i0;

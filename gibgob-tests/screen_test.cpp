@@ -779,7 +779,7 @@ int main()
                         }
                     }
                 }
-                snprintf(mv.title, sizeof(mv.title), "%s", worst ? "Pat 255   8 WWWWWWWWWWW   step 128/128   page 8/8" : "Pat 1   1 kick   step 3/16   page 1/1");
+                snprintf(mv.title, sizeof(mv.title), "%s", worst ? "Pat 255   8 WWWWWWWWWWW   page 8/8" : "Pat 1   1 kick");
                 snprintf(mv.mode, sizeof(mv.mode), "%s", worst ? "Q REC" : "");
                 mv.modeColor = color::kRec;
                 snprintf(mv.labelTop[0], 10, "prob"); snprintf(mv.labelTop[1], 10, "vel");

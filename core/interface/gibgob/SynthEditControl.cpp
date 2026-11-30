@@ -6,6 +6,14 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#if defined(__has_include)
+#if __has_include("cr_section_macros.h")
+#include "cr_section_macros.h"
+#endif
+#endif
+#ifndef __NOINIT
+#define __NOINIT(bank)
+#endif
 
 namespace gibgob
 {
@@ -67,8 +75,38 @@ const Look kLooks[kLookCount] = {
     { 0x07050F, 0x130D22, 0xD4A63A, 0x1C1430, 0x3B1C4E, 0x05030C, 0x241A3C, 0xFFF4D0, 0xC8902A, 0x1A0E00, 0xFFFFFF,
       0xCDBDEB, 0x0A0612, 0x2C2044, 0x39FFB6, 0xD4A63A, 0xFF3DCB, 0xFFD447, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
       { 0xFF3B5C, 0x4C86FF, 0x2FE38A, 0xFFB23D }, 0xF2E6C8 },
+    // SEQ (the sample overview): filled in from the track's colour (seqLook)
+    { 0x121218, 0x1A1A22, 0x5F53B8, 0x22222B, 0x2E2A4A, 0x0D0D12, 0x30303A, 0x8F86E0, 0x5F53B8, 0x101418, 0xE6E9EC,
+      0x8A949C, 0x101418, 0x3A3A45, 0xFFFFFF, 0x585764, 0xFFB347, 0x8F86E0, 0x53B886, 0xB8AA53, 0x7B6FD6, 0x5AC8FA,
+      { 0x5F53B8, 0x5AC8FA, 0x53B886, 0xFFB347 }, 0xE6E9EC },
 };
 const Look* L = &kLooks[0];
+
+// a and b mixed: w 0 = a, 256 = b
+uint32_t mixColor(uint32_t a, uint32_t b, int w)
+{
+    uint32_t out = 0;
+    for (int sh = 0; sh <= 16; sh += 8)
+    {
+        const int ca = (int)((a >> sh) & 0xFF), cb = (int)((b >> sh) & 0xFF);
+        out |= (uint32_t)((ca + ((cb - ca) * w >> 8)) & 0xFF) << sh;
+    }
+    return out;
+}
+// the sample overview's look: the main sequencer's charcoal, the track's colour on the edges,
+// the header and what is lit (white cursor, orange for what is hot, as on the main sequencer)
+__NOINIT(EXTERNAL_RAM) Look s_seqLook; // (filled before every use)
+const Look* seqLook(uint32_t tint)
+{
+    s_seqLook = kLooks[kLookSeq];
+    s_seqLook.panelEdge = tint;
+    s_seqLook.rowSel = mixColor(0x121218, tint, 90);
+    s_seqLook.chromeHi = mixColor(tint, 0xFFFFFF, 70);
+    s_seqLook.chromeLo = tint;
+    s_seqLook.lime = mixColor(tint, 0xFFFFFF, 70);
+    s_seqLook.accent[0] = tint;
+    return &s_seqLook;
+}
 
 // BONOBONGO's looks: what lies behind the panels (shows in the gaps, around the header and the tabs)
 void drawLookDecor(const SynthView& v)
@@ -177,6 +215,22 @@ void drawLookDecor(const SynthView& v)
         const int16_t heart[3] = { cx, cy, 4 };
         draw::color(0xFFF4D0);
         draw::dots(heart, 1);
+        return;
+    }
+    if (v.look == kLookSeq)
+    {
+        // under the header, the wavy edge of the main sequencer's selected row, in the track's colour
+        int16_t xy[2 * 17];
+        for (int k = 0; k <= 16; k++)
+        {
+            static const int8_t kWave[8] = { 0, 2, 3, 2, 0, -2, -3, -2 };
+            xy[2 * k] = (int16_t)(k * 50 > kScreenW - 1 ? kScreenW - 1 : k * 50);
+            xy[2 * k + 1] = (int16_t)(33 + kWave[k & 7]);
+        }
+        draw::color(v.tint);
+        draw::lineWidth(40);
+        draw::lineStrip(xy, 17);
+        draw::lineWidth(16);
         return;
     }
     if (v.look == kLookRed)
@@ -321,26 +375,49 @@ int envelopePoints(const SynthGraph& g, int x, int y, int w, int h, int16_t* xy,
 
 int wavePoints(float shape, float cycles, int x, int y, int w, int h, int16_t* xy, int max)
 {
-    // a few points are kept for the straight jumps of saw, square and steps
-    const int n = max > 24 ? max - 12 : max;
+    // Points fall on the shape's own corners (a quarter of a cycle apart, an
+    // eighth for the random ones), with both ends of every jump, so a fast LFO
+    // never aliases into an uneven picture. Fewer cycles are shown when the
+    // points would not fit (the value still says the rate).
+    const int kind = (int)(shape + 0.5f);
+    const bool pure = fabsf(shape - kind) < 0.01f;
+    int perCycle = 8, jumps = 0; // points a cycle, and its jumps
+    if (shape >= 3.5f)
+    {
+        perCycle = kind == 4 ? 4 : (kind == 5 ? 8 : 16);
+        jumps = kind == 4 ? 1 : (kind == 5 ? 8 : 0);
+    }
+    else if (pure && kind == 1) perCycle = 4;              // triangle: its corners
+    else if (pure && kind == 2) { perCycle = 4; jumps = 1; } // saw
+    else if (pure && kind == 3) { perCycle = 4; jumps = 2; } // square
+    else if (!pure && shape > 2) jumps = 2;                 // saw into square
+    const int cost = perCycle + jumps;
+    float shown = cycles > 0.25f ? cycles : 0.25f;
+    const float fit = (float)(max - 1) / cost;
+    if (shown > fit) shown = fit;
+    const int samples = (int)ceilf(shown * perCycle);
     const float mid = y + (h - 1) * 0.5f;
     const float amp = (h - 1) * 0.45f;
+    const float eps = 0.5f / (perCycle * 8.0f);
     int k = 0;
-    float prev = 0;
-    for (int i = 0; i < n && k < max; i++)
+    for (int i = 0; i <= samples && k < max; i++)
     {
-        const float t = (float)i / (n - 1);
-        const float v = waveAt(shape, t * cycles);
-        if (i > 0 && fabsf(prev - v) > 0.9f && k < max - 1)
+        const float ph = i < samples ? (float)i / perCycle : shown;
+        const int px = x + (int)(ph / shown * (w - 1) + 0.5f);
+        const float v = waveAt(shape, ph);
+        if (i > 0)
         {
-            xy[2 * k] = (int16_t)(x + t * (w - 1));
-            xy[2 * k + 1] = (int16_t)(mid - prev * amp);
-            k++;
+            const float before = waveAt(shape, ph - eps); // the line arriving here
+            if (fabsf(before - v) > 0.5f && k < max - 1)
+            {
+                xy[2 * k] = (int16_t)px;
+                xy[2 * k + 1] = (int16_t)(mid - before * amp);
+                k++;
+            }
         }
-        xy[2 * k] = (int16_t)(x + t * (w - 1));
+        xy[2 * k] = (int16_t)px;
         xy[2 * k + 1] = (int16_t)(mid - v * amp);
         k++;
-        prev = v;
     }
     return k;
 }
@@ -1368,7 +1445,7 @@ void SynthEditControl::update()
     if (view == nullptr)
         return;
     const SynthView& v = *view;
-    L = (!v.cute && v.look < kLookCount) ? &kLooks[v.look] : &kLooks[0];
+    L = (!v.cute && v.look < kLookCount) ? (v.look == kLookSeq ? seqLook(v.tint) : &kLooks[v.look]) : &kLooks[0];
     // the angelic look is light: its labels in the regular weight (the thin
     // one fades into the pearl), same width
     const Fonts f{ v.angelic ? fonts[2].handle : fonts[0].handle, fonts[2].handle, fonts[3].handle, fonts[4].handle };

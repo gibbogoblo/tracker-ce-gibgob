@@ -44,26 +44,21 @@ inline float absf(float x)
 {
     return x < 0.0f ? -x : x;
 }
+// (one VRINTM on the Cortex-M7: no int conversions, no FPU status read, no branch)
 inline float floorf_(float x)
 {
-    const int i = (int)x;
-    return (float)(x < (float)i ? i - 1 : i);
+    return __builtin_floorf(x);
 }
 
-// sin(2*pi*phase), phase in turns (any value)
+// sin(2*pi*phase), phase in turns (any value). Branch-free: the phase is folded into a
+// quarter turn with absolute values (same curve as the polynomial on [-1/4, 1/4]).
 inline float sinTurns(float phase)
 {
-    float t = phase - floorf_(phase + 0.5f);
-    if (t > 0.25f)
-    {
-        t = 0.5f - t;
-    }
-    else if (t < -0.25f)
-    {
-        t = -0.5f - t;
-    }
-    const float t2 = t * t;
-    return t * (6.283164f + t2 * (-41.337143f + t2 * (81.340782f + t2 * -70.993568f)));
+    const float t = phase - floorf_(phase + 0.5f); // -1/2 .. 1/2
+    const float q = 0.25f - __builtin_fabsf(0.25f - __builtin_fabsf(t)); // 0 .. 1/4
+    const float u = __builtin_copysignf(q, t);
+    const float t2 = u * u;
+    return u * (6.283164f + t2 * (-41.337143f + t2 * (81.340782f + t2 * -70.993568f)));
 }
 
 inline float pow2(float x)

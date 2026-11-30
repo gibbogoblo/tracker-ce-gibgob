@@ -162,7 +162,8 @@ void fillView(SynthView& v, const SynthModel& m, int page, int view, int cursor,
     v.shift = info.shift;
     v.editing = true;
     v.cute = v.jungle = v.angelic = false;
-    v.look = kLookY2k;
+    v.look = kLookSeq; // its own look: the main sequencer's, in the track's colour
+    v.tint = info.tint;
 
     {
         char kind[12];

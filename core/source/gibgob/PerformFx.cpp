@@ -968,6 +968,44 @@ AUDIO_CORE_RAM void Engine::process(float* l, float* r, int n, const Clock& cloc
         s.pumpDepth = (float)(own[kKindPump]->p[1] + 1) / 10.0f;
     }
 
+    // ================= nothing playing: the quick way =================
+    // No effect held, every fade and tail over: the mix passes untouched. Only the
+    // recording goes on (the time effects play it back) and the delay line takes
+    // silence, as the full loop below would give it here. Saves most of this
+    // effect's time while nobody is playing it.
+    {
+        bool quiet = s.timeCell < 0 && s.readerIdle && s.xf == 0 && lpHz <= 0.0f && s.timeLpMix == 0.0f &&
+                     s.dlyState == 0 && s.dlyWet <= 0.0005f && !dryCutOn && s.dryCut < 1e-5f &&
+                     !(s.reverbTail && s.reverbParams.reverbType != morph::kReverbOff);
+        for (int k = 0; k < kKindCount && quiet; k++)
+            quiet = own[k] == nullptr && s.mix[k] == 0.0f;
+        if (quiet)
+        {
+            s.dryCut = 0.0f;
+            s.dlySamples = dlyTarget;
+            for (int i = 0; i < n; i++)
+            {
+                s.frac += inc;
+                if (s.frac >= 1.0f)
+                {
+                    s.frac -= 1.0f;
+                    s.step++;
+                    s.stepStart = s.now;
+                }
+                const uint32_t h = (s.now & kHistMask) * 2;
+                s.hist[h] = toI16(l[i]);
+                s.hist[h + 1] = toI16(r[i]);
+                const uint32_t d = (s.dlyPos & kDelayMask) * 2;
+                s.dly[d] = 0;
+                s.dly[d + 1] = 0;
+                s.dlyPos++;
+                s.now++;
+            }
+            s.ctrlCount += n;
+            return;
+        }
+    }
+
     // ================= per sample =================
     // reverb input (in the engine, not on the interrupt stack)
     float* revInL = s.revInL;

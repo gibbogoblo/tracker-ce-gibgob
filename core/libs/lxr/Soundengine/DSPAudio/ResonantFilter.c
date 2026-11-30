@@ -260,7 +260,7 @@ IN_ITCM_RAM void SVF_calcBlockZDF(ResonantFilter* filter, const uint8_t type, in
 			const float f1 = ff*g0*t0*t1;
 
 #if !USE_FMAF
-			float y1=(f1*x+s2+f*g0*t1*s1)/(f1+1);
+			float y1=(f1*x+s2+f*g0*t1*s1) * (1.f/(f1+1)); /* GibGob OS: the reciprocal is the same every sample (hoisted): one division less per sample */
 #else
 			const float tmpA = fmaf(f1, x, s2);
 			const float tmpB = fmaf(f*g0, t1*s1, tmpA);

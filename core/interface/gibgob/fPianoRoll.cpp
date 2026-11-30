@@ -998,7 +998,7 @@ void cPianoRoll::placeGhost()
             setNoteSyllable(n, syllable);
         if (addNote(p, track, n) < 0)
         {
-            mtPopups.show(0, "Track is full (123 notes)", 1);
+            mtPopups.show(0, "Track is full (251 notes)", 1);
             break;
         }
         any = true;
@@ -1443,7 +1443,7 @@ void cPianoRoll::topButton(int button, bool pressed)
         }
         else
         {
-            mtPopups.show(0, "Track is full (123 notes)", 1);
+            mtPopups.show(0, "Track is full (251 notes)", 1);
         }
     }
     refreshView();
@@ -1475,7 +1475,7 @@ void cPianoRoll::sliceFxButton(int fx)
             markChanged();
         }
         else
-            mtPopups.show(0, "Track is full (123 notes)", 1);
+            mtPopups.show(0, "Track is full (251 notes)", 1);
     }
     else if (!sequencer.isPlay())
     {
@@ -1488,7 +1488,7 @@ void cPianoRoll::sliceFxButton(int fx)
             n.pitch = pitch;
             n.velocity = setting;
             if (addNote(p, track, n) < 0)
-                mtPopups.show(0, "Track is full (123 notes)", 1);
+                mtPopups.show(0, "Track is full (251 notes)", 1);
             else
                 markChanged();
         }
@@ -1596,7 +1596,7 @@ void cPianoRoll::utility(int button)
             }
             else
             {
-                mtPopups.show(0, "Can't double: max 128 steps / 123 notes", 2);
+                mtPopups.show(0, "Can't double: max 128 steps / 251 notes", 2);
             }
             break;
         case 7:

@@ -541,6 +541,14 @@ void fillInfo()
     info.hasSample = loaded();
     info.sampleName = s_sampleName;
     info.kindName = s_kind;
+    switch (kind) // the colour of its row on the main sequencer
+    {
+        case TrackKind::Drum: info.tint = color::kDrum; break;
+        case TrackKind::Slice: info.tint = color::kSlice; break;
+        case TrackKind::Stretch: info.tint = color::kStretch; break;
+        case TrackKind::Bongo: info.tint = color::kBongo; break;
+        default: info.tint = color::kMelodic; break;
+    }
     info.modeIndex = modeIndex(i.playMode);
     info.modeGroup = modeGroup(i.playMode);
     if (info.hasSample && (s->peaksFor != instr() || s->peaksLength != i.sample.length))

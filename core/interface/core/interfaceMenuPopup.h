@@ -22,6 +22,8 @@ class InterfaceMenuPopup
     void changeModulePopupValue(int16_t value, uint8_t dir = 0);
     void setModulePopupValue(int16_t value);
     void changeModuleMode();
+    void selectHighlighted();
+    void stepMode(int dir);
 
     struct ModuleModes
     {

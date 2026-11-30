@@ -91,6 +91,7 @@ struct Info
     int modeIndex = 0; // the play mode in kModeNames (-1: none of them, e.g. an older granular sample)
     const char* sampleName = "";
     const char* kindName = ""; // "Drum", "Stretch" ...
+    uint32_t tint = 0xB85548;  // the track type's colour (its row on the main sequencer): the look's colour
     // every value: label, text, bar (the module's own wording)
     SynthCellText item[kItemCount];
     // Main page: the track type; Sample page: load, the sample editor, revert, init, Go Ape, its amount

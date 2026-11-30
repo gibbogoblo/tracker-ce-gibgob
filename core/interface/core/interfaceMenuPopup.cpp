@@ -36,6 +36,7 @@ static const char* const kModuleDescriptions[kMenuModulesCount] = {
     "record from the mic, line in or USB.",
 };
 static gibgob::GameMenuView s_gameMenu;
+static bool s_modeStepped = false; // Left/Right changed the highlighted item's mode
 
 uint32_t masterOptions[4] = { (1 << 8), (2 << 8), (3 << 8), (4 << 8) }; // 4: GibGob OS Master FX
 InterfaceMenuPopup::ModuleModes masterModes = { 4, masterOptions, { 4, 0 } };
@@ -233,6 +234,12 @@ void InterfaceMenuPopup::closePopup(ModuleBase* modulePtr)
 
     uint8_t moduleToSwitch = modules[menuFunctions[selectedBox]].button;
     uint32_t startOptions = modules[menuFunctions[selectedBox]].defaultOption;
+    if (s_modeStepped && modules[menuFunctions[selectedBox]].modes != nullptr) // Left/Right picked a mode
+    {
+        const ModuleModes* m = modules[menuFunctions[selectedBox]].modes;
+        startOptions = m->options[m->modes.current < m->count ? m->modes.current : 0];
+    }
+    s_modeStepped = false;
 
     if (modules[selectedModuleOnShow].button != modules[menuFunctions[selectedBox]].button)
     {
@@ -255,7 +262,7 @@ void InterfaceMenuPopup::closePopup(ModuleBase* modulePtr)
         }
         else
         {
-            modulePtr->start(modules[menuFunctions[selectedBox]].defaultOption);
+            modulePtr->start(startOptions);
         }
     }
 }
@@ -353,6 +360,24 @@ void InterfaceMenuPopup::setModulePopupValue(int16_t value)
     display.refreshControl(boxMenu);
 }
 
+void InterfaceMenuPopup::selectHighlighted()
+{
+    if (!isVisible) return;
+    ignoreNextRelease = false;
+    closePopup(sourceModule);
+}
+
+void InterfaceMenuPopup::stepMode(int dir)
+{
+    if (!isVisible || selectedBox >= kMenuModulesCount) return;
+    ModuleModes* m = modules[menuFunctions[selectedBox]].modes;
+    if (m == nullptr || m->modes.count == 0) return;
+    m->modes.current = (uint8_t)((m->modes.current + m->modes.count + dir) % m->modes.count);
+    s_modeStepped = true;
+    updateGameMenu();
+    display.refreshControl(boxMenu);
+}
+
 void InterfaceMenuPopup::changeModuleMode()
 {
     ModuleBase* destModule = sourceModule;
@@ -434,12 +459,15 @@ void InterfaceMenuPopup::changeModuleMode()
 
 //******************************************************************************************************
 // GibGob OS: one column of items, Up / Down scroll it (going round)
+// Left / Right: the highlighted item's mode (Master: its pages), if it has modes
 static void functLeftPopup()
 {
+    mtMenuPopup.stepMode(-1);
 }
 
 static void functRightPopup()
 {
+    mtMenuPopup.stepMode(1);
 }
 
 static void functUpPopup()
@@ -457,9 +485,10 @@ static void functEncoderPopup(int16_t value)
     mtMenuPopup.changeModulePopupValue(value);
 }
 
+// Middle: go to the highlighted item, like Menu
 static void functMiddlePopup()
 {
-    mtMenuPopup.changeModuleMode();
+    mtMenuPopup.selectHighlighted();
 }
 
 #endif

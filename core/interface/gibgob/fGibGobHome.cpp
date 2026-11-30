@@ -573,12 +573,12 @@ void cGibGobHome::refresh()
     const int pages = (selSteps + kSteps - 1) / kSteps;
     char nameBuf[12];
     trackDisplayName(sel, nameBuf, sizeof(nameBuf));
-    if (onName)
-        snprintf(v.title, sizeof(v.title), "Pat %d   %d %s   %d steps", mtProject.values.actualPattern, sel + 1, nameBuf,
-                 selSteps);
+    // (the length is the Note box's value: no step count here, it ran into the boxes)
+    if (onName || pages <= 1)
+        snprintf(v.title, sizeof(v.title), "Pat %d   %d %s", mtProject.values.actualPattern, sel + 1, nameBuf);
     else
-        snprintf(v.title, sizeof(v.title), "Pat %d   %d %s   step %d/%d   page %d/%d", mtProject.values.actualPattern,
-                 sel + 1, nameBuf, cursor + 1, selSteps, page() + 1, pages);
+        snprintf(v.title, sizeof(v.title), "Pat %d   %d %s   page %d/%d", mtProject.values.actualPattern, sel + 1,
+                 nameBuf, page() + 1, pages);
     snprintf(v.mode, sizeof(v.mode), "%s", recModeText());
     v.modeColor = color::kRec;
     for (int k = 0; k < 4; k++)
@@ -877,7 +877,7 @@ void cGibGobHome::toggleStep(int step)
         note.velocity = 100;
         if (addNote(p, t, note) < 0)
         {
-            mtPopups.show(0, "Track is full (123 notes)", 1);
+            mtPopups.show(0, "Track is full (251 notes)", 1);
         }
         else if (!sequencer.isPlay())
         {
@@ -930,7 +930,7 @@ void cGibGobHome::duplicate()
     }
     else
     {
-        mtPopups.show(0, "Can't duplicate: max 128 steps / 123 notes", 2);
+        mtPopups.show(0, "Can't duplicate: max 128 steps / 251 notes", 2);
     }
     refresh();
 }
@@ -1530,7 +1530,7 @@ void cGibGobHome::trackButton(int track, bool pressed)
         }
         else
         {
-            mtPopups.show(0, "Track is full (123 notes)", 1);
+            mtPopups.show(0, "Track is full (251 notes)", 1);
         }
     }
     refresh();

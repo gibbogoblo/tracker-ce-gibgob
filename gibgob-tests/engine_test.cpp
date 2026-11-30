@@ -170,12 +170,37 @@ int main()
     freshPattern();
     for (int t = 0; t < 8; t++)
         CHECK(getTrackType(&pat, t) == (t < 4 ? TrackType::Drum : TrackType::Melodic));
-    for (int i = 0; i < 130; i++)
+    for (int i = 0; i < 260; i++)
     {
         int r = addNote(&pat, 2, mk(i * 3, 10, 60));
         CHECK(i < kMaxNotes ? r == i : r == -1);
     }
-    CHECK(noteCount(&pat, 2) == kMaxNotes);
+    CHECK(noteCount(&pat, 2) == kMaxNotes && kMaxNotes == 251);
+    // notes past the first 123 live in the track's own tracker steps: every field comes back,
+    // the step stays an empty tracker step for the stock code
+    {
+        Note big = mk(6100, 6000, 127);
+        big.velocity = 1; big.flags = 0xF5; big.chanceInv = kCondFirst + 16;
+        setNote(&pat, 2, 200, big);
+        const Note back = getNote(&pat, 2, 200);
+        CHECK(back.start == 6100 && back.length == 6000 && back.pitch == 127 && back.velocity == 1 &&
+              back.flags == 0xF5 && back.chanceInv == kCondFirst + 16);
+        CHECK(pat.track[2].step[200 - kMainNotes].note == Sequencer::STEP_NOTE_EMPTY);
+        CHECK(getNote(&pat, 2, 199).start == 199 * 3 && getNote(&pat, 2, 250).start == 250 * 3);
+        // no step effects on a step that holds a note
+        StepFx fx{ { kStepFxDelay, kStepFxOff }, { 50, 0 }, kStepFxSetSample };
+        setStepFx(&pat, 2, 3, fx);
+        CHECK(!hasStepFx(&pat, 2, 3) && getNote(&pat, 2, kMainNotes + 3).start == (kMainNotes + 3) * 3);
+        // removing across the boundary: everything after moves down one, the last step is empty again
+        removeNote(&pat, 2, 100);
+        CHECK(noteCount(&pat, 2) == kMaxNotes - 1);
+        CHECK(getNote(&pat, 2, 122).start == 123 * 3 && getNote(&pat, 2, 123).start == 124 * 3);
+        CHECK(getNote(&pat, 2, 199).start == 6100 && getNote(&pat, 2, 249).start == 250 * 3);
+        CHECK(pat.track[2].step[kMaxNotes - 1 - kMainNotes].micromove == -1 &&
+              pat.track[2].step[kMaxNotes - 1 - kMainNotes].instrument == 0);
+        addNote(&pat, 2, mk(0, 10, 60)); // full again
+        CHECK(noteCount(&pat, 2) == kMaxNotes);
+    }
     // settings and palette slots must not have been touched by a full note list
     TrackSettings s0 = getSettings(&pat, 2);
     CHECK(s0.baseNote == 60 && s0.arpMode == kArpOff && s0.arpRate == 3 && s0.arpOctaves == 1 && s0.arpGate == 50);
@@ -184,6 +209,31 @@ int main()
     CHECK(getNote(&pat, 2, 0).start == 3);
     clearNotes(&pat, 2);
     CHECK(noteCount(&pat, 2) == 0);
+    // the notes past 123 play: 200 short notes on a 128-step melodic sample track
+    {
+        freshPattern(128);
+        setTrackType(&pat, 3, TrackType::Melodic);
+        for (int i = 0; i < 200; i++)
+            CHECK(addNote(&pat, 3, mk(i * 30, 10, 48 + (i % 24))) == i);
+        runTicks(0, 128 * 48, 128);
+        int on = 0, late = 0;
+        for (auto& e : events)
+            if (e.kind == 'S')
+            {
+                on++;
+                if (e.tick >= 123 * 30) late++;
+            }
+        if (on != 200 || late != 77) printf("  overflow notes played: %d (%d past 123)\n", on, late);
+        CHECK(on == 200 && late == 77);
+        // cleared: the tracker steps are empty again
+        clearNotes(&pat, 3);
+        bool empty = true;
+        for (int k = 0; k < 128; k++)
+            empty = empty && pat.track[3].step[k].note == -1 && pat.track[3].step[k].micromove == -1 &&
+                    pat.track[3].step[k].instrument == 0;
+        CHECK(empty && noteCount(&pat, 3) == 0);
+        freshPattern();
+    }
 
     TrackSettings s; s.baseNote = 36; s.arpMode = kArpUpDown; s.arpRate = 5; s.arpOctaves = 3; s.arpGate = 80;
     s.apeOn = true; s.apeRhythm = 0; s.apeGate = 100; s.apeNotes = 77;
@@ -692,8 +742,8 @@ int main()
     CHECK(duplicateTrack(&pat, 1) && duplicateTrack(&pat, 1) && trackSteps(&pat, 1) == 128);
     CHECK(!duplicateTrack(&pat, 1));
     freshPattern();
-    for (int i = 0; i < 70; i++) addNote(&pat, 1, mk(i, 5, 60));
-    CHECK(!duplicateTrack(&pat, 1) && trackSteps(&pat, 1) == 16 && noteCount(&pat, 1) == 70);
+    for (int i = 0; i < 130; i++) addNote(&pat, 1, mk(i, 5, 60));
+    CHECK(!duplicateTrack(&pat, 1) && trackSteps(&pat, 1) == 16 && noteCount(&pat, 1) == 130); // 260 > 251
 
     // T12: quantize strength and humanize range
     freshPattern();
@@ -912,7 +962,7 @@ int main()
     CHECK(sliceForButton(&pat, 2, 0) == 9 && sliceForButton(&pat, 2, 5) == 11 && sliceForButton(&pat, 2, 1) == 1);
     CHECK(laneNote(&pat, 2) == kFirstSliceNote + 9);
     CHECK(noteCount(&pat, 2) == 1 && getNote(&pat, 2, 0).pitch == kFirstSliceNote + 3); // the note survives
-    for (int i = 0; i < 130; i++) addNote(&pat, 2, mk((i % 16) * 48, 10, kFirstSliceNote + (i % 12)));
+    for (int i = 0; i < 260; i++) addNote(&pat, 2, mk((i % 16) * 48, 10, kFirstSliceNote + (i % 12)));
     CHECK(noteCount(&pat, 2) == kMaxNotes && sliceForButton(&pat, 2, 0) == 9); // a full track keeps the map
     // a normal sample is no slice track
     mtProject.instrument[7].playMode = 0;

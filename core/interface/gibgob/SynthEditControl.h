@@ -154,6 +154,7 @@ struct SynthView
     bool jungle = false; // with cute: the night jungle colours (GORILLAGRAIN)
     bool angelic = false; // with cute: the Y2K cyber angelic look (CHILLAMANG): pearl, halos, wings
     uint8_t look = 0;     // not cute: 0 the Y2K look, BONOBONGO's kLookBlast / kLookClub / kLookRed, GIBBORGAN's kLookChurch
+    uint32_t tint = 0x5F53B8; // kLookSeq: the track type's colour (as its row on the main sequencer)
     char message[64];
     HelpView help;
 };
@@ -166,6 +167,7 @@ enum : uint8_t
     kLookClub,  // rainforest nightclub
     kLookRed,   // red and black, 90s cool
     kLookChurch, // GIBBORGAN: the holy church rave (stained glass, gold, lasers)
+    kLookSeq,    // the sample overview: the main sequencer's charcoal, in the track type's colour (SynthView::tint)
     kLookCount
 };
 

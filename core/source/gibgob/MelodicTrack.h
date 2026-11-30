@@ -14,7 +14,8 @@
 //
 // Layout of the 1024 bytes of track[8 + t].step[0..127] (8 bytes per slot):
 //   slot 0        : header (magic, version, note count, sound, flags)
-//   slots 1..123  : up to 123 notes, 8 bytes each
+//   slots 1..123  : the first 123 notes, 8 bytes each (notes 124..251: in the
+//                   track's own tracker steps, see MelodicTrack.cpp "overflow")
 //   slot 124      : slice tracks: the slice on each top-row button
 //   slot 125      : extras (Go Ape seed, track length)
 //   slot 126      : track settings (base note, arp, Go Ape)
@@ -29,7 +30,8 @@ namespace gibgob
 
 static constexpr int kTracks = kSampleTracks; // 8 visible tracks
 static constexpr int kTicksPerStep = 48;      // sequencer micro steps per step
-static constexpr int kMaxNotes = 123;         // notes per track per pattern
+static constexpr int kMainNotes = 123;        // notes kept in the hidden MIDI track's bytes
+static constexpr int kMaxNotes = kMainNotes + 128; // + one in each of the track's own (silent) tracker steps
 static constexpr int kMaxTrackSteps = 128;    // longest track
 static constexpr int kMaxActiveNotes = 16;    // sounding notes per track
 static constexpr int kMaxChordNotes = 6;

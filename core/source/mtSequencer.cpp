@@ -341,6 +341,7 @@ AUDIO_CORE_RAM void Sequencer::play_microStep(int row)
         if (row < kSampleTracks && gibgob::hasHeader(currentPattern, row))
         {
             stepToSend.note = STEP_NOTE_EMPTY;
+            stepToSend.instrument = 0; // (the step may hold a packed note: notes 124..251)
             stepToSend.fx[0].type = stepToSend.fx[1].type = 0;
             stepToSend.fx[0].value = stepToSend.fx[1].value = 0;
             stepToSend.volume = STEP_VELO_DEFAULT;

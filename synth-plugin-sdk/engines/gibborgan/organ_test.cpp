@@ -42,7 +42,7 @@ static std::vector<float> note(const Params& p, int nn, float vel, float holdSec
         }
         float l[32] = { 0 }, r[32] = { 0 };
         const int n = std::min(32, total - s);
-        v.render(p, 0.0f, l, r, n);
+        v.renderModulated(p, 0.0f, 124.0f, l, r, n);
         for (int i = 0; i < n; ++i)
             out[s + i] = 0.5f * (l[i] + r[i]);
     }
@@ -170,7 +170,7 @@ struct Instrument
             float l[32] = { 0 }, r[32] = { 0 };
             const int n = std::min(32, total - s);
             for (auto& vv : v)
-                vv.render(p, 0.0f, l, r, n);
+                vv.renderModulated(p, 0.0f, tempo, l, r, n);
             mod.process(p, l, r, n);
             p.fillFx(fxp);
             float fm[4] = { 0, 0, 0, 0 };
@@ -389,6 +389,63 @@ int main(int argc, char** argv)
             writeWav(path, L, R);
         }
         printf("previews written to %s\n", argv[1]);
+    }
+
+    // ---- the LFOs: off = exactly as before; volume and pitch really move
+    {
+        Params p;
+        p.sustain = 1.0f;
+        p.decay = 0.05f;
+        p.perc = p.click = 0.0f;
+        p.fEnvAmt = 0.0f;
+        // off: renderModulated is render
+        {
+            Voice a, b;
+            a.init(5);
+            b.init(5);
+            a.noteOn(p, 60.0f, 0.8f);
+            b.noteOn(p, 60.0f, 0.8f);
+            bool same = true;
+            for (int s = 0; s < 44100; s += 128)
+            {
+                float l1[128] = { 0 }, r1[128] = { 0 }, l2[128] = { 0 }, r2[128] = { 0 };
+                a.render(p, 0.0f, l1, r1, 128);
+                b.renderModulated(p, 0.0f, 124.0f, l2, r2, 128);
+                same = same && memcmp(l1, l2, sizeof(l1)) == 0 && memcmp(r1, r2, sizeof(r1)) == 0;
+            }
+            CHECK(same, "an LFO without a destination changed the sound");
+        }
+        // volume, a 2 Hz square, full amount: loud and quiet quarter seconds
+        {
+            Params q = p;
+            q.lfo[0].shape = morph::kLfoSquare;
+            q.lfo[0].rateHz = 2.0f;
+            q.lfo[0].retrig = true;
+            q.lfo[0].dest = kLfoToVolume;
+            q.lfo[0].amount = 0.9f;
+            auto x = note(q, 60, 0.8f, 2.0f, 2.0f);
+            const float hi = rms(x, 22050 + 1000, 22050 + 10000), lo = rms(x, 33075 + 1000, 33075 + 10000);
+            CHECK(hi > lo * 5.0f, "volume LFO: %.4f vs %.4f", hi, lo);
+            printf("LFO volume: %.3f / %.3f\n", hi, lo);
+        }
+        // pitch, a slow square of one semitone (amount 1/12)
+        {
+            Params q = p;
+            for (float& b : q.bar)
+                b = 0.0f;
+            q.bar[1] = 1.0f;
+            q.shape = q.detune = 0.0f;
+            q.cutoff = 18000.0f;
+            q.lfo[1].shape = morph::kLfoSquare;
+            q.lfo[1].rateHz = 1.0f;
+            q.lfo[1].retrig = true;
+            q.lfo[1].dest = kLfoToPitch;
+            q.lfo[1].amount = 1.0f / 12.0f;
+            auto x = note(q, 69, 0.8f, 2.0f, 2.0f);
+            const float up = pitchOf(x, 4410, 19000), down = pitchOf(x, 26460, 41000);
+            CHECK(fabsf(up / 440.0f - 1.05946f) < 0.006f && fabsf(down / 440.0f - 0.94387f) < 0.006f, "pitch LFO: %.2f / %.2f Hz", up, down);
+            printf("LFO pitch: %.1f Hz / %.1f Hz\n", up, down);
+        }
     }
 
     printf(failures ? "GIBBORGAN TESTS FAILED (%d)\n" : "GIBBORGAN TESTS PASSED\n", failures);

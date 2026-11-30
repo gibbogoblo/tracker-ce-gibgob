@@ -55,6 +55,34 @@ enum RotorSpeed : uint8_t
     kRotorSpeedCount
 };
 
+// what an LFO moves (one destination each)
+enum LfoDest : uint8_t
+{
+    kLfoToOff = 0,
+    kLfoToPitch,
+    kLfoToCutoff,
+    kLfoToReso,
+    kLfoToDrive,
+    kLfoToBuzz,
+    kLfoToDetune,
+    kLfoToPerc,
+    kLfoToVibrato,
+    kLfoToVolume,
+    kLfoToPan,
+    kLfoDestCount
+};
+
+struct OrganLfo
+{
+    uint8_t shape = morph::kLfoSine;
+    float rateHz = 2.0f;
+    uint8_t sync = 0;      // morph::kLfoSyncBeats index, 0 = free
+    bool retrig = false;   // restart on every note
+    uint8_t dest = kLfoToOff;
+    float amount = 0.3f;   // -1..1
+    bool on() const { return dest != kLfoToOff && dest < kLfoDestCount && (amount > 0.001f || amount < -0.001f); }
+};
+
 struct Params
 {
     // Drawbars (0..1, shown 0..8): the bright house organ, 00 8640 532
@@ -109,6 +137,8 @@ struct Params
     float reverbDecay = 0.6f;
     float reverbTone = 0.5f;
     float reverbMix = 0.2f;
+    // the two LFOs (off until a destination is picked)
+    OrganLfo lfo[2] = { OrganLfo{}, OrganLfo{ morph::kLfoTriangle, 0.3f, 0, false, kLfoToOff, 0.3f } };
 
     void fillFx(morph::Params& f) const
     {
@@ -197,6 +227,26 @@ struct Adsr
     }
 };
 
+// moves one value of the copy `m` by x (the LFO's -1..1 times its amount); pitch comes back in semitones
+inline float applyLfo(Params& m, uint8_t dest, float x)
+{
+    switch (dest)
+    {
+        case kLfoToPitch: return x * 12.0f;
+        case kLfoToCutoff: m.cutoff = clampf(m.cutoff * pow2(x * 4.0f), 60.0f, 18000.0f); break;
+        case kLfoToReso: m.reso = clampf(m.reso + x, 0.0f, 1.0f); break;
+        case kLfoToDrive: m.drive = clampf(m.drive + x, 0.0f, 1.0f); break;
+        case kLfoToBuzz: m.shape = clampf(m.shape + x, 0.0f, 1.0f); break;
+        case kLfoToDetune: m.detune = clampf(m.detune + x, 0.0f, 1.0f); break;
+        case kLfoToPerc: m.perc = clampf(m.perc + x, 0.0f, 1.0f); break;
+        case kLfoToVibrato: m.vibDepth = clampf(m.vibDepth + x, 0.0f, 1.0f); break;
+        case kLfoToVolume: m.volume = clampf(m.volume * (1.0f + x), 0.0f, 1.5f); break;
+        case kLfoToPan: m.pan = clampf(m.pan + x, -1.0f, 1.0f); break;
+        default: break;
+    }
+    return 0.0f;
+}
+
 class Voice
 {
   public:
@@ -205,6 +255,8 @@ class Voice
         rng.state = 0x9E3779B9u ^ (seed * 2654435761u);
         if (rng.state == 0)
             rng.state = 1;
+        lfo[0].seed(seed * 7919u + 3u);
+        lfo[1].seed(seed * 104729u + 5u);
         reset();
     }
 
@@ -235,6 +287,9 @@ class Voice
             s1 = s2 = 0.0f;
             dcX = dcY = 0.0f;
         }
+        for (int l = 0; l < 2; ++l)
+            if (p.lfo[l].retrig)
+                lfo[l].retrigger();
         amp.start(p.attack, p.decay, p.sustain, p.release, !wasPlaying);
         fenv.start(p.fAttack, p.fDecay, p.fSustain, p.fRelease, true);
         percEnv = 1.0f;
@@ -253,6 +308,56 @@ class Voice
     }
 
     bool active() const { return playing; }
+
+    // render() with the LFOs: in pieces of 32 samples, each with the LFOs' values
+    // (no LFO on: render() as it is, nothing copied)
+    void renderModulated(const Params& p, float pitchBend, float tempo, float* outL, float* outR, int n)
+    {
+        if (!playing)
+            return;
+        if (!p.lfo[0].on() && !p.lfo[1].on())
+        {
+            render(p, pitchBend, outL, outR, n);
+            return;
+        }
+        Params m = p;
+        for (int at = 0; at < n && playing; at += 32)
+        {
+            const int len = n - at < 32 ? n - at : 32;
+            float semis = 0.0f;
+            for (int l = 0; l < 2; ++l)
+            {
+                const OrganLfo& o = p.lfo[l];
+                morph::LfoParams lp;
+                lp.shape = o.shape;
+                lp.rateHz = o.rateHz;
+                lp.sync = o.sync;
+                lfoNow[l] = lfo[l].advance(lp, tempo, 0.0f, len);
+                if (o.on())
+                {
+                    // the copy's value back to the patch's, then moved
+                    switch (o.dest)
+                    {
+                        case kLfoToCutoff: m.cutoff = p.cutoff; break;
+                        case kLfoToReso: m.reso = p.reso; break;
+                        case kLfoToDrive: m.drive = p.drive; break;
+                        case kLfoToBuzz: m.shape = p.shape; break;
+                        case kLfoToDetune: m.detune = p.detune; break;
+                        case kLfoToPerc: m.perc = p.perc; break;
+                        case kLfoToVibrato: m.vibDepth = p.vibDepth; break;
+                        case kLfoToVolume: m.volume = p.volume; break;
+                        case kLfoToPan: m.pan = p.pan; break;
+                        default: break;
+                    }
+                }
+            }
+            // (two LFOs on one value add up: reset all first, then apply both)
+            for (int l = 0; l < 2; ++l)
+                if (p.lfo[l].on())
+                    semis += applyLfo(m, p.lfo[l].dest, lfoNow[l] * p.lfo[l].amount);
+            render(m, pitchBend + semis, outL + at, outR + at, len);
+        }
+    }
 
     // adds this voice to outL / outR (does not clear them)
     void render(const Params& p, float pitchBend, float* outL, float* outR, int n)
@@ -404,6 +509,8 @@ class Voice
     bool playing = false;
     float noteNum = 60.0f, vel = 1.0f, f0 = 261.6f;
     float ph = 0.0f, ph2 = 0.0f, vibPh = 0.0f;
+    morph::Lfo lfo[2];
+    float lfoNow[2] = { 0.0f, 0.0f };
     Adsr amp, fenv;
     float percEnv = 0.0f, percCoef = 1.0f;
     float clickEnv = 0.0f, clickCoef = 1.0f, clickLp = 0.0f, clickHp = 0.0f;
