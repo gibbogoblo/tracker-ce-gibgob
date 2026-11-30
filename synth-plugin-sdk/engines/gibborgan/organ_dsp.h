@@ -329,15 +329,16 @@ class Voice
             if (ph2 >= 1.0f)
                 ph2 -= 1.0f;
 
-            // the drawbars, all from the one phase
-            float x = 0.0f;
-            for (int b = 0; b < kBars; ++b)
-                if (bar[b] > 0.0001f)
-                {
-                    float t = ph * (float)kBarMult[b];
-                    t -= (float)(int)t;
-                    x += sinTurns(t) * bar[b];
-                }
+            // the drawbars, all from the one phase: sin and cos of the 16', the others by the angle
+            // formulas (two sines a sample instead of seven; exact, nothing builds up)
+            const float hs1 = sinTurns(ph), hc1 = sinTurns(ph + 0.25f);
+            const float hs2 = 2.0f * hs1 * hc1, hc2 = 1.0f - 2.0f * hs1 * hs1;
+            const float hs3 = hs2 * hc1 + hc2 * hs1, hc3 = hc2 * hc1 - hs2 * hs1;
+            const float hs4 = 2.0f * hs2 * hc2, hc4 = 1.0f - 2.0f * hs2 * hs2;
+            const float hs6 = 2.0f * hs3 * hc3;
+            const float hs8 = 2.0f * hs4 * hc4, hc8 = 1.0f - 2.0f * hs4 * hs4;
+            const float hs16 = 2.0f * hs8 * hc8;
+            float x = bar[0] * hs1 + bar[1] * hs2 + bar[2] * hs3 + bar[3] * hs4 + bar[4] * hs6 + bar[5] * hs8 + bar[6] * hs16;
             // the buzz: a band-limited square at 8'
             if (shape > 0.0001f)
             {
@@ -351,23 +352,16 @@ class Voice
                 sq -= morph::polyBlep(t8h, d8);
                 x += sq * shape * 0.55f;
             }
-            // the second, sharp 8' and 4'
+            // the second, sharp 8' and 4' (one sine and cosine, the 4' from them)
             if (det > 0.0001f)
             {
-                float t2 = ph2 * 2.0f;
-                t2 -= (float)(int)t2;
-                float t4 = ph2 * 4.0f;
-                t4 -= (float)(int)t4;
-                x += (sinTurns(t2) * 0.8f + sinTurns(t4) * 0.4f) * det;
+                const float d2s = sinTurns(ph2 * 2.0f), d2c = sinTurns(ph2 * 2.0f + 0.25f);
+                x += (d2s * 0.8f + 2.0f * d2s * d2c * 0.4f) * det;
             }
             x *= norm * env;
             // the percussion: struck, then fading (on top of the envelope's own drop)
             if (percEnv > 1e-5f && percAmt > 0.0f)
-            {
-                float tp = ph * (float)percMult;
-                tp -= (float)(int)tp;
-                x += sinTurns(tp) * percAmt * percEnv * (env > 0.0f ? 1.0f : 0.0f) * 0.6f;
-            }
+                x += (percMult == 4 ? hs4 : hs6) * percAmt * percEnv * (env > 0.0f ? 1.0f : 0.0f) * 0.6f;
             // the key click: bright noise for a few milliseconds
             if (clickEnv > 1e-5f)
             {

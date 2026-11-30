@@ -572,7 +572,8 @@ void drawGraph(const SynthView& v, int pi, const Fonts& f)
         case kGraphLfo:
         {
             const float cycles = p.graph == kGraphLfo ? (g.cycles > 0 ? g.cycles : 3) : 2;
-            n = wavePoints(g.shape, cycles, ix, iy, iw, ih, pts, 44);
+            // (an LFO window's smaller picture needs fewer points; the room goes to its list)
+            n = wavePoints(g.shape, cycles, ix, iy, iw, ih, pts, v.layout.style == kStyleLfo ? 28 : 44);
             draw::color(col);
             draw::lineWidth(24);
             draw::lineStrip(pts, n);
@@ -718,7 +719,7 @@ void drawPanel(const SynthView& v, int pi, const Fonts& f)
         draw::color(col);
         draw::text(p.x + 16, p.y + 15, f.bold, OPT_CENTERY, v.panelTitle[pi]);
     }
-    if (v.panelInfo[pi][0] && p.w >= 400)
+    if (v.panelInfo[pi][0] && p.w >= 400 && v.layout.style != kStyleLfo)
     {
         draw::color(L->dim);
         draw::text(x2 - 14, p.y + 15, f.small, OPT_CENTERY | OPT_RIGHTX, v.panelInfo[pi]);
@@ -834,24 +835,32 @@ void drawCell(const SynthView& v, int i, const Fonts& f)
                 draw::slant(c.x, c.y, x2, y2, kSlant, L->rowSel, under);
                 draw::slantOutline(c.x, c.y, x2, y2, kSlant, L->cyan, 32);
             }
-            else
+            else if (v.layout.style != kStyleLfo) // (an LFO window's settings: plain names, as a list)
             {
                 draw::color(L->row);
                 draw::rect(c.x, c.y, x2, y2);
             }
-            // name and value, sharing the width
+            // name and value, sharing the width (an LFO window: the names only, as a list of the
+            // settings; the list box beside shows the value of the one picked)
             const int chars = c.w / 8;
             int lc = chars - (int)strlen(t.value) - 1;
             if (lc > 18)
                 lc = 18;
             if (lc < 6)
                 lc = 6;
+            if (v.layout.style == kStyleLfo)
+                lc = (int)strlen(t.label) < chars - 1 ? (int)strlen(t.label) : chars - 1;
             fit(label, sizeof(label), t.label, lc);
-            fit(value, sizeof(value), t.value, chars - lc - 1 > 4 ? chars - lc - 1 : 4);
+            const int vc = chars - lc - 1;
+            if (v.layout.style == kStyleLfo)
+                value[0] = 0;
+            else
+                fit(value, sizeof(value), t.value, vc > 4 ? vc : 4);
             draw::color(sel ? L->cyan : L->dim);
             draw::text(c.x + 12, c.y + c.h / 2, f.label, OPT_CENTERY, label);
             draw::color(L->text);
-            draw::text(x2 - 10, c.y + c.h / 2, f.bold, OPT_CENTERY | OPT_RIGHTX, value);
+            if (value[0])
+                draw::text(x2 - 10, c.y + c.h / 2, f.bold, OPT_CENTERY | OPT_RIGHTX, value);
             (void)col;
             break;
         }
@@ -1114,7 +1123,7 @@ void cutePanel(const SynthView& v, int pi, const Fonts& f)
         draw::color(P.title);
         draw::text(tx, p.y + 16, f.bold, OPT_CENTERY, v.panelTitle[pi]);
     }
-    if (v.panelInfo[pi][0] && p.w >= 400)
+    if (v.panelInfo[pi][0] && p.w >= 400 && v.layout.style != kStyleLfo)
     {
         draw::color(P.soft);
         draw::text(x2 - 18, p.y + 16, f.small, OPT_CENTERY | OPT_RIGHTX, v.panelInfo[pi]);
@@ -1135,14 +1144,20 @@ void cuteCell(const SynthView& v, int i, const Fonts& f)
     const uint32_t fill = sel ? P.sel : (t.lit ? P.lit : P.row);
     if (sel)
         cuteRingPill(c.x, c.y, x2, y2, P.selRing, fill, 2);
-    else
+    else if (v.layout.style != kStyleLfo || t.lit) // (an LFO window's settings: plain names, as a list)
         cutePill(c.x, c.y, x2, y2, fill);
     const bool light = !sel && t.lit;
     const int chars = c.w / 8;
     int lc = chars - (int)strlen(t.value) - 1;
     lc = lc > 18 ? 18 : (lc < 6 ? 6 : lc);
+    if (v.layout.style == kStyleLfo) // the name first (the list box beside shows the value)
+        lc = (int)strlen(t.label) < chars - 1 ? (int)strlen(t.label) : chars - 1;
     fit(label, sizeof(label), t.label, c.kind == kCellChip ? 2 : lc);
-    fit(value, sizeof(value), t.value, chars - lc - 1 > 4 ? chars - lc - 1 : 4);
+    const int vc = chars - lc - 1;
+    if (v.layout.style == kStyleLfo)
+        value[0] = 0; // (the list box beside shows it)
+    else
+        fit(value, sizeof(value), t.value, vc > 4 ? vc : 4);
     if (c.kind == kCellChip)
     {
         static const char* const kName[4] = { "A", "D", "S", "R" };
@@ -1155,7 +1170,8 @@ void cuteCell(const SynthView& v, int i, const Fonts& f)
         draw::text(c.x + 18, c.y + c.h / 2, c.kind == kCellAction ? f.bold : f.label, OPT_CENTERY, label);
     }
     draw::color(light ? P.dark : (sel ? P.selText : P.text));
-    draw::text(x2 - 16, c.y + c.h / 2, c.kind == kCellAction ? f.small : f.bold, OPT_CENTERY | OPT_RIGHTX, value);
+    if (value[0])
+        draw::text(x2 - 16, c.y + c.h / 2, c.kind == kCellAction ? f.small : f.bold, OPT_CENTERY | OPT_RIGHTX, value);
     if (c.kind == kCellGrid && t.fill >= 0)
     {
         // a little progress pill instead of lights
@@ -1270,6 +1286,81 @@ void drawTabs(const SynthView& v, const Fonts& f)
         }
     }
 }
+// an LFO window's list box (kStyleLfo), under its picture: the choices of the setting picked in
+// the window (the current one lit), or its amount big with a bar
+void drawLfoList(const SynthView& v, int pi, const Fonts& f)
+{
+    const PanelPos& p = v.layout.panel[pi];
+    const SynthListView& lv = v.lists[pi];
+    const int x1 = p.gx, x2 = p.gx + p.gw - 1;
+    const int y1 = p.y + 132, y2 = p.y + p.h - 11;
+    const bool cute = v.cute;
+    const RoundPalette& P = pal(v);
+    const uint32_t accent = panelColor(v, pi);
+    const uint32_t boxFill = cute ? P.row : L->graphBg;
+    const uint32_t textCol = cute ? P.text : L->text;
+    const uint32_t dimCol = cute ? P.soft : L->dim;
+    if (cute)
+    {
+        draw::color(boxFill);
+        draw::roundRect(x1, y1, x2, y2, 14);
+    }
+    else
+    {
+        draw::color(boxFill);
+        draw::rect(x1, y1, x2, y2);
+        draw::color(lv.active ? accent : L->panelEdge);
+        draw::frame(x1, y1, x2, y2, 1);
+    }
+    // the setting's name on top
+    draw::color(lv.active ? accent : dimCol);
+    draw::text(x1 + 12, y1 + 13, f.small, OPT_CENTERY, lv.label);
+    const int top = y1 + 28, bottom = y2 - 6;
+    if (lv.numeric)
+    {
+        // a number: big, with a bar under it
+        draw::color(textCol);
+        draw::text((x1 + x2) / 2, (top + bottom) / 2 - 10, f.big, OPT_CENTER, lv.value);
+        if (lv.fill >= 0)
+        {
+            const int by = (top + bottom) / 2 + 22;
+            if (cute)
+            {
+                cutePill(x1 + 16, by, x2 - 16, by + 8, P.panel);
+                if (lv.fill > 2)
+                    cutePill(x1 + 16, by, x1 + 16 + (x2 - x1 - 32) * lv.fill / 100, by + 8, accent);
+            }
+            else
+                ledBar(x1 + 16, by, x2 - 16, lv.fill, lv.bipolar, accent);
+        }
+        return;
+    }
+    const int rh = (bottom - top) / SynthListView::kRows;
+    for (int k = 0; k < lv.count; k++)
+    {
+        const int ry = top + k * rh;
+        const bool cur = k == lv.sel;
+        if (cur)
+        {
+            if (cute)
+                cutePill(x1 + 6, ry + 1, x2 - 6, ry + rh - 2, lv.active ? P.sel : P.panel);
+            else
+            {
+                draw::color(lv.active ? accent : L->rowSel);
+                draw::rect(x1 + 4, ry + 1, x2 - 4, ry + rh - 2);
+            }
+        }
+        draw::color(cur ? (cute ? (lv.active ? P.selText : textCol) : (lv.active ? L->dark : textCol)) : dimCol);
+        draw::text(x1 + 16, ry + rh / 2, cur ? f.bold : f.label, OPT_CENTERY, lv.items[k]);
+    }
+    // the list goes on: little arrows on the right
+    draw::color(dimCol);
+    if (lv.moreUp)
+        draw::text(x2 - 12, top + rh / 2, f.small, OPT_CENTER, "^");
+    if (lv.moreDown)
+        draw::text(x2 - 12, top + (lv.count - 1) * rh + rh / 2, f.small, OPT_CENTER, "v");
+}
+
 } // namespace
 
 void SynthEditControl::update()
@@ -1324,9 +1415,12 @@ void SynthEditControl::update()
             drawMainExtras(v, f);
         for (int i = 0; i < v.layout.cellCount; i++)
             cuteCell(v, i, f);
+        if (v.layout.style == kStyleLfo)
+            for (int p = 0; p < v.layout.panelCount; p++)
+                drawLfoList(v, p, f);
         if (v.layout.style == kStyleSinger)
             drawSinger(v);
-        if (v.hint[0] && v.layout.style != kStyleMain)
+        if (v.hint[0] && v.layout.style != kStyleMain && v.layout.style != kStyleLfo)
         {
             draw::color(v.warn ? (v.angelic ? angelic::kAccent[0] : (v.jungle ? jungle::kFirefly : cute::kHot)) : P.soft);
             draw::text(28, 352, f.small, OPT_CENTERY, v.hint);
@@ -1387,9 +1481,12 @@ void SynthEditControl::update()
         drawMainExtras(v, f);
     for (int i = 0; i < v.layout.cellCount; i++)
         drawCell(v, i, f);
+    if (v.layout.style == kStyleLfo)
+        for (int p = 0; p < v.layout.panelCount; p++)
+            drawLfoList(v, p, f);
     if (v.layout.style == kStyleSinger)
         drawSinger(v);
-    if (v.hint[0] && v.layout.style != kStyleMain)
+    if (v.hint[0] && v.layout.style != kStyleMain && v.layout.style != kStyleLfo)
     {
         draw::color(v.warn ? L->pink : L->dim);
         draw::text(24, 352, f.small, OPT_CENTERY, v.hint);
@@ -1406,6 +1503,84 @@ void SynthEditControl::update()
     if (v.shift)
         drawShiftBorder(); // last: the wash lies over everything
     draw::end();
+}
+
+
+// ---------------------------------------------------------------------------
+namespace
+{
+bool hasWord(const char* s, const char* w)
+{
+    for (; s && *s; s++)
+    {
+        int i = 0;
+        while (w[i] && s[i] && (s[i] | 32) == (w[i] | 32))
+            i++;
+        if (!w[i])
+            return true;
+    }
+    return false;
+}
+} // namespace
+
+void fillLfoLists(SynthView& v, SynthListSource& src)
+{
+    const ViewLayout& l = v.layout;
+    for (int pi = 0; pi < kMaxPanels; pi++)
+        memset(&v.lists[pi], 0, sizeof(v.lists[pi]));
+    if (l.style != kStyleLfo)
+        return;
+    for (int pi = 0; pi < l.panelCount; pi++)
+    {
+        SynthListView& lv = v.lists[pi];
+        // the setting it shows: the cursor's (in this window), else the destination, else the first
+        int focus = -1;
+        if (v.cursor >= 0 && v.cursor < l.cellCount && l.cell[v.cursor].panel == pi)
+        {
+            focus = v.cursor;
+            lv.active = true;
+        }
+        for (int i = 0; i < l.cellCount && focus < 0; i++)
+            if (l.cell[i].panel == pi && (hasWord(v.cells[i].label, "dest") || hasWord(v.cells[i].label, "target")))
+                focus = i;
+        for (int i = 0; i < l.cellCount && focus < 0; i++)
+            if (l.cell[i].panel == pi && l.cell[i].role != kRoleShape)
+                focus = i;
+        for (int i = 0; i < l.cellCount && focus < 0; i++)
+            if (l.cell[i].panel == pi)
+                focus = i;
+        if (focus < 0)
+            continue;
+        const CellPos& c = l.cell[focus];
+        const SynthCellText& t = v.cells[focus];
+        snprintf(lv.label, sizeof(lv.label), "%s", t.label);
+        int vals[128];
+        const int n = src.values(c.id, vals, 128);
+        if (n <= 0)
+        {
+            lv.numeric = true;
+            snprintf(lv.value, sizeof(lv.value), "%s", t.value);
+            lv.fill = t.fill;
+            lv.bipolar = t.bipolar;
+            continue;
+        }
+        const int cur = src.current(c.id);
+        int at = -1;
+        for (int k = 0; k < n; k++)
+            if (vals[k] == cur)
+                at = k;
+        // the window you are in: 7 rows; the other: its current choice and the ones beside it
+        const int rows = lv.active ? SynthListView::kRows : 3;
+        int first = (at < 0 ? 0 : at) - rows / 2;
+        first = first > n - rows ? n - rows : first;
+        first = first < 0 ? 0 : first;
+        lv.count = (uint8_t)(n - first < rows ? n - first : rows);
+        lv.sel = (int8_t)(at >= first && at < first + lv.count ? at - first : -1);
+        lv.moreUp = first > 0;
+        lv.moreDown = first + lv.count < n;
+        for (int k = 0; k < lv.count; k++)
+            src.name(c.id, vals[first + k], lv.items[k], sizeof(lv.items[k]));
+    }
 }
 
 } // namespace gibgob

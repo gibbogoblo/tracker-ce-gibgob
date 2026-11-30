@@ -207,8 +207,10 @@ void finishModel(SynthModel& m)
         while (g < p.groupCount && p.viewCount < kMaxViews)
         {
             int n = p.groupCount - g;
-            if (n > kGroupsPerView)
-                n = kGroupsPerView;
+            // the LFO page: two windows at a time (kStyleLfo)
+            const int per = pg == kPageLfo ? 2 : kGroupsPerView;
+            if (n > per)
+                n = per;
             p.viewFirst[p.viewCount] = (uint8_t)g;
             p.viewLen[p.viewCount] = (uint8_t)n;
             p.viewCount++;
@@ -406,6 +408,44 @@ void layoutPage(const SynthModel& m, int page, int view, ViewLayout& out)
     const int first = p.viewFirst[view];
     const int count = p.viewLen[view];
     const Group& g0 = p.groups[first];
+
+    if (page == kPageLfo && count <= 2 && p.groups[first].count <= kLfoMaxRows &&
+        (count < 2 || p.groups[first + 1].count <= kLfoMaxRows))
+    {
+        // the LFO windows: settings on the left (the shape first, next to its picture), the wave
+        // over a list box on the right
+        out.style = kStyleLfo;
+        const int gap = 10;
+        const int w = count == 2 ? (780 - gap) / 2 : 780;
+        const int lw = count == 2 ? 186 : 300; // the settings column
+        for (int k = 0; k < count; k++)
+        {
+            const Group& g = p.groups[first + k];
+            const int x = 10 + k * (w + gap);
+            const int pi = b.panel(x, top, w, bottom - top, kGraphLfo, first + k);
+            const int rx = x + lw + 20, rw = w - lw - 30;
+            b.graphArea(pi, rx, top + 10, rw, 112);
+            // the shape (if it has one) under the title, beside the picture
+            const int shape = g.find(kRoleShape);
+            if (shape >= 0)
+                b.cell(x + 10, top + 40, lw, 76, kCellRow, pi, g.id[shape], g.role[shape], g.isEnum[shape]);
+            // the other settings under it, as high as the list box beside them
+            const int y0 = top + 132, y1 = bottom - 10;
+            const int n = g.count - (shape >= 0 ? 1 : 0);
+            int rh = n > 0 ? (y1 - y0) / n : 0;
+            rh = rh > 46 ? 46 : rh;
+            int y = y0;
+            for (int i = 0; i < g.count; i++)
+            {
+                if (i == shape)
+                    continue;
+                b.cell(x + 10, y, lw, rh - 6, kCellRow, pi, g.id[i], g.role[i], g.isEnum[i]);
+                y += rh;
+            }
+        }
+        setQuick(out);
+        return;
+    }
 
     if (count == 1 && g0.graph == kGraphAvatar)
     {

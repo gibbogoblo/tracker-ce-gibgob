@@ -145,6 +145,34 @@ void fillGraph(const Group& g, const pc::Sound& s, SynthGraph& out)
         out.cycles = 1 + v[second ? pc::pLfo2Freq : pc::pLfoFreq] / 127.f * 4;
     }
 }
+// the LFO windows' lists: a destination's choices (off, then what this voice type has), a list's
+// values, or a number (no list)
+struct PercListSource : SynthListSource
+{
+    const pc::Sound& s;
+    explicit PercListSource(const pc::Sound& snd) : s(snd) {}
+    int values(int id, int* out, int max) override
+    {
+        if (!isParam(id))
+            return 0;
+        int n = 0;
+        if (id == pc::pLfoDest || id == pc::pLfo2Dest || id == pc::pVelDest)
+        {
+            out[n++] = 0;
+            for (int d = 1; d <= pc::kParamCount && n < max; d++)
+                if (pc::destAllowed(d - 1) && pc::paramUsed(d - 1, s.type))
+                    out[n++] = d;
+            return n;
+        }
+        if (!isEnumParam(id))
+            return 0;
+        for (int v = 0; v <= pc::paramInfo(id).max && n < max; v++)
+            out[n++] = v;
+        return n;
+    }
+    void name(int id, int value, char* out, int len) override { pc::paramText(id, (uint8_t)value, out, len); }
+    int current(int id) override { return isParam(id) ? s.value[id] : 0; }
+};
 } // namespace
 
 void buildModel(SynthModel& m, int voiceType)
@@ -178,10 +206,10 @@ void buildModel(SynthModel& m, int voiceType)
     {
         static const int lfo[] = { pc::pLfoFreq, pc::pLfoSync, pc::pLfoWave, pc::pLfoAmount, pc::pLfoDest, pc::pLfoRetrig, pc::pLfoOffset };
         static const int lfo2[] = { pc::pLfo2Freq, pc::pLfo2Sync, pc::pLfo2Wave, pc::pLfo2Amount, pc::pLfo2Dest, pc::pLfo2Retrig, pc::pLfo2Offset };
-        snprintf(m.page[kPageLfo].title, sizeof(m.page[kPageLfo].title), "LFO 1");
+        // both LFOs side by side on the LFO page (kStyleLfo)
+        snprintf(m.page[kPageLfo].title, sizeof(m.page[kPageLfo].title), "LFO");
         addGroupOf(m, voiceType, kPageLfo, "LFO 1", lfo, 7);
-        snprintf(m.page[kPageEnv].title, sizeof(m.page[kPageEnv].title), "LFO 2");
-        addGroupOf(m, voiceType, kPageEnv, "LFO 2", lfo2, 7);
+        addGroupOf(m, voiceType, kPageLfo, "LFO 2", lfo2, 7);
     }
     {
         static const int click[] = { pc::pTransWave, pc::pTransVol, pc::pTransFreq };
@@ -190,7 +218,9 @@ void buildModel(SynthModel& m, int voiceType)
         snprintf(m.page[kPageFx].title, sizeof(m.page[kPageFx].title), "FX");
         addGroupOf(m, voiceType, kPageFx, "Click", click, 3);
         addGroupOf(m, voiceType, kPageFx, "Drive", drive, 2);
-        addGroupOf(m, voiceType, kPageFx, "Velocity", vel, 2);
+        // velocity on button 6 (the LFO page holds both LFOs)
+        snprintf(m.page[kPageEnv].title, sizeof(m.page[kPageEnv].title), "Vel");
+        addGroupOf(m, voiceType, kPageEnv, "Velocity", vel, 2);
     }
     snprintf(m.page[kPagePatch].title, sizeof(m.page[kPagePatch].title), "Presets");
     finishModel(m);
@@ -320,6 +350,8 @@ void fillView(SynthView& v, const SynthModel& m, int page, int view, int cursor,
         v.tabOn[i] = v.shift ? (i == 4 && info.comparing) : (i == page);
     }
     snprintf(v.message, sizeof(v.message), "%s", info.message ? info.message : "");
+    PercListSource src(s);
+    fillLfoLists(v, src);
 }
 
 } // namespace percui

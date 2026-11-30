@@ -9,13 +9,12 @@ namespace gibgob
 
 static const char* const kHelpMain[] = {
     "Up/Down: a track   Left/Right: a step",
-    "Left of step 1: the name (Middle: settings,",
-    "  +/-: length, big +/-: 8/16/32/64/128)",
+    "Left of step 1: the name (Middle: settings)",
+    "+/- alone: the page (never the length)",
     "Drum/BONOBONGO: Middle = hit on / off",
     "Melodic/Slice/Stretch: Middle = piano roll",
     "Hold top button + +/- or Up/Down: its type",
     "Top row: play tracks (Rec on: recorded)",
-    "Small +/-: page   Big +/-: track length",
     "On a step, hold Note/Instr/FX1/FX2 + +/-:",
     "  chance (1:2..8:8) / vel / nudge / pitch",
     "  Shift: ratchet / sample / FX1 / FX2",
@@ -209,6 +208,7 @@ static const char* const kHelpSynth[] = {
     "  (the patch starts clean)",
     "Main: voices, gain, pan, sends",
     "  (all synths share 8 voices)",
+    "LFO: Up/Down a setting, +/- its list",
     "Button 2: Chord Canopy   Button 1: main",
     "Play: play / stop",
 };
@@ -250,8 +250,9 @@ static const char* const kHelpSample[] = {
     "  Slices: +/- equal slices, Middle: find them",
     "Filter: Off, low, high, band pass or Comb",
     "LFO / Env: pick a Target, then switch it On",
-    "Sample: load one, the sample editor, Revert,",
-    "  Init, Go Ape (+ its amount)",
+    "  LFO: Up/Down a setting, +/- its list",
+    "Sample: load one, Revert, Init, Go Ape",
+    "  Editor: +/- the effect, Middle: open it",
     "Shift+1: init  Shift+2: Go Ape",
     "Shift+5: compare  6: revert  8: back",
     "Button 2: Chord Canopy (melodic tracks)",
@@ -259,7 +260,7 @@ static const char* const kHelpSample[] = {
 };
 
 static const char* const kHelpPerc[] = {
-    "Top row: Main Osc Filter Amp LFO LFO2 FX Patch",
+    "Top row: Main Osc Filter Amp LFO Vel FX Patch",
     "  the same page again: its next columns",
     "D-pad: pick a value   +/-: change it (big: more)",
     "Colour buttons: the 4 boxes at the top",
@@ -271,6 +272,8 @@ static const char* const kHelpPerc[] = {
     "  Kit +/- then Middle: onto all its tracks",
     "  Revert, Init, Go Ape (+ its amount)",
     "LFO / Velocity Dest: the value they move",
+    "  LFO: both side by side; Up/Down a setting,",
+    "  +/- its list (right) or amount",
     "Shift+1: init  Shift+2: Go Ape  Shift+3: look",
     "Shift+5: compare  Shift+6: undo  Shift+8: back",
     "Play: play / stop   Button 1: main sequencer",

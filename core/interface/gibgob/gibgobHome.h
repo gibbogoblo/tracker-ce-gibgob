@@ -64,7 +64,6 @@ class cGibGobHome : public ModuleBase
     void toggleSolo(int track);
     void changeParam(int dir, bool big);
     void changeTrackParam(int dir, bool big);
-    void changeLength(int dir, bool fine);
     void changeDrumStep(int track, const int* idx, int n, int dir, bool big); // ratchet / sample
     void changeStepFx(int dir, bool big);
     void pickStepFx(int dir);

@@ -13,9 +13,9 @@ namespace sampleui
 using namespace synthui;
 
 const char* const kTools[8] = { "INIT", "GO APE", "", "", "COMPARE", "REVERT", "", "BACK" };
-const char* const kModeNames[kModeCount] = { "One shot", "Loop", "Loop backward", "Ping-pong", "Slice", "Stretch", "Granular" };
-// instrumentPlayMode: single shot 0, loop forward 1, backward 2, ping-pong 3, beat slice 5, stretch 8, granular 7
-const uint8_t kModeValues[kModeCount] = { 0, 1, 2, 3, 5, 8, 7 };
+const char* const kModeNames[kModeCount] = { "One shot", "Loop", "Loop backward", "Ping-pong", "Slice", "Stretch" };
+// instrumentPlayMode: single shot 0, loop forward 1, backward 2, ping-pong 3, beat slice 5, stretch 8
+const uint8_t kModeValues[kModeCount] = { 0, 1, 2, 3, 5, 8 };
 
 namespace
 {
@@ -184,7 +184,7 @@ void fillView(SynthView& v, const SynthModel& m, int page, int view, int cursor,
     // the pictures
     v.grains = SynthGrainView();
     v.grains.hasSample = info.hasSample;
-    v.grains.caption = kModeNames[clampi(info.modeIndex, 0, kModeCount - 1)];
+    v.grains.caption = info.modeIndex >= 0 && info.modeIndex < kModeCount ? kModeNames[info.modeIndex] : "Granular";
     memcpy(v.grains.peaks, info.peaks, sizeof(v.grains.peaks));
     v.grains.heads = (uint8_t)clampi(info.markCount, 0, SynthGrainView::kMaxHeads);
     for (int k = 0; k < v.grains.heads; k++)
@@ -310,6 +310,13 @@ void fillView(SynthView& v, const SynthModel& m, int page, int view, int cursor,
         v.tabOn[i] = v.shift ? (i == 4 && info.comparing) : (i == page);
     }
     snprintf(v.message, sizeof(v.message), "%s", info.message ? info.message : "");
+    struct NoLists : SynthListSource
+    {
+        int values(int, int*, int) override { return 0; }
+        void name(int, int, char* out, int len) override { snprintf(out, (size_t)len, "-"); }
+        int current(int) override { return 0; }
+    } none;
+    fillLfoLists(v, info.lists != nullptr ? *info.lists : none);
 }
 
 } // namespace sampleui

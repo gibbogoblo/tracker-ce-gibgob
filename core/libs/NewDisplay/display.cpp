@@ -1546,7 +1546,11 @@ void cDisplay::setTheme(uint8_t index)
 {
     switch (index)
     {
+#ifdef TRACKER_MINI
+        case 0: theme = gibgobTheme(); break; // GibGob OS: the Original theme in the GibGob colours
+#else
         case 0: theme = &themeDefault; break;
+#endif
         case 1: theme = &themeWhiteout; break;
         case 2: theme = &themeAnniversary; break;
         default: theme = &themeDefault; break;

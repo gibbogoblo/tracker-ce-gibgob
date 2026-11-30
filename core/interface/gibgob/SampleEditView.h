@@ -67,7 +67,7 @@ enum Item : int16_t
 };
 
 // the play modes on the Main page, in list order
-constexpr int kModeCount = 7;
+constexpr int kModeCount = 6; // (granular is GORILLAGRAIN's now: a granular sample keeps its settings)
 extern const char* const kModeNames[kModeCount];
 extern const uint8_t kModeValues[kModeCount]; // their instrumentPlayMode values
 
@@ -88,7 +88,7 @@ struct Info
 {
     int track = 0;
     int modeGroup = kModePlain;
-    int modeIndex = 0; // the play mode in kModeNames
+    int modeIndex = 0; // the play mode in kModeNames (-1: none of them, e.g. an older granular sample)
     const char* sampleName = "";
     const char* kindName = ""; // "Drum", "Stretch" ...
     // every value: label, text, bar (the module's own wording)
@@ -110,6 +110,7 @@ struct Info
     bool comparing = false;
     const char* message = "";
     char (*tabNames)[10] = nullptr; // where the tab names are kept (8)
+    SynthListSource* lists = nullptr; // the LFO page's list box (nullptr: amounts only)
 };
 
 void fillView(SynthView& v, const synthui::SynthModel& m, int page, int view, int cursor, const Info& info);

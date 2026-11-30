@@ -262,7 +262,7 @@ static int synthTests(int limit)
 
     static SynthView sv;
     const char* const svgDir = getenv("SYNTH_SVG");
-    const char* const kStyleName[] = { "main", "graph+list", "envelope+list", "columns", "patch" };
+    const char* const kStyleName[] = { "main", "graph+list", "envelope+list", "columns", "patch", "singer", "lfo" };
     for (int page = 0; page < kPageCount; page++)
     {
         const int views = page == kPageMain || page == kPagePatch ? 1 : (model.page[page].viewCount ? model.page[page].viewCount : 1);
@@ -342,6 +342,23 @@ static int synthTests(int limit)
             sv.editing = true;
             sv.cursor = l.cellCount - 1;
             snprintf(sv.message, sizeof(sv.message), "Page copied");
+            // an LFO page: the worst lists (long names, the middle of a long list, both windows)
+            if (l.style == kStyleLfo)
+            {
+                struct Fake : SynthListSource
+                {
+                    int values(int id, int* out, int max) override { int n = 0; for (; n < 40 && n < max; n++) out[n] = n; (void)id; return n; }
+                    void name(int, int value, char* out, int len) override { snprintf(out, (size_t)len, "WWWWWWWWWWWW%02d", value); }
+                    int current(int) override { return 20; }
+                } fake;
+                fillLfoLists(sv, fake);
+                bool ok = true;
+                for (int pi = 0; pi < l.panelCount; pi++)
+                    ok = ok && !sv.lists[pi].numeric && sv.lists[pi].count == (sv.lists[pi].active ? SynthListView::kRows : 3) &&
+                         sv.lists[pi].sel == (sv.lists[pi].active ? SynthListView::kRows / 2 : 1) &&
+                         sv.lists[pi].moreUp && sv.lists[pi].moreDown;
+                if (!ok) { printf("  synth: LFO list window wrong\n"); fails++; }
+            }
 
             strControlProperties prop; prop.y = 0; prop.w = 800; prop.h = 480; prop.data = &sv;
             SynthEditControl sc(&prop);

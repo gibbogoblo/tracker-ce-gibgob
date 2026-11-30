@@ -70,7 +70,41 @@ static int percTests(int limit)
         for (int i = 0; i < view.layout.cellCount; i++)
             if (isEngineItem(view.layout.cell[i].id)) { types++; if (view.cells[i].lit) lit = view.layout.cell[i].id - kItemEngineFirst; }
         if (types != pc::kVoiceTypeCount || lit != pc::kCymbal) { printf("  perc: main page types %d lit %d\n", types, lit); fails++; }
-        if (strcmp(tabs[kPageEnv], "LFO 2") != 0) { printf("  perc: the Env tab is '%s'\n", tabs[kPageEnv]); fails++; }
+        if (strcmp(tabs[kPageEnv], "VEL") != 0) { printf("  perc: the Env tab is '%s'\n", tabs[kPageEnv]); fails++; }
+        // the LFO page: both LFOs side by side, each with its list box (the destinations)
+        {
+            percui::Info info2; info2.tabNames = tabs;
+            pc::Sound s2; pc::initSound(s2, pc::kSnare);
+            s2.value[pc::pLfoDest] = pc::pFilterFreq + 1;
+            percui::buildModel(model, pc::kSnare);
+            view = SynthView();
+            percui::fillView(view, model, kPageLfo, 0, 0, s2, info2);
+            if (view.layout.style != kStyleLfo || view.layout.panelCount != 2) { printf("  perc: LFO page style %d panels %d\n", view.layout.style, view.layout.panelCount); fails++; }
+            const SynthListView& a = view.lists[0];
+            const SynthListView& b = view.lists[1];
+            char want[16]; pc::paramText(pc::pLfoDest, pc::pFilterFreq + 1, want, sizeof(want));
+            const bool ok0 = a.active && (a.numeric || (a.sel >= 0 && a.sel < a.count));
+            const bool ok1 = !b.active && !b.numeric && b.count > 0;
+            if (!ok0 || !ok1) { printf("  perc: LFO lists (active %d numeric %d sel %d / %d count %d)\n", a.active, a.numeric, a.sel, b.active, b.count); fails++; }
+            // LFO 1's destination row picked: its list shows the filter as the current one
+            for (int i = 0; i < view.layout.cellCount; i++)
+                if (view.layout.cell[i].id == pc::pLfoDest)
+                {
+                    view = SynthView();
+                    percui::fillView(view, model, kPageLfo, 0, i, s2, info2);
+                    const SynthListView& d = view.lists[0];
+                    if (d.numeric || d.sel < 0 || strcmp(d.items[d.sel], want) != 0)
+                    { printf("  perc: LFO 1 destination list (sel %d '%s', want '%s')\n", d.sel, d.sel >= 0 ? d.items[d.sel] : "", want); fails++; }
+                    if (getenv("PERC_SVG"))
+                    {
+                        strControlProperties pp; pp.y = 0; pp.w = 800; pp.h = 480; pp.data = &view;
+                        SynthEditControl sc2(&pp);
+                        char path[256]; snprintf(path, sizeof(path), "%s/perc_lfo.svg", getenv("PERC_SVG"));
+                        g_svg = fopen(path, "w");
+                        if (g_svg) { fprintf(g_svg, "<svg xmlns='http://www.w3.org/2000/svg' width='800' height='480'>\n"); words = 0; sc2.update(); fprintf(g_svg, "</svg>\n"); fclose(g_svg); g_svg = nullptr; }
+                    }
+                }
+        }
     }
     g_minY = 27;
     return 0;

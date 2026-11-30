@@ -71,7 +71,6 @@ enum EditKind
     kEditRecord,
 };
 constexpr int kSteps = MainSeqView::kSteps;
-constexpr int kLengths[5] = { 8, 16, 32, 64, 128 };
 constexpr uint32_t kSoloHoldMs = 400; // hold Insert this long on a name: solo
 
 int clampInt(int v, int lo, int hi)
@@ -1307,40 +1306,6 @@ void cGibGobHome::changeDrumStep(int t, const int* idx, int n, int dir, bool big
     refresh();
 }
 
-// the selected track's length: fine = a step, else 8 / 16 / 32 / 64 / 128
-void cGibGobHome::changeLength(int dir, bool fine)
-{
-    Sequencer::strPattern* p = current();
-    const int steps = trackSteps(p, sel);
-    int target = steps;
-    if (fine)
-        target = clampInt(steps + dir, 1, kLengths[4]);
-    else if (dir > 0)
-    {
-        for (int L : kLengths)
-            if (L > steps)
-            {
-                target = L;
-                break;
-            }
-    }
-    else
-    {
-        for (int k = 4; k >= 0; k--)
-            if (kLengths[k] < steps)
-            {
-                target = kLengths[k];
-                break;
-            }
-    }
-    if (target == steps)
-        return;
-    beginEdit(kEditLength);
-    setTrackSteps(p, sel, target);
-    markChanged();
-    refresh();
-}
-
 // Insert + plus / minus: the step plays only in fills / is left out of fills
 void cGibGobHome::markFill(int fill)
 {
@@ -1864,12 +1829,10 @@ static void functEncoder(int16_t value)
         GH->changeParam(dir, big);
         return;
     }
-    if (GH->onName)
-        GH->changeLength(dir, !big); // on the name: the length (small: a step, big: 8/16/32/64/128)
-    else if (big)
-        GH->changeLength(dir, false); // big +/-: the track's length
-    else
-        GH->moveCursor(dir * kSteps); // small +/-: the next / previous page
+    // +/- alone only turns the page: the length changes with Note held (on the name or a notes row),
+    // so playing with CHIMP OUT (Shift + top row, +/-) can never change it by accident
+    if (!GH->onName)
+        GH->moveCursor(dir * kSteps); // the next / previous 16 steps (big +/- too)
 }
 
 static void functSwitchModule(uint8_t button)

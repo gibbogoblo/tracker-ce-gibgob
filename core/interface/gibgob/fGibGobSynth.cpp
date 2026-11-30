@@ -235,6 +235,23 @@ void formatValue(int id, float v, char* out, int len)
         snprintf(out, len, "%.2f", (double)v);
 }
 
+// the LFO page's list box: a list's values (min .. max, as the editor steps them) or a number
+struct SynthLists : SynthListSource
+{
+    int values(int id, int* out, int max) override
+    {
+        if (!validParam(id) || !meta().params[id].isEnum)
+            return 0;
+        const int lo = (int)lroundf(minOf(id)), hi = (int)lroundf(maxOf(id));
+        int n = 0;
+        for (int v = lo; v <= hi && n < max; v++)
+            out[n++] = v;
+        return n;
+    }
+    void name(int id, int value, char* out, int len) override { formatValue(id, (float)value, out, len); }
+    int current(int id) override { return validParam(id) ? (int)lroundf(rawValue(id)) : 0; }
+};
+
 int engineIdx()
 {
     return settings().synthType;
@@ -1103,6 +1120,12 @@ void cGibGobSynth::refresh()
         else
             t.fill = (int8_t)clampi((int)lroundf(mappedValue(c.id) * 100), 0, 100);
         t.bipolar = lo < 0 && hi > 0 && fabsf(lo + hi) < 0.001f * (hi - lo);
+    }
+
+    // the LFO page's list boxes
+    {
+        SynthLists lists;
+        fillLfoLists(v, lists);
     }
 
     // the coloured boxes at the top

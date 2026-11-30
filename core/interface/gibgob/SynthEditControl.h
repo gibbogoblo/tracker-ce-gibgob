@@ -93,6 +93,37 @@ struct SynthGrainView
     const char* caption; // (zeroed with the rest: nullptr)
 };
 
+// an LFO window's list box (kStyleLfo): the choices of the setting picked in that window, the
+// one it is on highlighted; or, for a number, its value big with a bar
+struct SynthListView
+{
+    static constexpr int kRows = 7;
+    char label[20];         // the setting
+    bool numeric;           // a number (value + fill), not a list
+    uint8_t count;          // rows shown
+    int8_t sel;             // the row that is the current value (-1: none)
+    bool moreUp, moreDown;  // the list goes on above / below
+    char items[kRows][16];
+    char value[16];
+    int8_t fill;
+    bool bipolar;
+    bool active;            // the cursor is in this window
+};
+
+// where an LFO window's list comes from (each editor: its own values). values(): the setting's choices
+// as raw values in order (0: a number, not a list); name(): one choice's text; current(): its value now
+struct SynthListSource
+{
+    virtual int values(int id, int* out, int max) = 0;
+    virtual void name(int id, int value, char* out, int len) = 0;
+    virtual int current(int id) = 0;
+    virtual ~SynthListSource() {}
+};
+
+struct SynthView;
+// fills the list boxes of an LFO page (v.layout and v.cells filled already)
+void fillLfoLists(SynthView& v, SynthListSource& src);
+
 struct SynthView
 {
     synthui::ViewLayout layout;
@@ -100,6 +131,7 @@ struct SynthView
     char panelTitle[synthui::kMaxPanels][18];
     char panelInfo[synthui::kMaxPanels][20];
     SynthGraph graph[synthui::kMaxPanels];
+    SynthListView lists[synthui::kMaxPanels]; // kStyleLfo
     SynthAvatar avatar;
     SynthGrainView grains;
 

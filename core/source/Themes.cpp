@@ -487,3 +487,72 @@ constexpr Theme themeAnniversary=
 Theme themeCustom = themeDefault;
 
 // clang-format on
+
+// ---------------------------------------------------------------------------
+// GibGob OS: the Original theme recoloured with the GibGob palette (gibgob/gibgobUi.h color::),
+// so the stock screens look like the rest: its blacks the GibGob background, its greys the GibGob
+// panels and text, its red the GibGob red, its green / cyan / orange / yellow the coloured buttons'
+#include <stddef.h>
+#if __has_include("cr_section_macros.h")
+#include "cr_section_macros.h"
+#endif
+#ifndef __NOINIT
+#define __NOINIT(bank)
+#endif
+
+namespace
+{
+__NOINIT(EXTERNAL_RAM) Theme s_gibgobTheme; // (the fast memory is full)
+bool s_gibgobReady = false;
+
+uint32_t gibgobColor(uint32_t c)
+{
+    switch (c)
+    {
+        case 0x000000: return 0x121218; // the background
+        case 0x080808:
+        case 0x0A0A0A:
+        case 0x121212: return 0x1A1A22; // just above it
+        case 0x222222: return 0x26262E; // panels
+        case 0x323132:
+        case 0x333333:
+        case 0x373737: return 0x2E2E38; // rows, boxes
+        case 0x3F3F3F:
+        case 0x444344: return 0x3A3946; // lines
+        case 0x575757: return 0x585764;
+        case 0x777777:
+        case 0x909090: return 0x8A949C; // dim text
+        case 0xFFFFFF: return 0xE6E9EC; // text
+        case 0xCD1818:
+        case 0xFF0000:
+        case 0xDD2020: return 0xFF4F5E; // the red: GibGob's
+        case 0x30CB3F:
+        case 0x00FF00: return 0x53B886; // green: the Note button's
+        case 0x3FFFFF:
+        case 0x00A4B3: return 0x5AC8FA; // cyan: FX2's
+        case 0xD67022: return 0xFFB347; // orange
+        case 0xFEF749: return 0xE3D46A; // yellow
+        default: return c;
+    }
+}
+} // namespace
+
+const Theme* gibgobTheme()
+{
+    if (!s_gibgobReady)
+    {
+        s_gibgobTheme = themeDefault;
+        uint32_t* w = reinterpret_cast<uint32_t*>(&s_gibgobTheme);
+        const size_t n = sizeof(Theme) / sizeof(uint32_t);
+        // (these four are switches, not colours)
+        const size_t skip[4] = { offsetof(Theme, bottomScreenShadow) / 4, offsetof(Theme, barShadow) / 4,
+                                 offsetof(Theme, patternEditorPlayheadShadow) / 4,
+                                 offsetof(Theme, patternEditorBottomButtonsLines) / 4 };
+        for (size_t i = 0; i < n; i++)
+            if (i != skip[0] && i != skip[1] && i != skip[2] && i != skip[3])
+                w[i] = gibgobColor(w[i]);
+        s_gibgobReady = true;
+    }
+    return &s_gibgobTheme;
+}
+

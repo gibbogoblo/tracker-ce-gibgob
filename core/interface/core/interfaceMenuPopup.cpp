@@ -5,31 +5,35 @@
 InterfaceMenuPopup mtMenuPopup;
 
 // GibGob OS: the sample overview (button 2) holds what Sample Playback, Sample Editor and the
-// sample instrument parameters were, so they are no menu entries of their own
+// sample instrument parameters were, so they are no menu entries of their own. The Mini's side
+// buttons pick entries by their place in this list (Config: function keys; by default 1-4 = places
+// 0-3, Shift + 1-4 = places 4-7), so the places keep their old meaning: 0 the sequencer, 1 the
+// track's sound, 3 Master, 4 Song, 5 Sample Loader, 6 File, 7 Config (2, Sample Playback before,
+// is now CHIMP OUT)
 const uint8_t kMenuModulesCount = 9;
 const char* const kModuleNamesList[kMenuModulesCount] = { "Sequencer",
-                                                          "Song",
                                                           "Track Sound",
-                                                          "Master",
                                                           "CHIMP OUT",
+                                                          "Master",
+                                                          "Song",
                                                           "Sample Loader",
-                                                          "Sample Recorder",
                                                           "File",
-                                                          "Config" };
+                                                          "Config",
+                                                          "Sample Recorder" };
 
 #ifdef TRACKER_MINI
 
 // GibGob OS: what the monkey says about each (same order as kModuleNamesList)
 static const char* const kModuleDescriptions[kMenuModulesCount] = {
     "this is where you make your beats and melodies.",
-    "chain your patterns into a song, clip by clip.",
     "the sound of the track you are on (button 2).",
-    "the whole mix: volume, reverb, delay and the master FX.",
     "go bananas: hold buttons for live effects.",
+    "the whole mix: volume, reverb, delay and the master FX.",
+    "chain your patterns into a song, clip by clip.",
     "load samples into your instruments.",
-    "record from the mic, line in or USB.",
     "open, save and start projects.",
     "the Mini's own settings.",
+    "record from the mic, line in or USB.",
 };
 static gibgob::GameMenuView s_gameMenu;
 
@@ -39,16 +43,15 @@ uint32_t performOptions[2] = { 1, 2 };
 InterfaceMenuPopup::ModuleModes performModes = { 2, performOptions, { 2, 0 } };
 
 const InterfaceMenuPopup::ModuleRef InterfaceMenuPopup::modules[kMenuModulesCount] = {
-    { mtInterface.modules[13], interfaceButtonPattern, 0, nullptr }, // GibGob OS main sequencer
-    { mtInterface.modules[20], interfaceButtonSong, 0, nullptr },    // GibGob OS song mode
-    { mtInterface.modules[5], interfaceButtonParams, 0, nullptr },   // (opens the track's own sound page)
+    { mtInterface.modules[13], interfaceButtonPattern, 0, nullptr },     // GibGob OS main sequencer
+    { mtInterface.modules[5], interfaceButtonParams, 0, nullptr },       // (opens the track's own sound page)
+    { mtInterface.modules[9], interfaceButtonPerformance, 0, nullptr },  // GibGob OS Perform page
     { mtInterface.modules[12], interfaceButtonMaster, 0, &masterModes },
-    { mtInterface.modules[9], interfaceButtonPerformance, 0, nullptr }, // GibGob OS Perform page
+    { mtInterface.modules[20], interfaceButtonSong, 0, nullptr },        // GibGob OS song mode
     { mtInterface.modules[1], interfaceButtonSampleLoad, 0, nullptr },
-    { mtInterface.modules[8], interfaceButtonSampleRec, 0, nullptr },
     { mtInterface.modules[0], interfaceButtonFile, 0, nullptr },
     { mtInterface.modules[7], interfaceButtonConfig, 0, nullptr },
-
+    { mtInterface.modules[8], interfaceButtonSampleRec, 0, nullptr },
 };
 
 static void functLeftPopup();

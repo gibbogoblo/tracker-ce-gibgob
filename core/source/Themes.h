@@ -121,6 +121,8 @@ struct Theme
 };
 
 extern const Theme themeDefault;
+// GibGob OS: the Original theme in the GibGob colours (the stock screens: Sample Loader, File ...)
+const Theme* gibgobTheme();
 extern const Theme themeWhiteout;
 extern const Theme themeAnniversary;
 extern Theme themeCustom;

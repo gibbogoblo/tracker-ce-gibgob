@@ -24,6 +24,7 @@
 #include "mtSequencer.h"
 #include "mtSliceManager.h"
 #include "mtStructs.h"
+#include "ptfx_manager.h"
 #include "sampleEditor/sampleEditor.h"
 
 #include "gibgob/perc/PercDevice.h"
@@ -101,6 +102,7 @@ __BSS(SRAM_OC) int s_quickBack[kPageCount];
 __BSS(SRAM_OC) int s_lfoTarget; // index in the LFO page's target list
 __BSS(SRAM_OC) int s_envTarget; // index in the Env page's target list
 __BSS(SRAM_OC) int s_apeAmount;
+__BSS(SRAM_OC) int s_editorEffect; // the Sample page's sample editor row: the effect it opens on
 __BSS(SRAM_OC) elapsedMillis s_messageAge;
 __BSS(SRAM_OC) uint32_t s_auditionOffAt;
 __BSS(SRAM_OC) elapsedMillis s_clock;
@@ -232,7 +234,7 @@ int modeIndex(uint8_t playMode)
     for (int k = 0; k < kModeCount; k++)
         if (kModeValues[k] == playMode)
             return k;
-    return 0;
+    return playMode == playModeSingleShot ? 0 : -1; // (granular, wavetable: no row lit)
 }
 int modeGroup(uint8_t playMode)
 {
@@ -343,6 +345,42 @@ void setSlot(int dest, bool on, uint8_t loop)
     changed(lfoMask(slot));
 }
 
+// the LFO page's list box: the target, on / off, the shape, the rate
+struct SampleLists : SynthListSource
+{
+    int values(int id, int* out, int max) override
+    {
+        int n = 0;
+        switch (id)
+        {
+            case iLfoTarget:
+            {
+                uint8_t t[8];
+                const int c = lfoTargets(t);
+                for (; n < c && n < max; n++)
+                    out[n] = n;
+                return n;
+            }
+            case iLfoOn: out[0] = 0; out[1] = 1; return 2;
+            case iLfoShape:
+                for (; n < lfoShapeCount && n < max; n++)
+                    out[n] = n;
+                return n;
+            case iLfoRate:
+            {
+                const int slot = automationDestToEnvSlot((uint8_t)lfoDest());
+                const int top = slot == envAmp ? CONSTRAIN_SPEED_AMP_ENVELOPE : CONSTRAIN_SPEED_OTHER_ENVELOPE;
+                for (; n <= top && n < max; n++)
+                    out[n] = n;
+                return n;
+            }
+            default: return 0;
+        }
+    }
+    void name(int id, int value, char* out, int len) override;
+    int current(int id) override;
+};
+
 // ---- texts ----
 void setText(SynthCellText& t, const char* label, int fill, bool bipolar, const char* fmt, ...)
     __attribute__((format(printf, 5, 6)));
@@ -446,6 +484,49 @@ void makePeaks(Info& info)
         info.peaks[b] = (uint8_t)clampi(m >> 7, 0, 255);
     }
 }
+
+void SampleLists::name(int id, int value, char* out, int len)
+{
+    switch (id)
+    {
+        case iLfoTarget:
+        {
+            uint8_t t[8];
+            const int c = lfoTargets(t);
+            snprintf(out, (size_t)len, "%s", targetName(t[clampi(value, 0, c - 1)]));
+            break;
+        }
+        case iLfoOn: snprintf(out, (size_t)len, "%s", value ? "On" : "Off"); break;
+        case iLfoShape: snprintf(out, (size_t)len, "%s", kLfoShapes[clampi(value, 0, lfoShapeCount - 1)]); break;
+        case iLfoRate:
+        {
+            const int slot = automationDestToEnvSlot((uint8_t)lfoDest());
+            const int offset = slot == envAmp ? ENVELOPE_SPEED_CONSTRAIN_OFFSET : 0;
+            snprintf(out, (size_t)len, "%s", kRates[clampi(value + offset, 0, ENVELOPE_SPEED_OTHER_COUNT - 1)]);
+            break;
+        }
+        default: snprintf(out, (size_t)len, "-"); break;
+    }
+}
+
+int SampleLists::current(int id)
+{
+    const int slot = automationDestToEnvSlot((uint8_t)lfoDest());
+    switch (id)
+    {
+        case iLfoTarget:
+        {
+            uint8_t t[8];
+            return clampi(s_lfoTarget, 0, lfoTargets(t) - 1);
+        }
+        case iLfoOn: return lfoOn(lfoDest()) ? 1 : 0;
+        case iLfoShape: return in().lfo[slot].shape;
+        case iLfoRate: return in().lfo[slot].speed;
+        default: return 0;
+    }
+}
+
+SampleLists s_lists;
 
 // every value's text, and the pictures' numbers
 void fillInfo()
@@ -585,16 +666,18 @@ void fillInfo()
     }
     // the Sample page
     setText(info.load, "Load a sample", -1, false, " ");
-    setText(info.editor, "Sample editor", -1, false, " ");
+    setText(info.editor, "Sample editor", -1, false, "%s",
+            effectNamesLabels[clampi(s_editorEffect, 0, (int)kBuiltInEffectsCount - 1)]);
     setText(info.revert, "Revert", -1, false, " ");
     setText(info.init, "Init sound", -1, false, " ");
     setText(info.goApe, "Go Ape", -1, false, " ");
     setText(info.apeAmount, "Ape amount", s_apeAmount, false, "%d%%", s_apeAmount);
-    info.load.value[0] = info.editor.value[0] = info.revert.value[0] = info.init.value[0] = info.goApe.value[0] = 0;
+    info.load.value[0] = info.revert.value[0] = info.init.value[0] = info.goApe.value[0] = 0;
     info.comparing = s->comparing;
     info.shift = shiftActive();
     info.message = s_message;
     info.tabNames = s_tabNames;
+    info.lists = &s_lists;
 }
 
 // ---- changes ----
@@ -1115,6 +1198,9 @@ void cGibGobSample::changeValue(int value)
         case kItemReverb: changeItem(iReverb, value); break;
         case kItemDelay: changeItem(iDelay, value); break;
         case kItemApeAmount: s_apeAmount = clampi(s_apeAmount + dir * 10, 10, 100); break;
+        case kItemSave: // the effect the sample editor opens on (Normalize, Reverse, Fade in ...)
+            s_editorEffect = clampi(s_editorEffect + dir, 0, (int)kBuiltInEffectsCount - 1);
+            break;
         default:
             if (c.id >= 0 && c.id < kItemCount)
                 changeItem(c.id, value);
@@ -1172,6 +1258,8 @@ void cGibGobSample::middle()
             return;
         }
         mtProject.values.lastUsedInstrument = instr();
+        sampleEditor.selectedEffectListIdx = (uint16_t)clampi(s_editorEffect, 0, (int)kBuiltInEffectsCount - 1);
+        sampleEditor.screenType = cSampleEditor::mainScreen; // (its main screen, on that effect)
         auditionOff(track);
         mtInterface.deactivateModule(this);
         mtInterface.activateModule(&sampleEditor, 0);

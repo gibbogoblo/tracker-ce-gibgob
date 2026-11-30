@@ -233,7 +233,11 @@ enum Style : uint8_t
     kStyleColumns,   // up to 3 columns side by side
     kStylePatch,     // load / save | init / Go Ape
     kStyleSinger,    // a singer: the syllables big on the left, settings top right, the picture bottom right
+    kStyleLfo,       // the LFO page: one or two LFO windows, each with its settings on the left and its
+                     // wave over a list box on the right (the choices, or the amount, of the setting picked)
 };
+// an LFO window: the settings column, the list box under the picture (kStyleLfo)
+static constexpr int kLfoMaxRows = 8;
 
 enum CellKind : uint8_t
 {
