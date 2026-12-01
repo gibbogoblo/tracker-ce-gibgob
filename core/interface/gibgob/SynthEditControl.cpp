@@ -84,6 +84,11 @@ const Look kLooks[kLookCount] = {
     { 0x050505, 0x101210, 0x9EE000, 0x171A14, 0x2C3A06, 0x040404, 0x1C2410, 0xFFF06A, 0xFFD400, 0x111111, 0xFFFFFF,
       0xC2CFA4, 0x000000, 0x2A2C26, 0xFFE600, 0x6FA800, 0xFF2D95, 0xC6FF00, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
       { 0xC6FF00, 0xFFE600, 0xFF2D95, 0x3DD6FF }, 0xE8FFB0 },
+    // CHROME (MANDRILL): liquid chrome. Glossy black, a silver chrome header, pale steel edges,
+    // an iridescent cyan cursor, hot pink for what is held, lilac and mint in the panels
+    { 0x060609, 0x111218, 0xB8C2D6, 0x1A1C24, 0x2E2440, 0x050508, 0x22242E, 0xFFFFFF, 0x9AA3B5, 0x0C0E14, 0xFFFFFF,
+      0xB9BED0, 0x000000, 0x2A2C36, 0x6FF6FF, 0x8A90A6, 0xFF3FB4, 0xDDE3F0, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
+      { 0xDDE3F0, 0xFF3FB4, 0x6FF6FF, 0xC9A7FF }, 0xE6EAF5 },
 };
 const Look* L = &kLooks[0];
 
@@ -222,6 +227,43 @@ void drawLookDecor(const SynthView& v)
         draw::dots(heart, 1);
         return;
     }
+    if (v.look == kLookChrome)
+    {
+        // a steel rule under the header with an iridescent sheen along it (pink to cyan to lilac),
+        // and a liquid chrome blob between the title and the boxes
+        draw::color(0xB8C2D6);
+        draw::rect(0, 29, kScreenW - 1, 30);
+        if (v.shift)
+            return;
+        static const uint32_t kSheen[3] = { 0xFF3FB4, 0x6FF6FF, 0xC9A7FF };
+        draw::alpha(120);
+        for (int k = 0; k < 3; k++)
+        {
+            draw::color(kSheen[k]);
+            draw::rect(k * 267, 31, k * 267 + 266 > kScreenW - 1 ? kScreenW - 1 : k * 267 + 266, 32);
+        }
+        draw::alpha(255);
+        const int16_t cx = 282, cy = 49;
+        // the blob: overlapping drops of steel, a dark edge, a white highlight
+        const int16_t edge[9] = { (int16_t)(cx - 8), cy, 14, (int16_t)(cx + 7), (int16_t)(cy - 3), 13,
+                                  (int16_t)(cx + 2), (int16_t)(cy + 7), 11 };
+        draw::color(0x3A3E4C);
+        draw::dots(edge, 3);
+        const int16_t body[9] = { (int16_t)(cx - 8), cy, 12, (int16_t)(cx + 7), (int16_t)(cy - 3), 11,
+                                  (int16_t)(cx + 2), (int16_t)(cy + 7), 9 };
+        draw::color(0xC8CEDC);
+        draw::dots(body, 3);
+        const int16_t shade[6] = { (int16_t)(cx + 2), (int16_t)(cy + 5), 7, (int16_t)(cx - 10), (int16_t)(cy + 3), 6 };
+        draw::color(0x8A90A6);
+        draw::dots(shade, 2);
+        const int16_t glint[6] = { (int16_t)(cx - 11), (int16_t)(cy - 5), 4, (int16_t)(cx + 4), (int16_t)(cy - 8), 3 };
+        draw::color(0xFFFFFF);
+        draw::dots(glint, 2);
+        const int16_t tint[3] = { (int16_t)(cx + 10), (int16_t)(cy + 1), 3 };
+        draw::color(0xFF3FB4);
+        draw::dots(tint, 1);
+        return;
+    }
     if (v.look == kLookAcid)
     {
         // an acid-green rule under the header with a resonant squelch running along it (a decaying
@@ -294,6 +336,17 @@ void drawLookDecor(const SynthView& v)
 // on the header bar, under its text: the red look's racing stripes (white and black)
 void drawLookHeader(const SynthView& v)
 {
+    if (v.look == kLookChrome)
+    {
+        // three iridescent bars on the silver chrome
+        static const uint32_t kSheen[3] = { 0xFF3FB4, 0x6FF6FF, 0xC9A7FF };
+        for (int k = 0; k < 3; k++)
+        {
+            draw::color(kSheen[k]);
+            draw::roundRect(358 + k * 24, 6, 376 + k * 24, 22, 8);
+        }
+        return;
+    }
     if (v.look == kLookAcid)
     {
         // a strip of warehouse-flyer checks on the yellow chrome

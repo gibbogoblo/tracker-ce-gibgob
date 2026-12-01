@@ -996,11 +996,13 @@ void cGibGobSynth::refresh()
     v.jungle = !singer && strcasecmp(s->model.theme, "Jungle") == 0;
     v.angelic = !singer && strcasecmp(s->model.theme, "Angelic") == 0;
     v.cute = singer || v.jungle || v.angelic;
-    // GIBBORGAN: the holy church rave, HOWLER: acid house (sharp looks)
+    // GIBBORGAN: the holy church rave, HOWLER: acid house, MANDRILL: liquid chrome (sharp looks)
     v.look = (uint8_t)(v.cute ? kLookY2k
                               : (strcasecmp(s->model.theme, "Church") == 0
                                    ? kLookChurch
-                                   : (strcasecmp(s->model.theme, "Acid") == 0 ? kLookAcid : kLookY2k)));
+                                   : (strcasecmp(s->model.theme, "Acid") == 0
+                                        ? kLookAcid
+                                        : (strcasecmp(s->model.theme, "Chrome") == 0 ? kLookChrome : kLookY2k))));
     if (pageHasSampleView(l))
     {
         // the sample's shape (only read again when the page is drawn anew)
