@@ -90,7 +90,9 @@ bool soundUsable(int instr)
     return isSynthInstrument(instr);
 }
 
-// a page of 16 steps on the clipboard (Copy / Shift + Copy)
+constexpr int kStepClipNotes = 8;
+
+// a page of 16 steps on the clipboard (Copy / Shift + Copy on the track's name)
 struct PageClip
 {
     bool full;
@@ -100,6 +102,16 @@ struct PageClip
 };
 __NOINIT(EXTERNAL_RAM) PageClip s_clip;
 bool s_clipReady = false;
+
+// one step on the clipboard (Copy on a step / Shift + Copy on a step)
+struct StepClip
+{
+    bool full;
+    int count;
+    Note note[kStepClipNotes]; // start = offset from its step + one step
+    StepFx fx;
+};
+__NOINIT(EXTERNAL_RAM) StepClip s_stepClip;
 
 __NOINIT(EXTERNAL_RAM) alignas(8) uint8_t s_viewMemory[sizeof(MainSeqView)];
 __NOINIT(EXTERNAL_RAM) char s_barText[8][16];
@@ -240,6 +252,7 @@ void cGibGobHome::start(uint32_t options)
     if (!s_clipReady)
     {
         memset(&s_clip, 0, sizeof(s_clip));
+        memset(&s_stepClip, 0, sizeof(s_stepClip));
         s_clipReady = true;
     }
     if ((options & 0x100) && (int)(options & 7) != sel)
@@ -1355,7 +1368,68 @@ void cGibGobHome::clearFillMark()
     refresh();
 }
 
-// Copy: the 16 steps on screen of the selected step track
+// Copy on a step: that step (its notes and its effects)
+void cGibGobHome::copyStep()
+{
+    const int t = sel;
+    const Sequencer::strPattern* p = current();
+    const int steps = trackSteps(p, t);
+    if (cursor < 0 || cursor >= steps)
+        return;
+    int idx[kStepClipNotes];
+    const int n = stepNotes(t, cursor, idx, kStepClipNotes);
+    for (int i = 0; i < n; i++)
+    {
+        Note note = getNote(p, t, idx[i]);
+        note.start = (uint16_t)(stepOffset(note.start, cursor, steps * kTicksPerStep) + kTicksPerStep);
+        note.flags &= (uint8_t)~kNoteFlagSelected;
+        s_stepClip.note[i] = note;
+    }
+    s_stepClip.count = n;
+    s_stepClip.fx = getStepFx(p, t, cursor);
+    s_stepClip.full = true;
+    char text[48];
+    snprintf(text, sizeof(text), "Step %d copied (Shift + Copy: paste)", cursor + 1);
+    mtPopups.show(0, text, 1);
+}
+
+// Shift + Copy on a step: the copied step onto this one
+void cGibGobHome::pasteStep()
+{
+    const int t = sel;
+    if (!s_stepClip.full)
+    {
+        mtPopups.show(0, "Nothing copied yet (Copy on a step)", 1);
+        return;
+    }
+    Sequencer::strPattern* p = current();
+    const int steps = trackSteps(p, t);
+    if (cursor < 0 || cursor >= steps)
+        return;
+    beginEdit(kEditPaste);
+    int idx[kMaxNotes];
+    const int had = stepNotes(t, cursor, idx, kMaxNotes);
+    for (int i = had - 1; i >= 0; i--)
+        removeNote(p, t, idx[i]);
+    bool full = false;
+    for (int i = 0; i < s_stepClip.count; i++)
+    {
+        Note note = s_stepClip.note[i];
+        note.start = (uint16_t)startFromOffset(cursor, (int)note.start - kTicksPerStep, steps * kTicksPerStep);
+        if (addNote(p, t, note) < 0)
+            full = true;
+    }
+    setStepFx(p, t, cursor, s_stepClip.fx);
+    if (s_stepClip.fx.kind[0] || s_stepClip.fx.kind[1])
+        enableDrumSteps(p, t);
+    markChanged();
+    char text[48];
+    snprintf(text, sizeof(text), full ? "Track is full" : "Pasted on step %d", cursor + 1);
+    mtPopups.show(0, text, 1);
+    refresh();
+}
+
+// Copy on the track's name: the 16 steps on screen of the selected step track
 void cGibGobHome::copyPage()
 {
     const int t = sel;
@@ -1723,10 +1797,17 @@ static void functCopy(uint8_t state)
         mtPopups.show(0, "Copy: notes are copied in the piano roll", 1);
         return;
     }
-    if (shiftActive())
-        GH->pastePage();
+    if (GH->onName)
+    {
+        if (shiftActive())
+            GH->pastePage();
+        else
+            GH->copyPage();
+    }
+    else if (shiftActive())
+        GH->pasteStep();
     else
-        GH->copyPage();
+        GH->copyStep();
 }
 
 static void functShift(uint8_t state)

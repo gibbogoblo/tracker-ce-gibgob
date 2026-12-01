@@ -1064,6 +1064,7 @@ int main()
                                 { "help: track page", kHelpTrackPage, (int)(sizeof(kHelpTrackPage) / sizeof(kHelpTrackPage[0])) },
                                 { "help: palette", kHelpPalette, (int)(sizeof(kHelpPalette) / sizeof(kHelpPalette[0])) },
                                 { "help: library", kHelpLibrary, (int)(sizeof(kHelpLibrary) / sizeof(kHelpLibrary[0])) },
+                                { "help: sample pool", kHelpPool, (int)(sizeof(kHelpPool) / sizeof(kHelpPool[0])) },
                                 { "help: master fx", kHelpMasterFx, (int)(sizeof(kHelpMasterFx) / sizeof(kHelpMasterFx[0])) },
                                 { "help: synth editor", kHelpSynth, (int)(sizeof(kHelpSynth) / sizeof(kHelpSynth[0])) },
                                 { "help: PERC", kHelpPerc, (int)(sizeof(kHelpPerc) / sizeof(kHelpPerc[0])) },

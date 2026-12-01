@@ -77,7 +77,7 @@ class envelopeGenerator
     {
         wtShape = shape;
         wtBend = bend;
-        wtSust = sust;
+        wtSust = (uint8_t)(sust & 0x7F); // (bit 7: GibGob OS's LFO Hold, not a sustain)
     }
     void setWavetableDurationMs(float ms)
     {

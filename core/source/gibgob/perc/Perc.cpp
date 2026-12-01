@@ -44,9 +44,9 @@ const ParamInfo kInfo[kParamCount] = {
     { "Rate", 127, ALL },         { "Drive", 127, ALL },        { "Vel Amt", 127, ALL },
     { "Vel Dest", kDestMax, ALL }, { "Vel Vol", 1, ALL },       { "Speed", 127, ALL },
     { "Sync", PERC_LFO_SYNCS - 1, ALL }, { "Amount", 127, ALL }, { "Shape", PERC_LFO_WAVEFORMS - 1, ALL },
-    { "Retrig", 1, ALL },         { "Phase", 127, ALL },        { "Dest", kDestMax, ALL },
+    { "Trig", 2, ALL },           { "Phase", 127, ALL },        { "Dest", kDestMax, ALL },
     { "Speed", 127, ALL },        { "Sync", PERC_LFO_SYNCS - 1, ALL }, { "Amount", 127, ALL },
-    { "Shape", PERC_LFO_WAVEFORMS - 1, ALL }, { "Retrig", 1, ALL }, { "Phase", 127, ALL },
+    { "Shape", PERC_LFO_WAVEFORMS - 1, ALL }, { "Trig", 2, ALL }, { "Phase", 127, ALL },
     { "Dest", kDestMax, ALL },
 };
 
@@ -327,6 +327,8 @@ void initVoiceDsp(VoiceState& s)
     }
     percLfo_init(&s.lfo[0]);
     percLfo_init(&s.lfo[1]);
+    s.lfoHeld[0] = s.lfoHeld[1] = 0.5f; // (the middle: no change)
+    s.lfoHoldPending[0] = s.lfoHoldPending[1] = 0;
     s.decimRate = 1;
     s.decimCount = 0;
     s.decimHold = 0;
@@ -387,7 +389,7 @@ void paramText(int p, int value, char* out, int outLen)
         case pLfo2Wave: snprintf(out, outLen, "%s", kLfoWaveNames[value]); return;
         case pVelVolume:
         case pLfoRetrig:
-        case pLfo2Retrig: snprintf(out, outLen, "%s", value ? "On" : "Off"); return;
+        case pLfo2Retrig: snprintf(out, outLen, "%s", value == 2 ? "Hold" : (value ? "Retrig" : "Free")); return;
         case pVelDest:
         case pLfoDest:
         case pLfo2Dest:
@@ -653,8 +655,12 @@ void Engine::trigger(int v, uint8_t velocity, int note, const uint8_t* locks)
     const uint8_t vel = (uint8_t)clampi(velocity, 1, 127);
     st.velocity = vel / 127.f;
     for (int l = 0; l < 2; l++)
-        if (st.sound.value[l ? pLfo2Retrig : pLfoRetrig])
-            st.lfo[l].phase = st.lfo[l].phaseOffset;
+    {
+        const uint8_t trig = st.sound.value[l ? pLfo2Retrig : pLfoRetrig];
+        if (trig == 1)
+            st.lfo[l].phase = st.lfo[l].phaseOffset; // Retrig: starts again
+        st.lfoHoldPending[l] = trig == 2;            // Hold: runs on, its value taken on the hit
+    }
     switch (st.sound.type)
     {
         case kDrum: PercDrum_trigger(&st.dsp.drum, vel, n); break;
@@ -703,7 +709,19 @@ IN_ITCM_RAM void Engine::renderVoice(VoiceState& s, int16_t* buf)
     for (int i = 0; i < 3; i++)
     {
         if (i > 0)
+        {
             x[i] = percLfo_calc(&s.lfo[i - 1]);
+            // Hold: the value the LFO had on the hit, until the next hit
+            if (s.sound.value[i == 1 ? pLfoRetrig : pLfo2Retrig] == 2)
+            {
+                if (s.lfoHoldPending[i - 1])
+                {
+                    s.lfoHeld[i - 1] = x[i];
+                    s.lfoHoldPending[i - 1] = 0;
+                }
+                x[i] = s.lfoHeld[i - 1];
+            }
+        }
         float amount = s.sound.value[amountParam[i]] / 127.f;
         for (int j = 0; j < i; j++)
             if (dest[j] == amountParam[i] + 1)

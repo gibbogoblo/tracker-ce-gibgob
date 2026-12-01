@@ -220,12 +220,22 @@ struct ModSlot
     float amount = 0.0f; // -1..1
 };
 
+// an LFO's Trig: Free runs on; Retrig starts again on every note; Hold runs on, but its value is
+// the one it had on the note, held until the next note (Elektron's HOLD)
+enum LfoTrig : uint8_t
+{
+    kLfoTrigFree = 0,
+    kLfoTrigRetrig,
+    kLfoTrigHold,
+    kLfoTrigCount
+};
+
 struct LfoParams
 {
     uint8_t shape = kLfoSine;
     float rateHz = 2.0f;
     uint8_t sync = 0;     // index into kLfoSyncBeats, 0 = free
-    bool retrig = false;  // restart on every note
+    uint8_t trig = kLfoTrigFree; // Free / Retrig (restart on every note) / Hold
     ModSlot slot[2];
 };
 
@@ -428,8 +438,29 @@ class Envelope
 class Lfo
 {
   public:
-    // returns -1..1, advances by `samples`
+    // returns -1..1, advances by `samples` (Hold: the value taken on the note)
     float advance(const LfoParams& p, float tempo, float rateMulOct, int samples)
+    {
+        const float v = run(p, tempo, rateMulOct, samples);
+        if (p.trig != kLfoTrigHold)
+            return v;
+        if (holdPending)
+        {
+            held = v;
+            holdPending = false;
+        }
+        return held;
+    }
+
+    // a note: Retrig starts again (when `restart`), Hold takes the next value
+    void noteOn(uint8_t trig, bool restart = true)
+    {
+        if (trig == kLfoTrigRetrig && restart)
+            retrigger();
+        holdPending = trig == kLfoTrigHold;
+    }
+
+    float run(const LfoParams& p, float tempo, float rateMulOct, int samples)
     {
         float hz = p.rateHz;
         if (p.sync > 0 && p.sync < kLfoSyncCount && tempo > 1.0f)
@@ -494,6 +525,8 @@ class Lfo
 
   private:
     Rng rng;
+    float held = 0.0f;        // Hold: the value on the last note
+    bool holdPending = false; // (a note came: the next advance takes it)
     float prevRandom = 0.0f;
     float nextRandom = 0.0f;
 };
@@ -704,10 +737,7 @@ class Voice
         }
         for (int l = 0; l < 2; ++l)
         {
-            if (p.lfo[l].retrig && restart)
-            {
-                lfo[l].retrigger();
-            }
+            lfo[l].noteOn(p.lfo[l].trig, restart);
         }
         controlCountdown = 0;
     }

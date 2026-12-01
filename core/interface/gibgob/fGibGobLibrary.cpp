@@ -21,6 +21,7 @@
 #include "gibgob/gibgobHome.h"
 #include "gibgob/gibgobPages.h"
 #include "gibgob/gibgobUi.h"
+#include "gibgob/TrackKind.h"
 #include "mtAudioEngine.h"
 #include "mtStructs.h"
 
@@ -102,6 +103,29 @@ struct Small
 };
 __NOINIT(EXTERNAL_RAM) alignas(8) uint8_t s_smallMemory[sizeof(Small)];
 Small* S = nullptr;
+
+// the Sample pool: the slot the next sample goes into, and a load under way (the library's memory
+// is the samples' while it loads: the index is put away first and read again after)
+int s_poolSlot = -1;
+bool s_poolLoading = false;
+bool s_poolSlotMoved = false; // FX1 held and +/- turned (a tap alone: favourite)
+__NOINIT(EXTERNAL_RAM) char s_poolPath[kPathMax + 1];
+
+bool slotFilled(int slot)
+{
+    return mtProject.instrument[slot].isActive == 1;
+}
+// the first empty slot from `from` on (round), -1: none
+int nextEmptySlot(int from)
+{
+    for (int k = 0; k < kSampleInstrumentsCount; k++)
+    {
+        const int slot = (from + k) % kSampleInstrumentsCount;
+        if (!slotFilled(slot))
+            return slot;
+    }
+    return -1;
+}
 elapsedMillis s_clock;
 
 int clampInt(int v, int lo, int hi)
@@ -459,8 +483,21 @@ void cGibGobLibrary::start(uint32_t options)
         refilter();
     }
 
+    if (pool())
+    {
+        if (s_poolSlot < 0 || s_poolSlot >= kSampleInstrumentsCount || slotFilled(s_poolSlot))
+        {
+            const int e = nextEmptySlot(s_poolSlot < 0 ? 0 : s_poolSlot);
+            s_poolSlot = e >= 0 ? e : (s_poolSlot < 0 ? 0 : s_poolSlot);
+        }
+        v.help.title = "Sample pool - shortcuts";
+        v.help.lines = kHelpPool;
+        v.help.count = (int)(sizeof(kHelpPool) / sizeof(kHelpPool[0]));
+    }
+    s_poolSlotMoved = false;
+
     songTimer.hide();
-    snprintf(titleText, sizeof(titleText), "Sample library");
+    snprintf(titleText, sizeof(titleText), pool() ? "Sample pool" : "Sample library");
     titleBar->show();
     titleBar->setTitle(titleText);
 
@@ -514,6 +551,16 @@ void cGibGobLibrary::setDefaultScreenFunct()
 
 void cGibGobLibrary::update()
 {
+    if (s_poolLoading)
+    {
+        const uint8_t status = newFileManager.getStatus();
+        if (status == fmImportSamplesEnd || status == fmImportSamplesError)
+        {
+            newFileManager.clearStatus();
+            poolDone(status == fmImportSamplesEnd);
+        }
+        return;
+    }
     if (!S->memoryOk)
         return;
     if (S->scanning)
@@ -591,10 +638,13 @@ void cGibGobLibrary::refresh()
         v.rows = 1;
         v.cursorRow = 0;
         v.cursorCol = 0;
-        snprintf(v.cell[0][0], 20, "Sample memory full");
+        snprintf(v.cell[0][0], 20, "%s", s_poolLoading ? "Loading..." : "Sample memory full");
         for (int c = 1; c < 4; c++)
             v.cell[0][c][0] = 0;
-        snprintf(v.title, sizeof(v.title), "Track %d - no room for the library", track + 1);
+        if (s_poolLoading)
+            snprintf(v.title, sizeof(v.title), "Sample pool - loading into slot %02d", s_poolSlot + 1);
+        else
+            snprintf(v.title, sizeof(v.title), pool() ? "Sample pool - no room for the library" : "Track %d - no room for the library", track + 1);
         for (int i = 0; i < 8; i++)
         {
             v.bar.text[i] = nullptr;
@@ -657,7 +707,18 @@ void cGibGobLibrary::refresh()
     else
         snprintf(where, sizeof(where), "%s%s", lib::kShelfNames[S->shelf],
                  kKindFilterNames[S->kindFilter % lib::kKindFilterCount]);
-    snprintf(v.title, sizeof(v.title), "Track %d  %s  (%d)", track + 1, where, S->listCount);
+    if (pool())
+    {
+        // the slot the next sample goes into: empty, or what it holds now (it would be replaced)
+        const strInstrument& in = mtProject.instrument[s_poolSlot];
+        if (slotFilled(s_poolSlot))
+            snprintf(v.title, sizeof(v.title), "Slot %02d: %.12s (replace)  %s (%d)", s_poolSlot + 1, in.sample.file_name, where,
+                     S->listCount);
+        else
+            snprintf(v.title, sizeof(v.title), "Slot %02d: empty  %s (%d)", s_poolSlot + 1, where, S->listCount);
+    }
+    else
+        snprintf(v.title, sizeof(v.title), "Track %d  %s  (%d)", track + 1, where, S->listCount);
     if (S->scanning)
     {
         snprintf(v.mode, sizeof(v.mode), "SCAN");
@@ -673,10 +734,11 @@ void cGibGobLibrary::refresh()
     const int i = cursorEntry();
     const lib::Entry* e = i >= 0 ? &S->idx.entry(i) : nullptr;
     static const char* const kLabels[4] = { "Genre", "Categ", "Fav", "Folders" };
+    static const char* const kPoolLabels[4] = { "Genre", "Categ", "Slot", "Folders" };
     static const uint32_t kColors[4] = { color::kNoteBtn, color::kInstrBtn, color::kFx1Btn, color::kFx2Btn };
     for (int k = 0; k < 4; k++)
     {
-        snprintf(S->params[k].label, sizeof(S->params[k].label), "%s", kLabels[k]);
+        snprintf(S->params[k].label, sizeof(S->params[k].label), "%s", pool() ? kPoolLabels[k] : kLabels[k]);
         S->params[k].value[0] = 0;
         S->params[k].color = kColors[k];
     }
@@ -686,7 +748,9 @@ void cGibGobLibrary::refresh()
         snprintf(S->params[1].value, sizeof(S->params[1].value), "%.9s", lib::kCategoryNames[e->category % lib::kCatCount]);
         snprintf(S->params[2].value, sizeof(S->params[2].value), "%s", (e->flags & lib::kFlagFavourite) ? "yes" : "-");
     }
-    v.selectedParam = (int8_t)(S->held == 1 ? 0 : (S->held == 2 ? 1 : -1));
+    if (pool())
+        snprintf(S->params[2].value, sizeof(S->params[2].value), "%02d%s", s_poolSlot + 1, slotFilled(s_poolSlot) ? " full" : "");
+    v.selectedParam = (int8_t)(S->held == 1 ? 0 : (S->held == 2 ? 1 : (S->held == 3 ? 2 : -1)));
 
     // the top row: genres (and Favourites / Recent), or the categories
     for (int b = 0; b < 8; b++)
@@ -782,6 +846,11 @@ void cGibGobLibrary::changeTag(int delta, bool folder)
 
 void cGibGobLibrary::assign()
 {
+    if (pool())
+    {
+        poolLoad();
+        return;
+    }
     const int i = cursorEntry();
     if (i < 0)
         return;
@@ -791,8 +860,113 @@ void cGibGobLibrary::assign()
     back(false);
 }
 
+// Middle in the pool: the sample into the slot. The library's memory goes back to the samples
+// (its index saved first), the sample loads, then the index is read again and the next empty slot
+// is the one
+void cGibGobLibrary::poolLoad()
+{
+    const int i = cursorEntry();
+    if (i < 0 || s_poolLoading)
+        return;
+    stopPreview();
+    S->idx.markUsed(i);
+    snprintf(s_poolPath, sizeof(s_poolPath), "%s", S->idx.path(i));
+    if (sequencer.getSeqState() != Sequencer::SEQ_STATE_STOP)
+        sequencer.stop(); // sample memory moves around while loading
+    if (S->scanning)
+    {
+        for (int k = 0; k < S->idx.count(); k++)
+            const_cast<lib::Entry&>(S->idx.entry(k)).flags |= lib::kFlagSeen;
+        S->scanning = false;
+    }
+    saveIndex();
+    S->memoryOk = false;
+    S->listCount = 0;
+
+    // "/dir/name.wav" into the folder and the name without .wav
+    char dir[kMaxFilePathLen + 1]{};
+    char name[kMaxFileNameLen + 1]{};
+    const char* slash = strrchr(s_poolPath, '/');
+    const char* file = slash != nullptr ? slash + 1 : s_poolPath;
+    if (slash != nullptr && slash > s_poolPath)
+        snprintf(dir, sizeof(dir), "%.*s", (int)(slash - s_poolPath), s_poolPath);
+    snprintf(name, sizeof(name), "%s", file);
+    if (char* dot = strrchr(name, '.'))
+        *dot = 0;
+    newFileManager.flushWorkspaceSave();
+    if (newFileManager.importSampleToProject(dir, name, (uint8_t)s_poolSlot))
+    {
+        s_poolLoading = true;
+        ip->blockAllInputs(); // nothing may touch sample memory while it loads
+        refresh();
+    }
+    else
+    {
+        mtPopups.show(0, "Can't load: file too long or sample memory full", 2);
+        poolDone(false);
+    }
+}
+
+void cGibGobLibrary::poolDone(bool ok)
+{
+    if (s_poolLoading)
+        ip->unblockAllInputs();
+    s_poolLoading = false;
+    if (ok)
+    {
+        strInstrument& in = mtProject.instrument[s_poolSlot];
+        in.startPoint = 0;
+        in.loopPoint1 = 1;
+        in.loopPoint2 = MAX_16BIT - 1;
+        in.endPoint = MAX_16BIT;
+        newFileManager.setProjectStructChanged();
+        const int loaded = s_poolSlot;
+        const int next = nextEmptySlot((s_poolSlot + 1) % kSampleInstrumentsCount);
+        char msg[56];
+        if (next >= 0)
+        {
+            s_poolSlot = next;
+            snprintf(msg, sizeof(msg), "Slot %02d loaded - next: slot %02d", loaded + 1, next + 1);
+        }
+        else
+            snprintf(msg, sizeof(msg), "Slot %02d loaded - every slot is full now", loaded + 1);
+        mtPopups.show(0, msg, 1);
+    }
+    else
+        mtPopups.show(0, "Could not load that sample", 2);
+    // the library again, from the index it put away (the list and the cursor stay where they were)
+    S->memoryOk = borrowMemory();
+    if (S->memoryOk)
+    {
+        loadIndex();
+        S->measureAt = 0;
+        refilter();
+    }
+    refresh();
+}
+
+// FX1 held + +/- in the pool: another slot
+void cGibGobLibrary::poolStep(int delta)
+{
+    s_poolSlot = (s_poolSlot + delta % kSampleInstrumentsCount + kSampleInstrumentsCount) % kSampleInstrumentsCount;
+    s_poolSlotMoved = true;
+    refresh();
+}
+
 void cGibGobLibrary::back(bool folders)
 {
+    if (pool())
+    {
+        // the pool came from the menu / the Sample Load button: back to the main sequencer
+        if (folders)
+        {
+            mtPopups.show(0, "The folders: load onto a track (button 2)", 1);
+            return;
+        }
+        mtInterface.deactivateModule(this);
+        mtInterface.activateModule(&gibgobHome, 0);
+        return;
+    }
     if (folders)
         cGibGobPages::queueFolderBrowser();
     const uint32_t options = cGibGobPages::makeOptions(cGibGobPages::kPageTrack, (cGibGobPages::Origin)origin, track);
@@ -889,6 +1063,28 @@ static void functColour(uint8_t button, uint8_t state)
         LB->refresh();
         return;
     }
+    if (LB->pool() && button == physFx1Button())
+    {
+        // the pool: hold FX1 + +/- for the slot; a tap alone: favourite
+        if (state == buttonPress)
+        {
+            S->held = 3;
+            s_poolSlotMoved = false;
+        }
+        else if (state == buttonRelease && S->held == 3)
+        {
+            S->held = 0;
+            if (!s_poolSlotMoved)
+            {
+                const int i = cursorEntry();
+                if (i >= 0)
+                    S->idx.toggleFavourite(i);
+                LB->refilter();
+            }
+        }
+        LB->refresh();
+        return;
+    }
     if (state != buttonPress)
         return;
     if (button == physFx1Button())
@@ -910,7 +1106,9 @@ static void functEncoder(int16_t value)
 {
     const bool big = value >= 10 || value <= -10;
     const int dir = value > 0 ? 1 : -1;
-    if (S->held != 0)
+    if (S->held == 3)
+        LB->poolStep(dir * (big ? 8 : 1)); // the pool's slot
+    else if (S->held != 0)
         LB->changeTag(dir, big); // big +/-: the whole folder
     else
         LB->move(dir * (big ? kVisibleRows : 1));

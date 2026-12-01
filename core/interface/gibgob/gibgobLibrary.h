@@ -24,6 +24,14 @@ class cGibGobLibrary : public ModuleBase
     virtual void destroyDisplayControls() {}
 
     static uint32_t makeOptions(int track, int origin) { return ((uint32_t)origin << 4) | (uint32_t)(track & 7); }
+    // the Sample pool (Menu > Sample Pool, the Sample Load button): the library loads into the
+    // project's sample slots, one after another (each load moves on to the next empty slot)
+    static constexpr int kOriginPool = 15;
+    static constexpr uint32_t kPoolOptions = (uint32_t)kOriginPool << 4;
+    bool pool() const { return origin == kOriginPool; }
+    void poolLoad();
+    void poolStep(int delta);
+    void poolDone(bool ok);
 
     void setDefaultScreenFunct();
     void refresh();

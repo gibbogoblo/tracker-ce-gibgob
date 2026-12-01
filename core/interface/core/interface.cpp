@@ -103,7 +103,7 @@ const uint32_t Interface::modulesButtons[modulesButtonsCount][3] = {
     { interfaceButtonSamplePlay, 3, 0 },
     { interfaceButtonSampleEdit, 6, 0 },
     { interfaceButtonSampleRec, 8, 0 },
-    { interfaceButtonSampleLoad, 1, 0 },
+    { interfaceButtonSampleLoad, 19, (uint32_t)15 << 4 }, // GibGob OS: the Sample pool (cGibGobLibrary::kPoolOptions)
     { interfaceButtonSong, 20, 0 }, // GibGob OS: song mode
     { interfaceButtonConfig, 7, 0 },
 };

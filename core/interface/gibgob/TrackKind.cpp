@@ -77,6 +77,13 @@ bool setSamplePlayMode(uint8_t instrument, uint8_t playMode)
     }
     if (playMode != playModeWavetable)
         in.sample.type = 0;
+    // a Stretch sample keeps its stretch way and Werp settings in the granular window / loop fields
+    // (stretch_core.h): into or out of Stretch they start from 0 (Smooth; a granular plain window)
+    if (prev == playModeStretch || playMode == playModeStretch)
+    {
+        in.granular.type = 0;
+        in.granular.shape = 0;
+    }
     if (playMode == playModeBeatSlice && in.sliceNumber == 0)
         sliceManager.autoSlice(&in); // the slices are found in the background
     if (playMode == playModeStretch && stretchSteps(instrument) == 0)

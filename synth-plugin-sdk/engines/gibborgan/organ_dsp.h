@@ -77,7 +77,7 @@ struct OrganLfo
     uint8_t shape = morph::kLfoSine;
     float rateHz = 2.0f;
     uint8_t sync = 0;      // morph::kLfoSyncBeats index, 0 = free
-    bool retrig = false;   // restart on every note
+    uint8_t trig = morph::kLfoTrigFree; // Free / Retrig (restart on every note) / Hold
     uint8_t dest = kLfoToOff;
     float amount = 0.3f;   // -1..1
     bool on() const { return dest != kLfoToOff && dest < kLfoDestCount && (amount > 0.001f || amount < -0.001f); }
@@ -288,8 +288,7 @@ class Voice
             dcX = dcY = 0.0f;
         }
         for (int l = 0; l < 2; ++l)
-            if (p.lfo[l].retrig)
-                lfo[l].retrigger();
+            lfo[l].noteOn(p.lfo[l].trig);
         amp.start(p.attack, p.decay, p.sustain, p.release, !wasPlaying);
         fenv.start(p.fAttack, p.fDecay, p.fSustain, p.fRelease, true);
         percEnv = 1.0f;
@@ -332,6 +331,7 @@ class Voice
                 lp.shape = o.shape;
                 lp.rateHz = o.rateHz;
                 lp.sync = o.sync;
+                lp.trig = o.trig;
                 lfoNow[l] = lfo[l].advance(lp, tempo, 0.0f, len);
                 if (o.on())
                 {

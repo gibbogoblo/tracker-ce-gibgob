@@ -69,6 +69,25 @@ static int sampleTests(int limit)
                     }
         }
     }
+    // a Stretch sample's styles: Werp shows its segment and mode, Smooth / Jungle the grain (cycle)
+    for (int style = 0; style < 3; style++)
+    {
+        buildModel(model, kModeStretch, style);
+        info.modeGroup = kModeStretch; info.shift = false; info.hasSample = true;
+        view = SynthView();
+        fillView(view, model, kPageOsc, 0, 1, info);
+        bool seg = false, grain = false, type = false;
+        for (int i = 0; i < view.layout.cellCount; i++)
+        {
+            seg = seg || view.layout.cell[i].id == iWerpSeg || view.layout.cell[i].id == iWerpMode;
+            grain = grain || view.layout.cell[i].id == iGrain;
+            type = type || view.layout.cell[i].id == iStretchType;
+        }
+        if (!type || seg != (style == 1) || grain == (style == 1))
+        { printf("  sample: stretch style %d page wrong\n", style); fails++; }
+        char nm[64]; snprintf(nm, sizeof(nm), "sample stretch style %d", style);
+        render(sc, nm, limit, false);
+    }
     g_minY = 27;
     return 0;
 }

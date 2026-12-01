@@ -178,7 +178,21 @@ inline void playerEngine::handleUpdateEnvelope(uint8_t type, bool enableConditio
                 }
                 if (isActiveEnvelope)
                 {
-                    currentEnvelopeModification[type] = envelopePtr[type]->getOut();
+                    // GibGob OS LFO Hold: the LFO's value on the note, held until the next one
+                    const bool hold = curLoop == 1 && mtProject.instrument[currentInstrument_idx].lfo[type].hold() &&
+                                      !trackControlParameter[(int)controlType::sequencerMode][envelopesControlValue[type]] &&
+                                      !trackControlParameter[(int)controlType::sequencerMode2][envelopesControlValue[type]] &&
+                                      !trackControlParameter[(int)controlType::performanceMode][envelopesControlValue[type]];
+                    if (!hold)
+                        currentEnvelopeModification[type] = envelopePtr[type]->getOut();
+                    else if (lfoHoldPending[type])
+                    {
+                        lfoHoldPending[type] = false;
+                        lfoHeldValue[type] = envelopePtr[type]->getOut();
+                        currentEnvelopeModification[type] = lfoHeldValue[type];
+                    }
+                    else
+                        currentEnvelopeModification[type] = lfoHeldValue[type];
                     if (type == envGranLen &&
                         mtProject.instrument[currentInstrument_idx].playMode == playModeGranular)
                     {
@@ -741,6 +755,8 @@ inline void playerEngine::handleUpdateRefreshAmpLFO()
                 for (int channel = 0; channel < (int)playMemPtr.size(); channel++)
                 {
                     playMemPtr[channel]->envelopeSetIsRandom(isRandom);
+                    playMemPtr[channel]->envelopeSetLfoHold(
+                      curAmpLoop == 1 && mtProject.instrument[currentInstrument_idx].lfo[envAmp].hold());
                 }
             }
             else

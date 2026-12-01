@@ -536,6 +536,9 @@ class playerEngine
     } performanceMod;
 
     float currentEnvelopeModification[envMax];
+    // GibGob OS LFO Hold: the value taken on the note (pending until the first update after it)
+    bool lfoHoldPending[envMax];
+    float lfoHeldValue[envMax];
 
     uint8_t trackControlParameter[(int)controlType::controlTypeLength]
                                  [(int)parameterList::parameterListLength];

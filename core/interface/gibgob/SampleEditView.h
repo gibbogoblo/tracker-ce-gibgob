@@ -32,6 +32,9 @@ enum Item : int16_t
     iSlices,
     iPlayThru,
     iStretchSteps,
+    iStretchType, // Style: Smooth / Werp / Jungle
+    iWerpSeg,     // Werp: the segment (1/32, 1/16, 1/8)
+    iWerpMode,    // Werp: Forward / Fwd loop / Reverse / Rev loop
     iGrain,
     iGranShape,
     iGranLoop,
@@ -49,6 +52,7 @@ enum Item : int16_t
     iLfoOn,
     iLfoShape,
     iLfoRate,
+    iLfoTrig, // Free / Hold (the value taken on each note and held)
     iLfoAmount,
     iEnvTarget,
     iEnvOn,
@@ -82,7 +86,8 @@ enum ModeGroup : uint8_t
 };
 
 // the pages for a mode (the Play page differs)
-void buildModel(synthui::SynthModel& m, int modeGroup);
+// stretchType: a Stretch sample's way (StretchAlgo): its Play page differs
+void buildModel(synthui::SynthModel& m, int modeGroup, int stretchType = 0);
 
 struct Info
 {

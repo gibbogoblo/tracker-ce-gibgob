@@ -35,9 +35,9 @@ void upper(char* out, int len, const char* in)
 // the names that give a row its role (SynthLayout's roleFromName): envelopes, filter, LFO
 const char* const kNames[kItemCount] = {
     "Start",    "End",       "Loop start", "Loop end", "Tune",     "Fine tune", "Glide",     "Slices",
-    "Play thru", "Steps",    "Grain",      "Window",   "Grain loop", "Position", "Type",     "Cutoff",
+    "Play thru", "Steps",    "Style",      "Segment",  "Seg mode", "Grain",      "Window",   "Grain loop", "Position", "Type",     "Cutoff",
     "Resonance", "Envelope", "Attack",     "Decay",    "Sustain",  "Release",   "Amount",    "Target",
-    "LFO",       "Shape",    "Rate",       "Amount",   "Target",   "Envelope",  "Attack",    "Decay",
+    "LFO",       "Shape",    "Rate",       "Trig",      "Amount",   "Target",   "Envelope",  "Attack",    "Decay",
     "Sustain",   "Release",  "Amount",     "Reverb",   "Delay",    "Drive",     "Bit depth", "Volume",
     "Pan",
 };
@@ -48,6 +48,9 @@ bool isEnumItem(int id)
     switch (id)
     {
         case iPlayThru:
+        case iStretchType:
+        case iWerpSeg:
+        case iWerpMode:
         case iGranShape:
         case iGranLoop:
         case iFilterType:
@@ -56,6 +59,7 @@ bool isEnumItem(int id)
         case iLfoOn:
         case iLfoShape:
         case iLfoRate:
+        case iLfoTrig:
         case iEnvTarget:
         case iEnvOn: return true;
         default: return false;
@@ -80,7 +84,7 @@ void title(SynthModel& m, int page, const char* t)
 }
 } // namespace
 
-void buildModel(SynthModel& m, int modeGroup)
+void buildModel(SynthModel& m, int modeGroup, int stretchType)
 {
     clearModel(m);
     snprintf(m.theme, sizeof(m.theme), "Sample");
@@ -108,8 +112,17 @@ void buildModel(SynthModel& m, int modeGroup)
         }
         else if (modeGroup == kModeStretch)
         {
-            const int16_t s[2] = { iStretchSteps, iGrain };
-            add(m, kPageOsc, "Stretch", s, 2);
+            // Smooth: its grain; Werp: the segment and how it plays; Jungle: the cycle (the grain field)
+            if (stretchType == 1)
+            {
+                const int16_t s[4] = { iStretchSteps, iStretchType, iWerpSeg, iWerpMode };
+                add(m, kPageOsc, "Stretch", s, 4);
+            }
+            else
+            {
+                const int16_t s[3] = { iStretchSteps, iStretchType, iGrain };
+                add(m, kPageOsc, "Stretch", s, 3);
+            }
         }
         else if (modeGroup == kModeGranular)
         {
@@ -129,8 +142,8 @@ void buildModel(SynthModel& m, int modeGroup)
     }
     {
         title(m, kPageLfo, "LFO");
-        const int16_t l[5] = { iLfoTarget, iLfoOn, iLfoShape, iLfoRate, iLfoAmount };
-        add(m, kPageLfo, "LFO", l, 5);
+        const int16_t l[6] = { iLfoTarget, iLfoOn, iLfoShape, iLfoRate, iLfoTrig, iLfoAmount };
+        add(m, kPageLfo, "LFO", l, 6);
     }
     {
         title(m, kPageEnv, "Env");

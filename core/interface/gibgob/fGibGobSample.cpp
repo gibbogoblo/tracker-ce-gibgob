@@ -26,6 +26,7 @@
 #include "mtStructs.h"
 #include "ptfx_manager.h"
 #include "sampleEditor/sampleEditor.h"
+#include "stretch_core.h"
 
 #include "gibgob/perc/PercDevice.h"
 
@@ -91,6 +92,7 @@ struct State
     Sound edited; // the edited one while comparing
     bool comparing;
     int modelGroup; // the mode group the pages were made for
+    int modelStretch; // (and a Stretch sample's style)
     int peaksFor;   // the instrument (and length) the sample's picture was made for
     uint32_t peaksLength;
 };
@@ -236,6 +238,17 @@ int modeIndex(uint8_t playMode)
             return k;
     return playMode == playModeSingleShot ? 0 : -1; // (granular, wavetable: no row lit)
 }
+// a Stretch sample's style (Smooth / Werp / Jungle)
+int stretchType(const strInstrument& i)
+{
+    return i.granular.type < kStretchAlgoCount ? i.granular.type : kStretchSmooth;
+}
+const char* const kStretchTypes[kStretchAlgoCount] = { "Smooth", "Werp", "Jungle" };
+// Werp's segment, as stored (0 = 1/16, 1 = 1/8, 2 = 1/32) and in the order shown (short to long)
+const char* const kWerpSegs[3] = { "1/16", "1/8", "1/32" };
+const int kWerpSegOrder[3] = { 2, 0, 1 };
+const char* const kWerpModes[kSegModeCount] = { "Forward", "Fwd loop", "Reverse", "Rev loop" };
+
 int modeGroup(uint8_t playMode)
 {
     switch (playMode)
@@ -362,6 +375,7 @@ struct SampleLists : SynthListSource
                 return n;
             }
             case iLfoOn: out[0] = 0; out[1] = 1; return 2;
+            case iLfoTrig: out[0] = 0; out[1] = 1; return 2;
             case iLfoShape:
                 for (; n < lfoShapeCount && n < max; n++)
                     out[n] = n;
@@ -497,6 +511,7 @@ void SampleLists::name(int id, int value, char* out, int len)
             break;
         }
         case iLfoOn: snprintf(out, (size_t)len, "%s", value ? "On" : "Off"); break;
+        case iLfoTrig: snprintf(out, (size_t)len, "%s", value ? "Hold" : "Free"); break;
         case iLfoShape: snprintf(out, (size_t)len, "%s", kLfoShapes[clampi(value, 0, lfoShapeCount - 1)]); break;
         case iLfoRate:
         {
@@ -522,6 +537,7 @@ int SampleLists::current(int id)
         case iLfoOn: return lfoOn(lfoDest()) ? 1 : 0;
         case iLfoShape: return in().lfo[slot].shape;
         case iLfoRate: return in().lfo[slot].speed;
+        case iLfoTrig: return in().lfo[slot].hold() ? 1 : 0;
         default: return 0;
     }
 }
@@ -601,7 +617,9 @@ void fillInfo()
     if (i.playMode == playModeStretch)
     {
         const int ms = clampi(i.granular.grainLength, 10, 200);
-        setText(info.item[iGrain], "Grain", (ms - 10) * 100 / 190, false, "%d ms", ms);
+        // Jungle: the cycle the sampler repeats (or skips)
+        setText(info.item[iGrain], stretchType(i) == kStretchJungle ? "Cycle" : "Grain", (ms - 10) * 100 / 190, false,
+                "%d ms", ms);
     }
     else
     {
@@ -609,6 +627,9 @@ void fillInfo()
         setText(info.item[iGrain], "Grain", (int)(timePos(len, MAX_GRANULAR_LENGTH) * 100), false, "%d.%d ms",
                 len * 10 / 441 / 10, len * 10 / 441 % 10);
     }
+    setText(info.item[iStretchType], "Style", -1, false, "%s", kStretchTypes[stretchType(i)]);
+    setText(info.item[iWerpSeg], "Segment", -1, false, "%s", kWerpSegs[werpSegSize(i.granular.shape)]);
+    setText(info.item[iWerpMode], "Seg mode", -1, false, "%s", kWerpModes[werpSegMode(i.granular.shape)]);
     setText(info.item[iGranShape], "Window", -1, false, "%s", kWindows[clampi(i.granular.shape, 0, granularTypeCount - 1)]);
     setText(info.item[iGranLoop], "Grain loop", -1, false, "%s", kGrainLoops[clampi(i.granular.type, 0, granularLoopCount - 1)]);
     setText(info.item[iGranPos], "Position", pointFill(i.granular.currentPosition), false, "%.1f%%",
@@ -654,6 +675,7 @@ void fillInfo()
         const int offset = slot == envAmp ? ENVELOPE_SPEED_CONSTRAIN_OFFSET : 0;
         const int rate = clampi(l.speed + offset, 0, ENVELOPE_SPEED_OTHER_COUNT - 1);
         setText(info.item[iLfoRate], "Rate", rate * 100 / (ENVELOPE_SPEED_OTHER_COUNT - 1), false, "%s", kRates[rate]);
+        setText(info.item[iLfoTrig], "Trig", -1, false, "%s", l.hold() ? "Hold" : "Free");
         setText(info.item[iLfoAmount], "Amount", (int)(l.amount * 100), false, "%d%%", (int)(l.amount * 100 + 0.5f));
         static const float kShape[lfoShapeCount] = { 4, 2, 1, 3, 5 }; // ramp down, saw, triangle, square, S&H
         info.lfoShape = kShape[clampi(l.shape, 0, lfoShapeCount - 1)];
@@ -781,6 +803,27 @@ void changeItem(int id, int value)
             changed();
             break;
         }
+        case iStretchType:
+            i.granular.type = (uint8_t)clampi(stretchType(i) + dir, 0, kStretchAlgoCount - 1);
+            changed();
+            break;
+        case iWerpSeg:
+        {
+            // in the order shown: 1/32, 1/16, 1/8
+            int at = 0;
+            for (int k = 0; k < 3; k++)
+                if (kWerpSegOrder[k] == werpSegSize(i.granular.shape))
+                    at = k;
+            at = clampi(at + dir, 0, 2);
+            i.granular.shape = werpPack((uint8_t)kWerpSegOrder[at], werpSegMode(i.granular.shape));
+            changed();
+            break;
+        }
+        case iWerpMode:
+            i.granular.shape = werpPack(werpSegSize(i.granular.shape),
+                                        (uint8_t)clampi(werpSegMode(i.granular.shape) + dir, 0, kSegModeCount - 1));
+            changed();
+            break;
         case iGrain:
             if (i.playMode == playModeStretch)
                 i.granular.grainLength = (uint16_t)clampi(clampi(i.granular.grainLength, 10, 200) + dir * (big ? 20 : 5), 10, 200);
@@ -849,11 +892,14 @@ void changeItem(int id, int value)
         case iEnvOn: setSlot(envDest(), dir > 0, 0); break;
         case iLfoShape:
         case iLfoRate:
+        case iLfoTrig:
         case iLfoAmount:
         {
             const int slot = automationDestToEnvSlot((uint8_t)lfoDest());
             auto& l = i.lfo[slot];
-            if (id == iLfoShape)
+            if (id == iLfoTrig) // Hold: the value on each note, held until the next
+                l.wtSust = (uint8_t)(dir > 0 ? (l.wtSust | l.kLfoHoldBit) : (l.wtSust & ~l.kLfoHoldBit));
+            else if (id == iLfoShape)
                 l.shape = (uint8_t)clampi(l.shape + dir, 0, lfoShapeCount - 1);
             else if (id == iLfoRate)
                 l.speed = (uint8_t)clampi(l.speed + dir * (big ? 4 : 1), 0,
@@ -897,6 +943,9 @@ void defaultItem(int id)
         case iReso: i.resonance = 0; changed(RESONANCE_MASK); break;
         case iFilterType: i.filterEnable = 0; i.filterType = lowPass; changed(CUTOFF_MASK); break;
         case iStretchSteps: setStretchSteps(instr(), guessStretchSteps(instr())); changed(); break;
+        case iStretchType: i.granular.type = kStretchSmooth; changed(); break;
+        case iWerpSeg: i.granular.shape = werpPack(0, werpSegMode(i.granular.shape)); changed(); break;
+        case iWerpMode: i.granular.shape = werpPack(werpSegSize(i.granular.shape), kSegForward); changed(); break;
         default: GM->say("Delete: no default for this one"); return;
     }
 }
@@ -1098,7 +1147,8 @@ void cGibGobSample::say(const char* text)
 void cGibGobSample::rebuild()
 {
     s->modelGroup = modeGroup(in().playMode);
-    buildModel(s->model, s->modelGroup);
+    s->modelStretch = stretchType(in());
+    buildModel(s->model, s->modelGroup, s->modelStretch);
     page = clampi(page, 0, kPageCount - 1);
     for (int i = 0; i < kPageCount; i++)
         s_quickBack[i] = -1;
@@ -1114,7 +1164,8 @@ void cGibGobSample::refresh()
         mtInterface.activateModule(&gibgobPerc, (uint32_t)track);
         return;
     }
-    if (s->modelGroup != modeGroup(in().playMode))
+    if (s->modelGroup != modeGroup(in().playMode) ||
+        (s->modelGroup == kModeStretch && s->modelStretch != stretchType(in())))
     {
         rebuild(); // the play mode changed (the Play page differs)
         return;
@@ -1176,6 +1227,8 @@ void cGibGobSample::colourButton(int k)
 
 void cGibGobSample::changeValue(int value)
 {
+    if (cursorOnLfoList(s->view))
+        value = -value; // plus: up the list, as it is drawn
     const ViewLayout& l = s->view.layout;
     if (s_cursor[page] >= l.cellCount)
         return;

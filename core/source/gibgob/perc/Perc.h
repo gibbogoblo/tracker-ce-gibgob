@@ -77,7 +77,7 @@ enum Param : uint8_t
     pLfoSync,     // 0 = free, 1..11: 4/1 .. 1/32 of a bar
     pLfoAmount,
     pLfoWave,     // sine, tri, saw up, saw down, square, random, exp up, exp down
-    pLfoRetrig,   // 0 = free running, 1 = restarts on each hit
+    pLfoRetrig,   // Trig: 0 = free running, 1 = restarts on each hit, 2 = Hold (free, held from each hit)
     pLfoOffset,   // where it restarts
     pLfoDest,     // 0 = none, else Param + 1
     pLfo2Freq,    // the second LFO (GibGob's): the same
@@ -180,6 +180,8 @@ struct VoiceState
         PercMetal metal; // cymbal, hat
     } dsp;
     PercLfo lfo[2];
+    float lfoHeld[2];          // LFO Trig = Hold: the value on the last hit
+    uint8_t lfoHoldPending[2]; // (a hit came: the next block takes the value)
     Sound sound;
     uint64_t modded;   // the values the modulators moved last block (bit per Param)
     float velocity;    // the last hit's, 0..1

@@ -420,7 +420,7 @@ int main(int argc, char** argv)
             Params q = p;
             q.lfo[0].shape = morph::kLfoSquare;
             q.lfo[0].rateHz = 2.0f;
-            q.lfo[0].retrig = true;
+            q.lfo[0].trig = morph::kLfoTrigRetrig;
             q.lfo[0].dest = kLfoToVolume;
             q.lfo[0].amount = 0.9f;
             auto x = note(q, 60, 0.8f, 2.0f, 2.0f);
@@ -438,7 +438,7 @@ int main(int argc, char** argv)
             q.cutoff = 18000.0f;
             q.lfo[1].shape = morph::kLfoSquare;
             q.lfo[1].rateHz = 1.0f;
-            q.lfo[1].retrig = true;
+            q.lfo[1].trig = morph::kLfoTrigRetrig;
             q.lfo[1].dest = kLfoToPitch;
             q.lfo[1].amount = 1.0f / 12.0f;
             auto x = note(q, 69, 0.8f, 2.0f, 2.0f);

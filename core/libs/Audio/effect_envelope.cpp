@@ -65,7 +65,7 @@ AUDIO_CORE_FLASH void AudioPlayMemory::envelopeSetWavetable(uint8_t mode, uint8_
     envelope.wtMode = newMode;
     envelope.wtShape = shape;
     envelope.wtBend = bend;
-    envelope.wtSust = sust;
+    envelope.wtSust = (uint8_t)(sust & 0x7F); // (bit 7: GibGob OS's LFO Hold, not a sustain)
 }
 
 AUDIO_CORE_FLASH void AudioPlayMemory::envelopeSetPassFlag(uint8_t state)
@@ -267,6 +267,7 @@ AUDIO_CORE_FLASH void AudioPlayMemory::envelopeNoteOn(uint8_t instr_idx, int8_t 
     envelope.pressedFlag = 1;
     envelope.wtPhase = 0;
     envelope.wtReleaseStartPhase = 0;
+    envelope.holdReady = 0;
 
     if (envelope.state == envelopePhaseIdle || envelope.state == envelopePhaseDelay)
     {
@@ -304,6 +305,7 @@ AUDIO_CORE_FLASH void AudioPlayMemory::envelopeNoteOnForPrev(uint8_t instr_idx, 
     envelope.pressedFlag = 1;
     envelope.wtPhase = 0;
     envelope.wtReleaseStartPhase = 0;
+    envelope.holdReady = 0;
 
     if (envelope.state == envelopePhaseIdle || envelope.state == envelopePhaseDelay)
     {
@@ -342,6 +344,7 @@ AUDIO_CORE_FLASH void AudioPlayMemory::envelopeNoteOnForPrev(int16_t* addr, uint
     envelope.pressedFlag = 1;
     envelope.wtPhase = 0;
     envelope.wtReleaseStartPhase = 0;
+    envelope.holdReady = 0;
 
     if (envelope.passFlag)
     {
@@ -363,6 +366,7 @@ AUDIO_CORE_FLASH void AudioPlayMemory::envelopeNoteOnForPrev(int16_t* addr,
     envelope.pressedFlag = 1;
     envelope.wtPhase = 0;
     envelope.wtReleaseStartPhase = 0;
+    envelope.holdReady = 0;
 
     if (envelope.passFlag)
     {
@@ -474,6 +478,26 @@ AUDIO_CORE_RAM void AudioPlayMemory::envelopeUpdate(audio_block_t* block)
     }
     p = (uint32_t*)(block->data);
     end = p + AUDIO_BLOCK_SAMPLES / 2;
+
+    // GibGob OS LFO Hold: a plain LFO's gain is taken on the note (its first block runs as usual)
+    // and held until the next note
+    if (envelope.holdFlag && envelope.loopFlag == 1 && envelope.pressedFlag && envelope.wtMode < 2 &&
+        envelope.state >= envelopePhaseAttack && envelope.state <= envelopePhaseRelease)
+    {
+        if (envelope.holdReady)
+        {
+            int32_t mult = envelope.mult_hires;
+            uint16_t count = 0xFFFF;
+            if (env_steady::processBlock<AUDIO_BLOCK_SAMPLES>(p, mult, 0, count, false))
+            {
+                transmit(block);
+                AudioStream::release(block);
+                return;
+            }
+        }
+        else
+            envelope.holdReady = 1;
+    }
 
     uint32_t wtStep = 1;
     uint32_t wtRelStep = 1;

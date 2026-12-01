@@ -70,6 +70,8 @@ class cGibGobHome : public ModuleBase
     void previewLocks(const gibgob::StepFx& fx);
     void markFill(int fill);
     void clearFillMark();
+    void copyStep();
+    void pasteStep();
     void copyPage();
     void pastePage();
     void changePattern(int delta);

@@ -234,8 +234,7 @@ class Voice
             env[e].gate(true, true);
         }
         for (int l = 0; l < 2; ++l)
-            if (p.lfo[l].retrig)
-                lfo[l].retrigger();
+            lfo[l].noteOn(p.lfo[l].trig);
         controlCountdown = 0;
     }
 

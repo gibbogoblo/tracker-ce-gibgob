@@ -159,6 +159,16 @@ struct SynthView
     HelpView help;
 };
 
+// the cursor is on an LFO window's list (not a number): +/- go up / down the list as drawn,
+// so plus moves up (to the choice above) and minus down
+inline bool cursorOnLfoList(const SynthView& v)
+{
+    if (v.layout.style != synthui::kStyleLfo || v.cursor < 0 || v.cursor >= v.layout.cellCount)
+        return false;
+    const int pi = v.layout.cell[v.cursor].panel;
+    return pi >= 0 && pi < synthui::kMaxPanels && v.lists[pi].active && !v.lists[pi].numeric && v.lists[pi].count > 0;
+}
+
 // the sharp looks (SynthView::look)
 enum : uint8_t
 {

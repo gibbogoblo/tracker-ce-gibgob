@@ -49,6 +49,7 @@ uint8_t playerEngine ::noteOn(uint8_t instr_idx, int8_t note, int8_t _velocity)
     for (int channel = 0; channel < (int)playMemPtr.size(); channel++)
     {
         playMemPtr[channel]->envelopeSetIsRandom(isAmpRandom);
+        playMemPtr[channel]->envelopeSetLfoHold(mtProject.instrument[instr_idx].lfo[envAmp].hold());
         playMemPtr[channel]->envelopeNoteOn(instr_idx, note);
     }
 
@@ -171,6 +172,7 @@ AUDIO_CORE_RAM uint8_t playerEngine ::noteOn(uint8_t instr_idx,
     for (int channel = 0; channel < playMemPtr.size(); channel++)
     {
         playMemPtr[channel]->envelopeSetIsRandom(isAmpRandom);
+        playMemPtr[channel]->envelopeSetLfoHold(mtProject.instrument[instr_idx].lfo[envAmp].hold());
         playMemPtr[channel]->envelopeNoteOn(instr_idx,
                                             note); // zawsze odpalamy nawet jak nie aktywny
     }
@@ -537,6 +539,7 @@ void playerEngine::handleInitNoteOnEnvelope(uint8_t n)
     else
     {
         currentEnvelopeModification[n] = 0;
+        lfoHoldPending[n] = true; // (LFO Hold: the next update takes the value)
         if (mtProject.instrument[currentInstrument_idx].isEnvEnabled(n))
         {
             uint8_t curLoop = mtProject.instrument[currentInstrument_idx].envelope[n].loop;

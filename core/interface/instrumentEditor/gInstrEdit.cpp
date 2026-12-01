@@ -1282,7 +1282,7 @@ void cInstrumentEditor::showWtWarpY()
 void cInstrumentEditor::showWtSustain()
 {
     const uint8_t envSlot = automationDestToEnvSlot(selectedEnvelope);
-    uint8_t sust = editorInstrument->lfo[envSlot].wtSust;
+    uint8_t sust = editorInstrument->lfo[envSlot].wtSustain();
     if (sust == 0)
         sprintf(labelText[6], "Off");
     else

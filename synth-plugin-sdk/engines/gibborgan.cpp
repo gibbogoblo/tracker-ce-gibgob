@@ -108,7 +108,7 @@ constexpr const char* kLfoShapeNames[morph::kLfoShapeCount] = {
 constexpr const char* kLfoSyncNames[morph::kLfoSyncCount] = {
     "Free", "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/4D",
 };
-constexpr const char* kOnOffNames[2] = { "Off", "On" };
+constexpr const char* kLfoTrigNames[3] = { "Free", "Retrig", "Hold" };
 constexpr const char* kLfoDestNames[organ::kLfoDestCount] = {
     "Off", "Pitch", "Cutoff", "Resonance", "Drive", "Buzz", "Detune", "Percussion", "Vibrato", "Volume", "Pan",
 };
@@ -481,8 +481,8 @@ void GibborganVoice::createMetadata(const Patch& /*patch*/, Patch::Metadata& met
     ADD_ENUM(kLfo##n##Sync, lfo[i].sync, kLfoSyncNames, 0, "LFO" #n " sync", (void)0);              \
     helper.addParam(CP(kLfo##n##Retrig),                                                           \
                     Param{ .displayName = "LFO" #n " trig", .defaultValue = 0, .minValue = 0,       \
-                           .maxValue = 1, .isEnum = true, .valueFormatter = enumFormatter(kOnOffNames) }, \
-                    [](auto& v, Patch::optional_paramvalue_t x) { v.params.lfo[i].retrig = toIndex(*x, 2) == 1; }); \
+                           .maxValue = 2, .isEnum = true, .valueFormatter = enumFormatter(kLfoTrigNames) }, \
+                    [](auto& v, Patch::optional_paramvalue_t x) { v.params.lfo[i].trig = (uint8_t)toIndex(*x, 3); }); \
     ADD_ENUM(kLfo##n##Dest, lfo[i].dest, kLfoDestNames, organ::kLfoToOff, "LFO" #n " dest", (void)0); \
     ADD_FLOAT(kLfo##n##Amount, lfo[i].amount, .displayName = "LFO" #n " amount",                    \
               .defaultValue = d.lfo[i].amount, .minValue = -1, .maxValue = 1,                      \

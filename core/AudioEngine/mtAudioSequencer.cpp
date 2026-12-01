@@ -2848,6 +2848,7 @@ void playerEngine::syncFxAmpLFO()
           (mtProject.instrument[currentInstrument_idx].envelope[envAmp].loop == 1) &&
           (mtProject.instrument[currentInstrument_idx].lfo[envAmp].shape == lfoShapeRandom);
         playMemPtr[channel]->envelopeSetIsRandom(isAmpRandom);
+        playMemPtr[channel]->envelopeSetLfoHold(mtProject.instrument[currentInstrument_idx].lfo[envAmp].hold());
         playMemPtr[channel]->envelopeNoteOn(currentInstrument_idx, currentNote);
     }
 }

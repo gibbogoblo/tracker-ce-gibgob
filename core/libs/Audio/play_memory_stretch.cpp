@@ -1,6 +1,7 @@
 // GibGob OS: the Stretch play mode (stretch_core.h): the tempo sets how fast the sample goes by,
 // the note its pitch. The stretch length (in steps) is the instrument's wavetableCurrentWindow
-// (a Stretch sample is no wavetable); the grain length its granular grain length (ms).
+// (a Stretch sample is no wavetable); the grain length its granular grain length (ms) (Jungle: the
+// cycle); the way its granular loop field (StretchAlgo), Werp's segment its granular window field.
 #include "Audio.h"
 #include "play_memory.h"
 #include "stretch_core.h"
@@ -66,8 +67,25 @@ AUDIO_CORE_FLASH void AudioPlayMemory::playStretch(uint8_t instrIdx, int8_t note
     ms = ms < 10 ? 10 : (ms > 200 ? 200 : ms);
     // the grain starts are matched on the left channel, so a stereo sample's two channels jump alike
     const int16_t* guide = (const int16_t*)mtProject.sampleMemory[currentInstrIdx].address[0];
-    coreOf(voiceIndex, channel).start((const int16_t*)currentStartAddress, pointsInSamples.start, pointsInSamples.end,
-                                      (uint32_t)ms * 44100u / 1000u, guide);
+    StretchCore& core = coreOf(voiceIndex, channel);
+    const uint8_t algo = in.granular.type < kStretchAlgoCount ? in.granular.type : kStretchSmooth;
+    if (algo == kStretchWerp)
+    {
+        // a segment: 1/16, 1/8 or 1/32 (a step, two steps, half a step) of the stretch length
+        uint32_t steps = in.wavetableCurrentWindow;
+        steps = steps >= 1 && steps <= 512 ? steps : 16;
+        static const float kSegSteps[3] = { 1.0f, 2.0f, 0.5f };
+        const float segSteps = kSegSteps[werpSegSize(in.granular.shape)];
+        const float frames = (float)(pointsInSamples.end - pointsInSamples.start);
+        core.startWerp((const int16_t*)currentStartAddress, pointsInSamples.start, pointsInSamples.end,
+                       frames * segSteps / (float)steps, werpSegMode(in.granular.shape));
+    }
+    else if (algo == kStretchJungle)
+        core.startJungle((const int16_t*)currentStartAddress, pointsInSamples.start, pointsInSamples.end,
+                         (uint32_t)ms * 44100u / 1000u);
+    else
+        core.start((const int16_t*)currentStartAddress, pointsInSamples.start, pointsInSamples.end,
+                   (uint32_t)ms * 44100u / 1000u, guide);
     playing = 1;
     AudioInterrupts();
 }

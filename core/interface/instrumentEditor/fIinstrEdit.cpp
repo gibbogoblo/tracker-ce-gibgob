@@ -1748,9 +1748,10 @@ void cInstrumentEditor::changeWtWarpY(int idx, int16_t value)
 void cInstrumentEditor::changeWtSustain(int idx, int16_t value)
 {
     const int envIdx = automationDestToEnvSlot(idx);
-    int val = (int)IE->editorInstrument->lfo[envIdx].wtSust + value;
+    int val = (int)IE->editorInstrument->lfo[envIdx].wtSustain() + value;
     if (val < 0) val = 0; else if (val > 99) val = 99;
-    IE->editorInstrument->lfo[envIdx].wtSust = (uint8_t)val;
+    IE->editorInstrument->lfo[envIdx].wtSust =
+      (uint8_t)(val | (IE->editorInstrument->lfo[envIdx].wtSust & strInstrument::strEnvBasedLfo::kLfoHoldBit));
 
     triggerEnvelopeRefresh(idx);
     newFileManager.setInstrumentStructChanged(mtProject.values.lastUsedInstrument);

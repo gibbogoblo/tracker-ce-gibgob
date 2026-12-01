@@ -191,6 +191,7 @@ class AudioPlayMemory : public AudioStream
     void envelopeSetLoop(uint8_t state);
     void envelopeSetPassFlag(uint8_t state);
     void envelopeSetIsRandom(bool value);
+    void envelopeSetLfoHold(bool value) { envelope.holdFlag = value ? 1 : 0; }
     AUDIO_CORE_FLASH void envelopeSetWavetable(uint8_t mode, uint8_t shape, uint8_t bend, uint8_t sust);
 
     void envelopeUpdate(audio_block_t* block);
@@ -531,6 +532,8 @@ class AudioPlayMemory : public AudioStream
         int8_t phaseNumber[2] = { -1, -1 };
         float syncRate = 1;
         uint16_t periodTime = 0;
+        uint8_t holdFlag = 0;  // GibGob OS LFO Hold: the LFO's gain on the note, held until the next note
+        uint8_t holdReady = 0; // (the note's first block ran: from now the gain holds)
     } envelope;
 
     Timer* timer;

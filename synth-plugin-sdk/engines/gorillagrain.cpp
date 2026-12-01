@@ -113,7 +113,7 @@ constexpr const char* kDelayTimeNames[morph::kDelayTimeCount] = {
     "1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/4D", "1/2",
 };
 constexpr const char* kReverbTypeNames[morph::kReverbTypeCount] = { "Off", "Plate", "Dark", "Shimmer" };
-constexpr const char* kOnOffNames[2] = { "Free", "Retrig" };
+constexpr const char* kLfoTrigNames[3] = { "Free", "Retrig", "Hold" };
 
 inline int toIndex(float v, int count)
 {
@@ -604,8 +604,8 @@ void GorillaGrainVoice::createMetadata(const Patch& /*patch*/, Patch::Metadata& 
     ADD_ENUM(kLfo##n##Sync, lfo[i].sync, uint8_t, kLfoSyncNames, "LFO" #n " sync");                 \
     helper.addParam(GP(kLfo##n##Retrig),                                                           \
                     Param{ .displayName = "LFO" #n " trig", .defaultValue = 0, .minValue = 0,       \
-                           .maxValue = 1, .isEnum = true, .valueFormatter = enumFormatter(kOnOffNames) }, \
-                    [](auto& v, Patch::optional_paramvalue_t x) { v.params.lfo[i].retrig = toIndex(*x, 2) == 1; }); \
+                           .maxValue = 2, .isEnum = true, .valueFormatter = enumFormatter(kLfoTrigNames) }, \
+                    [](auto& v, Patch::optional_paramvalue_t x) { v.params.lfo[i].trig = (uint8_t)toIndex(*x, 3); }); \
     ADD_ENUM(kLfo##n##DestA, lfo[i].slot[0].dest, uint8_t, kDestNames, "LFO" #n " dest A");         \
     ADD_FLOAT(kLfo##n##AmtA, lfo[i].slot[0].amount, .displayName = "LFO" #n " amt A",              \
               .defaultValue = 0.0f, .minValue = -1, .maxValue = 1,                                 \

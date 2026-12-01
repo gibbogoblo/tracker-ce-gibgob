@@ -351,8 +351,32 @@ static void testSyncedLfo()
     CHECK(std::fabs(v0 + 1.0f) < 0.01f && std::fabs(v1) < 0.01f, "synced LFO %.3f %.3f", v0, v1);
 }
 
+static void testHoldLfo()
+{
+    // Trig = Hold: the LFO runs on, its value only changes on a note
+    Lfo lfo;
+    lfo.seed(1);
+    lfo.retrigger();
+    LfoParams lp;
+    lp.shape = kLfoSawUp;
+    lp.rateHz = 1.0f;
+    lp.trig = kLfoTrigHold;
+    lfo.noteOn(lp.trig);
+    const float a = lfo.advance(lp, 120.0f, 0.0f, 32);
+    const float b = lfo.advance(lp, 120.0f, 0.0f, 11025); // a quarter second on: still the note's value
+    CHECK(std::fabs(a - b) < 1e-6f, "held LFO moved %.3f %.3f", a, b);
+    lfo.noteOn(lp.trig);
+    const float c = lfo.advance(lp, 120.0f, 0.0f, 32); // the next note: where the saw is now
+    CHECK(std::fabs(c - a - 0.5f) < 0.01f, "held LFO on the next note %.3f (was %.3f)", c, a);
+    lp.trig = kLfoTrigFree;
+    const float d = lfo.advance(lp, 120.0f, 0.0f, 11025);
+    CHECK(std::fabs(d - c - 0.5f) < 0.01f, "free LFO %.3f", d);
+}
+
 int main()
 {
+    printf("hold LFO\n");
+    testHoldLfo();
     printf("shapes\n");
     testShapes();
     printf("tuning\n");

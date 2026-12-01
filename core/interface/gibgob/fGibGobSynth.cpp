@@ -1240,6 +1240,8 @@ void cGibGobSynth::colourButton(int k)
 
 void cGibGobSynth::changeValue(int value)
 {
+    if (cursorOnLfoList(s->view))
+        value = -value; // plus: up the list, as it is drawn
     const ViewLayout& l = s->view.layout;
     if (s_cursor[page] >= l.cellCount)
         return;

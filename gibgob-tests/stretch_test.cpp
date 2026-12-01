@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 #include <vector>
+#include <algorithm>
+#include <cstdlib>
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
@@ -69,6 +71,26 @@ static std::vector<int16_t> run(const std::vector<int16_t>& src, float speed, fl
     return out;
 }
 
+static std::vector<int16_t> runAlgo(const std::vector<int16_t>& src, int algo, float speed, float pitch, float seg,
+                                    uint8_t mode = kSegForward)
+{
+    StretchCore c;
+    if (algo == kStretchWerp)
+        c.startWerp(src.data(), 0, (uint32_t)src.size(), seg, mode);
+    else
+        c.startJungle(src.data(), 0, (uint32_t)src.size(), (uint32_t)seg);
+    std::vector<int16_t> out;
+    int16_t buf[128];
+    for (int guard = 0; guard < 100000; guard++)
+    {
+        const bool more = c.render(buf, 128, speed, pitch);
+        out.insert(out.end(), buf, buf + 128);
+        if (!more)
+            break;
+    }
+    return out;
+}
+
 int main()
 {
     // one second of a 440 Hz tone
@@ -108,6 +130,58 @@ int main()
     e.start(src.data(), 100, 100, 2048);
     int16_t b[128];
     CHECK(!e.render(b, 128, 1, 1) && b[0] == 0);
+
+    // Werp: the same length and pitch rules; each segment lands on its place in the tempo
+    {
+        std::vector<int16_t> w = runAlgo(src, kStretchWerp, 0.5f, 1.0f, 5512.5f); // 1/16 at 120 BPM
+        printf("werp half speed: %.2f s, %.0f Hz\n", w.size() / 44100.0, freqOf(w, 4410, 15000));
+        CHECK(fabs(w.size() / 44100.0 - 2.0) < 0.01);
+        CHECK(fabs(freqOf(w, 4410, 15000) - 440) < 8);
+        // clicks at every segment's start: at half speed they come every 11025 output frames
+        std::vector<int16_t> clicks(44100, 0);
+        for (int k = 0; k < 8; k++)
+            for (int i = 0; i < 30; i++)
+                clicks[(size_t)(k * 5512.5) + i] = (int16_t)(20000 * exp(-i / 6.0));
+        for (uint8_t mode = 0; mode < kSegModeCount; mode++)
+        {
+            std::vector<int16_t> o = runAlgo(clicks, kStretchWerp, 0.5f, 1.0f, 5512.5f, mode);
+            int hits = 0;
+            for (int k = 1; k < 7; k++)
+            {
+                // forward: the click right after the segment's start; reverse: at its end
+                const size_t at = mode < kSegReverse ? (size_t)(k * 11025) + 60 : (size_t)(k * 11025) + 5480;
+                int peak = 0;
+                for (size_t i = at - 60; i < at + 40 && i < o.size(); i++)
+                    peak = std::max(peak, (int)abs(o[i]));
+                hits += peak > 4000;
+            }
+            printf("werp mode %d: %d of 6 segments on time\n", mode, hits);
+            CHECK(hits == 6);
+        }
+        // loop: a slowed segment plays its own frames again (its click twice)
+        std::vector<int16_t> lp = runAlgo(clicks, kStretchWerp, 0.5f, 1.0f, 5512.5f, kSegForwardLoop);
+        int peak2 = 0;
+        for (size_t i = 11025 + 5512 - 10; i < 11025 + 5512 + 80; i++)
+            peak2 = std::max(peak2, (int)abs(lp[i]));
+        CHECK(peak2 > 4000);
+    }
+    // Jungle: the right length and pitch, a sharp first hit
+    {
+        std::vector<int16_t> j = runAlgo(src, kStretchJungle, 0.5f, 1.0f, 1764); // 40 ms cycles
+        printf("jungle half speed: %.2f s, %.0f Hz\n", j.size() / 44100.0, freqOf(j, 4410, j.size() - 4410));
+        CHECK(fabs(j.size() / 44100.0 - 2.0) < 0.01);
+        CHECK(fabs(freqOf(j, 4410, j.size() - 4410) - 440) < 8);
+        std::vector<int16_t> jf = runAlgo(src, kStretchJungle, 2.0f, 1.0f, 1764);
+        CHECK(fabs(jf.size() / 44100.0 - 0.5) < 0.01);
+        std::vector<int16_t> jc = runAlgo(click, kStretchJungle, 0.5f, 1.0f, 1764);
+        CHECK(jc[0] > 15000);
+        // no jumps bigger than the tone's own steps (the crossfades work)
+        int jump = 0;
+        for (size_t i = 1; i < j.size() - 200; i++)
+            jump = std::max(jump, abs(j[i] - j[i - 1]));
+        printf("jungle biggest step %d\n", jump);
+        CHECK(jump < 2500);
+    }
 
     printf(failures ? "stretch_test: %d FAILED\n" : "stretch_test: all passed\n", failures);
     return failures != 0;

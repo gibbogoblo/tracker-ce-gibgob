@@ -26,7 +26,8 @@ static const char* const kHelpMain[] = {
     "Hold Insert while playing: the fill",
     "Insert on name or notes: mute (hold: solo)",
     "Delete: hit   Shift+Delete: clear track",
-    "Copy/Shift+Copy: 16 steps  Shift+Ins: dup",
+    "Copy/Shift+Copy: step (on name: 16 steps)",
+    "Shift+Insert: duplicate",
     "Shift+top row: CHIMP OUT FX",
     "Rec: REC > Q REC > off   Shift+Rec: undo",
     "Hold Rec 1 s on melodic: whistle",
@@ -214,6 +215,24 @@ static const char* const kHelpSynth[] = {
     "Play: play / stop",
 };
 
+static const char* const kHelpPool[] = {
+    "The library, loading into the sample slots",
+    "Top 1-8: All Hiphop Garage Jungle Vocal",
+    "  Mine Favs Recent  (then: the categories)",
+    "Shift: back to the genres",
+    "Up/Down or +/-: move (it plays)",
+    "Left/Right or big +/-: a page",
+    "Middle: load it into the slot in the title",
+    "  then the next empty slot is the one",
+    "Hold FX1 + +/-: another slot (big: 8)",
+    "FX1 tap: favourite on / off",
+    "Hold Note / Instr + +/-: genre / category",
+    "Insert: all / one-shots / loops",
+    "A full slot says (replace): Middle replaces",
+    "Button 1: the main sequencer",
+    "Play: play / stop",
+};
+
 static const char* const kHelpLibrary[] = {
     "Opens with Middle on a track's Sound row",
     "Top 1-8: All Hiphop Garage Jungle Vocal",
@@ -249,9 +268,12 @@ static const char* const kHelpSample[] = {
     "  Track type +/-: make it another kind of track",
     "Play: the sample, its points, tune, the mode's",
     "  Slices: +/- equal slices, Middle: find them",
+    "  Stretch Style: Smooth, Werp (tempo segments)",
+    "    or Jungle (the 90s sampler stretch)",
     "Filter: Off, low, high, band pass or Comb",
     "LFO / Env: pick a Target, then switch it On",
     "  LFO: Up/Down a setting, +/- its list",
+    "  Trig Hold: its value held from each note",
     "Sample: load one, Revert, Init, Go Ape",
     "  Editor: +/- the effect, Middle: open it",
     "Shift+1: init  Shift+2: Go Ape",

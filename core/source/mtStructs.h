@@ -641,7 +641,11 @@ struct strInstrument
         uint8_t speed; // = 0;
         uint8_t wtBend; // = 0; Packed WarpX (high nibble) and WarpY (low nibble)
         uint8_t wtSust; // = 0; Sustain point % along wavetable (0 = one-shot, 1..99 = freeze point)
+                        // GibGob OS: bit 7 (kLfoHoldBit) = Hold: the LFO's value is taken on each note and held
         float amount;  // = 1.0;
+        static constexpr uint8_t kLfoHoldBit = 0x80;
+        bool hold() const { return (wtSust & kLfoHoldBit) != 0; }
+        uint8_t wtSustain() const { return (uint8_t)(wtSust & ~kLfoHoldBit); }
     } lfo[envMax];
     static_assert(sizeof(strEnvBasedLfo) == 8);
     //	LFO::strLfo lfo[lfoMax];

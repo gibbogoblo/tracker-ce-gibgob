@@ -1,6 +1,7 @@
 #include "interfaceMenuPopup.h"
 #include "core/interface.h"
 #include "gibgob/GameMenuControl.h"
+#include "gibgob/gibgobLibrary.h"
 
 InterfaceMenuPopup mtMenuPopup;
 
@@ -8,7 +9,7 @@ InterfaceMenuPopup mtMenuPopup;
 // sample instrument parameters were, so they are no menu entries of their own. The Mini's side
 // buttons pick entries by their place in this list (Config: function keys; by default 1-4 = places
 // 0-3, Shift + 1-4 = places 4-7), so the places keep their old meaning: 0 the sequencer, 1 the
-// track's sound, 3 Master, 4 Song, 5 Sample Loader, 6 File, 7 Config (2, Sample Playback before,
+// track's sound, 3 Master, 4 Song, 5 Sample Pool (the Sample Loader before), 6 File, 7 Config (2, Sample Playback before,
 // is now CHIMP OUT)
 const uint8_t kMenuModulesCount = 9;
 const char* const kModuleNamesList[kMenuModulesCount] = { "Sequencer",
@@ -16,7 +17,7 @@ const char* const kModuleNamesList[kMenuModulesCount] = { "Sequencer",
                                                           "CHIMP OUT",
                                                           "Master",
                                                           "Song",
-                                                          "Sample Loader",
+                                                          "Sample Pool",
                                                           "File",
                                                           "Config",
                                                           "Sample Recorder" };
@@ -30,7 +31,7 @@ static const char* const kModuleDescriptions[kMenuModulesCount] = {
     "go bananas: hold buttons for live effects.",
     "the whole mix: out, colour, glue, EQ, space, mixer.",
     "chain your patterns into a song, clip by clip.",
-    "load samples into your instruments.",
+    "the library: load samples into slot after slot.",
     "open, save and start projects.",
     "the Mini's own settings.",
     "record from the mic, line in or USB.",
@@ -50,7 +51,7 @@ const InterfaceMenuPopup::ModuleRef InterfaceMenuPopup::modules[kMenuModulesCoun
     { mtInterface.modules[9], interfaceButtonPerformance, 0, nullptr },  // GibGob OS Perform page
     { mtInterface.modules[17], interfaceButtonMaster, 0, &masterModes }, // GibGob OS master screen
     { mtInterface.modules[20], interfaceButtonSong, 0, nullptr },        // GibGob OS song mode
-    { mtInterface.modules[1], interfaceButtonSampleLoad, 0, nullptr },
+    { mtInterface.modules[19], interfaceButtonSampleLoad, cGibGobLibrary::kPoolOptions, nullptr }, // GibGob OS Sample pool
     { mtInterface.modules[0], interfaceButtonFile, 0, nullptr },
     { mtInterface.modules[7], interfaceButtonConfig, 0, nullptr },
     { mtInterface.modules[8], interfaceButtonSampleRec, 0, nullptr },

@@ -2229,6 +2229,7 @@ uint8_t playerEngine ::noteOnWithoutInstrument(std::vector<int16_t*> addr,
     for (int channel = 0; channel < (int)playMemPtr.size(); channel++)
     {
         playMemPtr[channel]->envelopeSetIsRandom(false);
+        playMemPtr[channel]->envelopeSetLfoHold(false);
 
         if (note == 255)
         {
