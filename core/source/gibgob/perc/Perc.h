@@ -207,6 +207,10 @@ class Engine
     void stop(int v);
     // adds the voices into the stereo block (n: a multiple of 64)
     void render(float* left, float* right, int n);
+    // the same, with the master duck on every voice but `exemptVoice` (the kick track's): the gain
+    // ramps from duckFrom to duckTo over the n samples, what it takes is added to awayL / awayR
+    void render(float* left, float* right, int n, float duckFrom, float duckTo, int exemptVoice, float* awayL,
+                float* awayR);
     void setTempo(float bpm);
     void setGain(int v, float gain) { if (v >= 0 && v < kVoices) m_voice[v].gain = gain; }
     bool sounding(int v) const { return m_voice[v].live != 0; }

@@ -181,8 +181,21 @@ void API_CMD_TEXT(int16_t x, int16_t y, int16_t font, uint16_t options, const ch
         // the chip's big ROM fonts (30, 31): about 28 and 40 pixels
         const int size = font == 31 ? 40 : (font == 30 ? 28 : kSize[fi]);
         const bool bold = fi == 2 || fi == 3 || font == 30 || font == 31;
+        // (the picture is XML: & < > written as entities)
+        char esc[512];
+        int e = 0;
+        for (const char* c = s; *c && e < (int)sizeof(esc) - 6; c++)
+        {
+            const char* rep = *c == '&' ? "&amp;" : (*c == '<' ? "&lt;" : (*c == '>' ? "&gt;" : nullptr));
+            if (rep)
+                for (; *rep; rep++)
+                    esc[e++] = *rep;
+            else
+                esc[e++] = *c;
+        }
+        esc[e] = 0;
         fprintf(g_svg, "<text x='%d' y='%d' fill='#%06X' fill-opacity='%.2f' font-family='Liberation Sans, Arial' font-size='%d' font-weight='%s' text-anchor='%s'>%s</text>\n",
-                x, (options & OPT_CENTERY) ? y + size * 3 / 8 : y + size, lastColor & 0xFFFFFF, g_alpha / 255.0, size, bold ? "bold" : "normal", anchor, s);
+                x, (options & OPT_CENTERY) ? y + size * 3 / 8 : y + size, lastColor & 0xFFFFFF, g_alpha / 255.0, size, bold ? "bold" : "normal", anchor, esc);
         (void)fy;
     }
     int len = (int)strlen(s);
@@ -223,6 +236,7 @@ static int render(cDisplayControl& c, const char* name, int limit, bool expectBo
 #include "synth_screen.inc"
 #include "perc_screen.inc"
 #include "sample_screen.inc"
+#include "master_screen.inc"
 
 void gibgobMiddleEvent(uint8_t value);
 
@@ -1069,6 +1083,7 @@ int main()
     synthTests(kLimit);
     percTests(kLimit);
     sampleTests(kLimit);
+    masterTests(kLimit);
     printf(fails ? "UI TEST FAILED: %d\n" : "ALL SCREEN TESTS PASSED\n", fails);
     return fails ? 1 : 0;
 }

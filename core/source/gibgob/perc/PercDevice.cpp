@@ -248,6 +248,12 @@ bool sounding(int track)
 
 AUDIO_CORE_RAM void render(float* left, float* right, int n)
 {
+    render(left, right, n, 1.0f, 1.0f, -1, nullptr, nullptr);
+}
+
+AUDIO_CORE_RAM void render(float* left, float* right, int n, float duckFrom, float duckTo, int exemptTrack,
+                           float* awayL, float* awayR)
+{
     if (!s_ready)
         return;
     s_engine.setTempo(sequencer.getCurrentTempo());
@@ -272,7 +278,7 @@ AUDIO_CORE_RAM void render(float* left, float* right, int n)
         }
         s_engine.setGain(t, g);
     }
-    s_engine.render(left, right, n);
+    s_engine.render(left, right, n, duckFrom, duckTo, exemptTrack, awayL, awayR);
 }
 
 int look()

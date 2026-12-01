@@ -44,6 +44,9 @@ bool sounding(int track);
 
 // the audio node: adds PERC into the block (n: a multiple of 64)
 void render(float* left, float* right, int n);
+// with the master duck (see Engine::render): every track but exemptTrack ducked, what it takes into awayL / R
+void render(float* left, float* right, int n, float duckFrom, float duckTo, int exemptTrack, float* awayL,
+            float* awayR);
 
 // the project's file
 void loadWorkspace();                 // after a project was opened into the workspace

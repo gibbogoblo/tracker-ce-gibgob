@@ -5,6 +5,8 @@
 //
 //   tracks --(duck: every track but the kick, from the kick's notes)--> mix
 //   mix -> CHIMP OUT -> colour slot 1 -> colour slot 2 -> glue -> limiter
+// The glue's detector hears the mix without the duck (what the duck took is added back), so
+// the result is that of the duck after the glue: the sidechain at the end of the chain.
 //
 // Colour effects: Cassette, Vinyl, Lo-fi, Width. Settings are per song, and a
 // pattern can have its own. The DSP has no hardware dependencies, so it also
@@ -113,8 +115,10 @@ class Engine
     // returns the gain for the tracks it ducks (1 = no duck)
     float duckBlock(int n, float tempo);
     float duckGain() const { return duckNow; }
-    // processes n samples (n <= 128) of the stereo mix in place
-    void process(float* l, float* r, int n);
+    // processes n samples (n <= 128) of the stereo mix in place. awayL / awayR (or nullptr):
+    // what the duck took out of this block; the glue's detector adds it back, so the glue
+    // acts as if the duck came after it (the end of the chain) and never fights the dips
+    void process(float* l, float* r, int n, const float* awayL = nullptr, const float* awayR = nullptr);
 
     // for the page: gain reduction of the glue (dB, >= 0)
     float glueReduction() const { return glueGrDb; }

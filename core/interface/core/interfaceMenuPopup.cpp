@@ -28,7 +28,7 @@ static const char* const kModuleDescriptions[kMenuModulesCount] = {
     "this is where you make your beats and melodies.",
     "the sound of the track you are on (button 2).",
     "go bananas: hold buttons for live effects.",
-    "the whole mix: volume, reverb, delay and the master FX.",
+    "the whole mix: out, colour, glue, EQ, space, mixer.",
     "chain your patterns into a song, clip by clip.",
     "load samples into your instruments.",
     "open, save and start projects.",
@@ -38,8 +38,9 @@ static const char* const kModuleDescriptions[kMenuModulesCount] = {
 static gibgob::GameMenuView s_gameMenu;
 static bool s_modeStepped = false; // Left/Right changed the highlighted item's mode
 
-uint32_t masterOptions[4] = { (1 << 8), (2 << 8), (3 << 8), (4 << 8) }; // 4: GibGob OS Master FX
-InterfaceMenuPopup::ModuleModes masterModes = { 4, masterOptions, { 4, 0 } };
+// GibGob OS: the master screen's 8 pages (Left / Right on the Master item picks one)
+uint32_t masterOptions[8] = { (1 << 8), (2 << 8), (3 << 8), (4 << 8), (5 << 8), (6 << 8), (7 << 8), (8 << 8) };
+InterfaceMenuPopup::ModuleModes masterModes = { 8, masterOptions, { 8, 0 } };
 uint32_t performOptions[2] = { 1, 2 };
 InterfaceMenuPopup::ModuleModes performModes = { 2, performOptions, { 2, 0 } };
 
@@ -47,7 +48,7 @@ const InterfaceMenuPopup::ModuleRef InterfaceMenuPopup::modules[kMenuModulesCoun
     { mtInterface.modules[13], interfaceButtonPattern, 0, nullptr },     // GibGob OS main sequencer
     { mtInterface.modules[5], interfaceButtonParams, 0, nullptr },       // (opens the track's own sound page)
     { mtInterface.modules[9], interfaceButtonPerformance, 0, nullptr },  // GibGob OS Perform page
-    { mtInterface.modules[12], interfaceButtonMaster, 0, &masterModes },
+    { mtInterface.modules[17], interfaceButtonMaster, 0, &masterModes }, // GibGob OS master screen
     { mtInterface.modules[20], interfaceButtonSong, 0, nullptr },        // GibGob OS song mode
     { mtInterface.modules[1], interfaceButtonSampleLoad, 0, nullptr },
     { mtInterface.modules[0], interfaceButtonFile, 0, nullptr },

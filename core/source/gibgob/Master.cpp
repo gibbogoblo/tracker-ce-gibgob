@@ -11,6 +11,12 @@
 // the tracks mixer reads these (libs/Audio/mixer.h)
 volatile int32_t g_gibgobDuckQ16 = 65536;
 volatile uint32_t g_gibgobDuckExempt = 0;
+// ... and leaves what the duck took away here, for the glue's detector (in the on-chip RAM)
+#ifndef __BSS
+#define __BSS(x)
+#endif
+__BSS(SRAM_OC) float g_gibgobDuckAway[2][128];
+volatile bool g_gibgobDuckAwayOn[2] = { false, false };
 
 namespace gibgob
 {
@@ -119,7 +125,13 @@ Settings activeSettings()
     return patternSettings(current());
 }
 
-void audioBlock(float* l, float* r, int n)
+int duckExemptTrack()
+{
+    const Settings& cfg = s_engine.settings();
+    return s_ready && cfg.duckOn ? (cfg.duckTrack & 7) : -1;
+}
+
+void audioBlock(float* l, float* r, int n, const float* awayL, const float* awayR)
 {
     if (!s_ready)
         return;
@@ -162,7 +174,7 @@ void audioBlock(float* l, float* r, int n)
     g_gibgobDuckExempt = exempt;
     g_gibgobDuckQ16 = (int32_t)(g * 65536.0f);
 
-    s_engine.process(l, r, n);
+    s_engine.process(l, r, n, awayL, awayR);
 }
 
 } // namespace master

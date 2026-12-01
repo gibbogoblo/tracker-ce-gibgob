@@ -364,7 +364,7 @@ void layoutPage(const SynthModel& m, int page, int view, ViewLayout& out)
     Builder b{ out };
     const int top = kContentTop, bottom = kContentBottom;
 
-    if (page == kPagePatch)
+    if (page == kPagePatch && !m.plain)
     {
         out.style = kStylePatch;
         const int p0 = b.panel(10, top, 385, bottom - top, kGraphNone, -1);
@@ -380,7 +380,7 @@ void layoutPage(const SynthModel& m, int page, int view, ViewLayout& out)
         return;
     }
 
-    if (page == kPageMain)
+    if (page == kPageMain && !m.plain)
     {
         // the engines on the card | voices, gain, pan, sends
         out.style = kStyleMain;
@@ -409,7 +409,7 @@ void layoutPage(const SynthModel& m, int page, int view, ViewLayout& out)
     const int count = p.viewLen[view];
     const Group& g0 = p.groups[first];
 
-    if (page == kPageLfo && count <= 2 && p.groups[first].count <= kLfoMaxRows &&
+    if (page == kPageLfo && !m.plain && count <= 2 && p.groups[first].count <= kLfoMaxRows &&
         (count < 2 || p.groups[first + 1].count <= kLfoMaxRows))
     {
         // the LFO windows: settings on the left (the shape first, next to its picture), the wave

@@ -3,48 +3,37 @@
 
 #include "core/modulesBase.h"
 #include "gibgob/MasterFx.h"
-#include "gibgob/TableControl.h"
 
-// GibGob OS Master FX page (the 4th page of the Master menu): the kick duck,
-// the glue compressor and the two colour slots. Settings are the song's;
-// top 2 edits the current pattern's own instead.
+// GibGob OS master screen (MasterEditView.h): the whole master on the synth editor's screen.
+// The top buttons are its 8 pages (Master, Colour, Glue, EQ, Space, Mixer, Levels, Scene),
+// D-pad picks a value, +/- changes it, Delete puts it back, Middle does an action / steps a
+// list, Shift + top: song FX / pattern FX / pattern to song FX / init FX / back.
+// Opened by the Master menu item and the Master button (options bits 8..15: page + 1).
 class cGibGobMasterFx : public ModuleBase
 {
   public:
-    enum Column : uint8_t
-    {
-        kColDuck = 0,
-        kColGlue,
-        kColSlot1,
-        kColSlot2,
-        kColCount
-    };
-
     virtual void update();
     virtual void start(uint32_t options);
     virtual void stop();
     virtual void initDisplayControls();
     virtual void destroyDisplayControls() {}
-    virtual uint8_t getCurrentModeIdx() { return 3; } // the 4th Master page
+    virtual uint8_t getCurrentModeIdx() { return (uint8_t)page; }
 
     void setDefaultScreenFunct();
     void refresh();
-    int rowsIn(int column) const;
+    void goToPage(int p);
+    void moveCursor(int dx, int dy);
+    void colourButton(int k);
+    void changeValue(int value);
+    void setDefault();
+    void middle();
+    void tool(int button);
+    void back();
+    void say(const char* text);
 
-    void moveCursor(int dCol, int dRow);
-    void changeValue(int delta, bool big);
-    void topButton(int button);
-    void goToMaster();
-
-    int col = 0;
-    int row = 0;
-    bool editPattern = false; // false = the song's settings
-    float lastGr = -1.0f;
-
-    gibgob::TableView* view = nullptr; // in the external memory
-    hControl table = -1;
-    char titleText[40];
-    char barText[8][16];
+    int page = 0;
+    bool editPattern = false; // the colour / glue / duck shown: false = the song's
+    hControl control = -1;
 };
 
 extern cGibGobMasterFx gibgobMasterFx;

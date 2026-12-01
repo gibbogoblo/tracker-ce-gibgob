@@ -4,6 +4,7 @@
 #include "gibgob/Perform.h"
 #include "gibgob/perc/PercDevice.h"
 #include "config.h"
+#include "mixer.h"
 #include <string.h>
 
 AudioEffectGibGobPerform& gibgobPerformNode()
@@ -68,11 +69,32 @@ AUDIO_CORE_RAM void AudioEffectGibGobPerform::update(void)
         l[i] = (float)left->data[i] * (1.0f / 32768.0f);
         r[i] = (float)right->data[i] * (1.0f / 32768.0f);
     }
-    // PERC's drum voices join the mix here: CHIMP OUT and the master effects work on them too
-    gibgob::perc::render(l, r, AUDIO_BLOCK_SAMPLES);
+    // what the duck took out of this block: the tracks mixer's (libs/Audio/mixer.h, kept in its
+    // buffer in the on-chip RAM), BONOBONGO's added to the same buffer below
+    float* awayL = g_gibgobDuckAway[0];
+    float* awayR = g_gibgobDuckAway[1];
+    bool away = g_gibgobDuckAwayOn[0] || g_gibgobDuckAwayOn[1];
+    if (!g_gibgobDuckAwayOn[0])
+        memset(awayL, 0, sizeof(g_gibgobDuckAway[0]));
+    if (!g_gibgobDuckAwayOn[1])
+        memset(awayR, 0, sizeof(g_gibgobDuckAway[1]));
+    // PERC's drum voices join the mix here: CHIMP OUT and the master effects work on them too.
+    // They duck like the sample tracks (the same gain, the same ramp over the block): all but the kick
+    static float s_duckPrev = 1.0f;
+    const float duckNow = (float)g_gibgobDuckQ16 * (1.0f / 65536.0f);
+    const int kick = gibgob::master::duckExemptTrack();
+    if (kick >= 0 || s_duckPrev < 1.0f || duckNow < 1.0f)
+    {
+        gibgob::perc::render(l, r, AUDIO_BLOCK_SAMPLES, s_duckPrev, duckNow, kick, awayL, awayR);
+        away = true;
+    }
+    else
+        gibgob::perc::render(l, r, AUDIO_BLOCK_SAMPLES);
+    s_duckPrev = duckNow;
     engine.process(l, r, AUDIO_BLOCK_SAMPLES, gibgob::perform::currentClock());
-    // then the master effects (colour, glue) and the duck for the next block
-    gibgob::master::audioBlock(l, r, AUDIO_BLOCK_SAMPLES);
+    // then the master effects (colour, glue: its detector hears the mix without the duck) and the
+    // duck for the next block
+    gibgob::master::audioBlock(l, r, AUDIO_BLOCK_SAMPLES, away ? awayL : nullptr, away ? awayR : nullptr);
     for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
     {
         float a = l[i] * 32768.0f, b = r[i] * 32768.0f;

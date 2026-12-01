@@ -1,4 +1,5 @@
 #include "gibgob/MasterFx.h"
+#include "gibgob/MasterColour.h"
 
 #if __has_include("config.h")
 #include "config.h" // AUDIO_CORE_RAM: the audio code runs from fast RAM on the device
@@ -23,12 +24,6 @@ constexpr float kPi = 3.14159265f;
 constexpr int kDelayFrames = 2048; // per channel per slot: wobble / wow
 constexpr int kDelayMask = kDelayFrames - 1;
 
-const char* const kRates[] = { "44k", "32k", "22k", "16k", "11k", "8k" };
-const float kRateHz[] = { 44100.0f, 32000.0f, 22050.0f, 16000.0f, 11025.0f, 8000.0f };
-const char* const kBits[] = { "16", "12", "10", "8", "6", "4" };
-const int kBitsN[] = { 16, 12, 10, 8, 6, 4 };
-const char* const kLofiFilter[] = { "Off", "8k", "5k", "3k" };
-const float kLofiFilterHz[] = { 0.0f, 8000.0f, 5000.0f, 3000.0f };
 const char* const kWidth[] = { "0%", "20%", "40%", "60%", "80%", "100%", "120%", "140%", "160%", "180%", "200%" };
 const char* const kMonoBass[] = { "Off", "80", "120", "200" };
 const float kMonoBassHz[] = { 0.0f, 80.0f, 120.0f, 200.0f };
@@ -37,12 +32,15 @@ const float kMonoBassHz[] = { 0.0f, 80.0f, 120.0f, 200.0f };
 
 const ColourInfo kColours[kColourCount] = {
     { "Off", 0, {}, { 0, 0, 0, 0 } },
-    { "Cassette", 4, { { "Tape", 11, nullptr }, { "Hiss", 11, nullptr }, { "Wobble", 6, nullptr }, { "Dropouts", 6, nullptr } },
-      { 5, 3, 2, 1 } },
-    { "Vinyl", 4, { { "Crackle", 11, nullptr }, { "Noise", 11, nullptr }, { "Wow", 6, nullptr }, { "Wear", 11, nullptr } },
-      { 4, 3, 2, 3 } },
-    { "Lo-fi", 3, { { "Rate", N(kRates), kRates }, { "Bits", N(kBits), kBits }, { "Filter", N(kLofiFilter), kLofiFilter } },
-      { 2, 3, 1, 0 } },
+    // Airwindows Tape + CHOW Tape's wow & flutter + EffeTune's hiss and dropouts (MasterColour.h)
+    { "Cassette", 4, { { "Drive", 11, nullptr }, { "Wow & flutter", 11, nullptr }, { "Hiss", 11, nullptr }, { "Age", 11, nullptr } },
+      { 4, 3, 3, 2 } },
+    // EffeTune Vinyl Artifacts + CHOW's wow
+    { "Vinyl", 4, { { "Crackle", 11, nullptr }, { "Pops", 11, nullptr }, { "Warp", 11, nullptr }, { "Wear", 11, nullptr } },
+      { 5, 4, 3, 5 } },
+    // Airwindows DeRez3
+    { "Lo-fi", 4, { { "Rate", 11, nullptr }, { "Bits", 11, nullptr }, { "Tone", 11, nullptr }, { "Mix", 11, nullptr } },
+      { 4, 4, 3, 10 } },
     { "Width", 2, { { "Width", N(kWidth), kWidth }, { "Mono bass", N(kMonoBass), kMonoBass } }, { 7, 2, 0, 0 } },
 };
 
@@ -74,45 +72,6 @@ inline uint32_t xorshift(uint32_t& s)
 inline float noise(uint32_t& s) // -1..1
 {
     return (float)(int32_t)xorshift(s) * (1.0f / 2147483648.0f);
-}
-// a slow random wander in -1..1: a new target every so often, glided to
-struct Wander
-{
-    float v = 0.0f, target = 0.0f;
-    int left = 0;
-    inline float step(uint32_t& rng, int holdSamples)
-    {
-        if (--left <= 0)
-        {
-            target = noise(rng);
-            left = holdSamples / 2 + (int)(xorshift(rng) % (uint32_t)holdSamples);
-        }
-        v += (target - v) * 0.00012f; // about 0.2 s to get there
-        return v;
-    }
-};
-// 0..5 setting: gentle at 1, drastic at 5
-inline float shaped(int p)
-{
-    const float w = (float)p / 5.0f;
-    return w * (0.35f + 0.65f * w);
-}
-// sin(2 pi t) for t in turns: a branch-free polynomial (error under 1e-6), much cheaper
-// on the Mini than the library's sinf, which ran twice a sample for the wobbles
-inline float fastSinTurns(float phase)
-{
-    const float t = phase - floorf(phase + 0.5f);                 // -1/2 .. 1/2
-    const float q = 0.25f - fabsf(0.25f - fabsf(t));              // 0 .. 1/4
-    const float u = t < 0.0f ? -q : q;
-    const float t2 = u * u;
-    return u * (6.283164f + t2 * (-41.337143f + t2 * (81.340782f + t2 * -70.993568f)));
-}
-inline float lfo(float& phase, float hz)
-{
-    phase += hz / kSr;
-    if (phase >= 1.0f)
-        phase -= 1.0f;
-    return fastSinTurns(phase);
 }
 } // namespace
 
@@ -247,7 +206,6 @@ struct SlotState
     float* delay = nullptr; // 2 x kDelayFrames
     int write = 0;
     float phase1 = 0.0f, phase2 = 0.0f, drift = 0.0f;
-    Wander wanderA, wanderB; // random wow / wobble
     // cassette dropouts
     float dropEnv = 0.0f, dropTarget = 0.0f;
     int dropLeft = 0;
@@ -257,6 +215,10 @@ struct SlotState
     float holdPhase = 1.0f, holdL = 0.0f, holdR = 0.0f;
     // width
     float sideLp = 0.0f;
+    // the ported colours
+    colour::Cassette cassette;
+    colour::Vinyl vinyl;
+    colour::Lofi lofi;
 
     void reset(float* mem)
     {
@@ -342,7 +304,7 @@ AUDIO_CORE_RAM float Engine::duckBlock(int n, float tempo)
     return g;
 }
 
-AUDIO_CORE_RAM void Engine::process(float* l, float* r, int n)
+AUDIO_CORE_RAM void Engine::process(float* l, float* r, int n, const float* awayL, const float* awayR)
 {
     if (impl == nullptr)
         return;
@@ -362,177 +324,20 @@ AUDIO_CORE_RAM void Engine::process(float* l, float* r, int n)
         }
         switch (sl.type)
         {
+            // the ported colours (MasterColour.h): Airwindows Tape + CHOW wow & flutter + EffeTune
+            // hiss / dropouts; EffeTune vinyl artifacts + CHOW wow; Airwindows DeRez3
             case kColourCassette:
-            {
-                const float tape = sl.p[0] / 10.0f, hiss = sl.p[1] / 10.0f, wob = shaped(sl.p[2]),
-                            drop = (float)sl.p[3] / 5.0f;
-                const float drive = 1.0f + tape * 0.9f;      // up to about +5.6 dB into the tape
-                const float makeup = 1.0f + tape * 0.12f;    // tape keeps its loudness
-                const float tone = onePole(16000.0f - tape * 11000.0f);
-                const float hissLp = onePole(9000.0f);
-                for (int i = 0; i < n; i++)
-                {
-                    float xl = l[i], xr = r[i];
-                    // wow and flutter: a gently moving delay
-                    if (st.delay && wob > 0.0f)
-                    {
-                        st.delay[st.write] = xl;
-                        st.delay[kDelayFrames + st.write] = xr;
-                        // wow that wanders in speed and depth, flutter on top, a slow drift
-                        const float wa = st.wanderA.step(st.rng, 30000), wb = st.wanderB.step(st.rng, 22000);
-                        const float d = 300.0f + wob * (180.0f * (0.6f + 0.4f * wb) * lfo(st.phase1, 0.5f * (1.0f + 0.5f * wa)) +
-                                                         8.0f * (0.7f + 0.3f * wb) * lfo(st.phase2, 6.5f) + 60.0f * wa);
-                        const float pos = (float)st.write - d;
-                        int i0 = (int)floorf(pos);
-                        const float fr = pos - (float)i0;
-                        const int a = i0 & kDelayMask, b = (i0 + 1) & kDelayMask;
-                        xl = st.delay[a] + (st.delay[b] - st.delay[a]) * fr;
-                        xr = st.delay[kDelayFrames + a] + (st.delay[kDelayFrames + b] - st.delay[kDelayFrames + a]) * fr;
-                        st.write = (st.write + 1) & kDelayMask;
-                    }
-                    // tape: saturation, then the top end goes
-                    if (tape > 0.0f)
-                    {
-                        xl = sat(xl * drive) / drive * makeup;
-                        xr = sat(xr * drive) / drive * makeup;
-                    }
-                    // dropouts: now and then the level dips for a moment
-                    if (drop > 0.0f)
-                    {
-                        // more often, deeper and longer as the setting goes up (5: about 2 a second)
-                        const float perSecond = 0.15f + 1.8f * drop * drop;
-                        if (st.dropLeft <= 0 && (xorshift(st.rng) & 0xFFFFFF) < (uint32_t)(perSecond * 16777216.0f / kSr))
-                        {
-                            st.dropLeft = (int)(kSr * (0.04f + 0.08f * ((xorshift(st.rng) & 0xFFFF) / 65536.0f) + 0.15f * drop));
-                            st.dropTarget = 0.3f + 0.6f * drop;
-                        }
-                        const float target = st.dropLeft > 0 ? st.dropTarget : 0.0f;
-                        st.dropEnv += (target - st.dropEnv) * 0.005f;
-                        if (st.dropLeft > 0)
-                            st.dropLeft--;
-                    }
-                    const float dark = st.dropEnv;
-                    const float c = tone * (1.0f - 0.7f * dark);
-                    st.lpL += (xl - st.lpL) * c;
-                    st.lpR += (xr - st.lpR) * c;
-                    float yl = st.lpL * (1.0f - 0.6f * dark), yr = st.lpR * (1.0f - 0.6f * dark);
-                    // hiss
-                    if (hiss > 0.0f)
-                    {
-                        const float w = noise(st.rng);
-                        st.noiseLp += (w - st.noiseLp) * hissLp;
-                        const float h = (w - st.noiseLp * 0.6f) * hiss * 0.012f * noiseGain;
-                        yl += h;
-                        yr += h * 0.8f + noise(st.rng) * hiss * 0.003f * noiseGain;
-                    }
-                    l[i] = yl;
-                    r[i] = yr;
-                }
+                st.cassette.configure(sl.p);
+                st.cassette.process(l, r, n, st.delay, noiseGain);
                 break;
-            }
             case kColourVinyl:
-            {
-                const float crackle = sl.p[0] / 10.0f, nz = sl.p[1] / 10.0f, wow = shaped(sl.p[2]),
-                            wear = sl.p[3] / 10.0f;
-                const float tone = onePole(18000.0f - wear * 12000.0f);
-                const float hp = onePole(15.0f + wear * 45.0f); // up to 60 Hz at full wear
-                const float rumbleLp = onePole(40.0f);
-                const float narrow = 1.0f - wear * 0.5f;
-                const uint32_t clickChance = (uint32_t)(crackle * 14.0f * 16777216.0f / kSr);
-                const uint32_t popChance = (uint32_t)(crackle * 0.5f * 16777216.0f / kSr);
-                for (int i = 0; i < n; i++)
-                {
-                    float xl = l[i], xr = r[i];
-                    if (st.delay && wow > 0.0f)
-                    {
-                        st.delay[st.write] = xl;
-                        st.delay[kDelayFrames + st.write] = xr;
-                        // 33 rpm, off-centre and warped: the speed and depth wander
-                        const float wa = st.wanderA.step(st.rng, 26000), wb = st.wanderB.step(st.rng, 40000);
-                        const float d = 340.0f + wow * (220.0f * (0.7f + 0.3f * wb) * lfo(st.phase1, 0.55f * (1.0f + 0.25f * wa)) +
-                                                         40.0f * fastSinTurns(2.0f * st.phase1) + 50.0f * wa);
-                        const float pos = (float)st.write - d;
-                        int i0 = (int)floorf(pos);
-                        const float fr = pos - (float)i0;
-                        const int a = i0 & kDelayMask, b = (i0 + 1) & kDelayMask;
-                        xl = st.delay[a] + (st.delay[b] - st.delay[a]) * fr;
-                        xr = st.delay[kDelayFrames + a] + (st.delay[kDelayFrames + b] - st.delay[kDelayFrames + a]) * fr;
-                        st.write = (st.write + 1) & kDelayMask;
-                    }
-                    // wear: narrower, duller, no deep lows
-                    const float m = 0.5f * (xl + xr), sd = 0.5f * (xl - xr) * narrow;
-                    xl = m + sd;
-                    xr = m - sd;
-                    st.lpL += (xl - st.lpL) * tone;
-                    st.lpR += (xr - st.lpR) * tone;
-                    st.hpL += (st.lpL - st.hpL) * hp;
-                    st.hpR += (st.lpR - st.hpR) * hp;
-                    float yl = st.lpL - (wear > 0.0f ? st.hpL : 0.0f), yr = st.lpR - (wear > 0.0f ? st.hpR : 0.0f);
-                    // crackle and pops
-                    if (crackle > 0.0f)
-                    {
-                        const uint32_t roll = xorshift(st.rng) & 0xFFFFFF;
-                        if (roll < clickChance)
-                            st.click += (0.02f + 0.12f * ((xorshift(st.rng) & 0xFFFF) / 65536.0f)) *
-                                        ((xorshift(st.rng) & 1) ? 1.0f : -1.0f);
-                        else if (roll > 0xFFFFFF - popChance)
-                            st.pop += 0.25f;
-                        const float c = (st.click + st.pop * 0.5f) * noiseGain;
-                        st.click *= -0.55f;
-                        st.pop *= 0.93f;
-                        yl += c;
-                        yr += c * 0.9f;
-                    }
-                    // rumble and surface noise
-                    if (nz > 0.0f)
-                    {
-                        const float w = noise(st.rng);
-                        st.noiseLp += (w - st.noiseLp) * rumbleLp;
-                        const float v = (st.noiseLp * nz * 0.08f + (w - st.noiseHp) * nz * 0.004f) * noiseGain;
-                        st.noiseHp = w;
-                        yl += v;
-                        yr += v;
-                    }
-                    l[i] = yl;
-                    r[i] = yr;
-                }
+                st.vinyl.configure(sl.p);
+                st.vinyl.process(l, r, n, st.delay, noiseGain);
                 break;
-            }
             case kColourLofi:
-            {
-                const float rate = kRateHz[sl.p[0] < 6 ? sl.p[0] : 0] / kSr;
-                const int bits = kBitsN[sl.p[1] < 6 ? sl.p[1] : 0];
-                const float q = (float)(1 << (bits - 1));
-                const float c = onePole(kLofiFilterHz[sl.p[2] < 4 ? sl.p[2] : 0]);
-                for (int i = 0; i < n; i++)
-                {
-                    st.holdPhase += rate;
-                    if (st.holdPhase >= 1.0f)
-                    {
-                        st.holdPhase -= 1.0f;
-                        st.holdL = l[i];
-                        st.holdR = r[i];
-                    }
-                    float yl = st.holdL, yr = st.holdR;
-                    if (bits < 16)
-                    {
-                        yl = floorf(yl * q + 0.5f) / q;
-                        yr = floorf(yr * q + 0.5f) / q;
-                    }
-                    if (c < 1.0f)
-                    {
-                        st.lpL += (yl - st.lpL) * c;
-                        st.lpR += (yr - st.lpR) * c;
-                        st.lp2L += (st.lpL - st.lp2L) * c;
-                        st.lp2R += (st.lpR - st.lp2R) * c;
-                        yl = st.lp2L;
-                        yr = st.lp2R;
-                    }
-                    l[i] = yl;
-                    r[i] = yr;
-                }
+                st.lofi.configure(sl.p);
+                st.lofi.process(l, r, n);
                 break;
-            }
             case kColourWidth:
             {
                 const float width = (float)(sl.p[0] < 11 ? sl.p[0] : 5) * 0.2f;
@@ -588,8 +393,13 @@ AUDIO_CORE_RAM void Engine::process(float* l, float* r, int n)
             const int i1 = i0 + 16 < n ? i0 + 16 : n;
             for (int i = i0; i < i1; i++)
             {
-                // the detector hears the mix without its lowest bass
+                // the detector hears the mix without its lowest bass, and without the duck
                 float dl = l[i], dr = r[i];
+                if (awayL != nullptr)
+                {
+                    dl += awayL[i];
+                    dr += awayR[i];
+                }
                 if (hp < 1.0f)
                 {
                     s.glueLpL += (dl - s.glueLpL) * hp;

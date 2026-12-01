@@ -775,6 +775,14 @@ IN_ITCM_RAM void Engine::renderVoice(VoiceState& s, int16_t* buf)
 
 IN_ITCM_RAM void Engine::render(float* left, float* right, int n)
 {
+    render(left, right, n, 1.0f, 1.0f, -1, nullptr, nullptr);
+}
+
+IN_ITCM_RAM void Engine::render(float* left, float* right, int n, float duckFrom, float duckTo, int exemptVoice,
+                                float* awayL, float* awayR)
+{
+    const bool ducking = awayL != nullptr && awayR != nullptr && (duckFrom < 1.0f || duckTo < 1.0f);
+    const float duckStep = n > 0 ? (duckTo - duckFrom) / (float)n : 0.0f;
     // the LXR's 16-bit voice output, full scale = this much of GibGob's float output
     static constexpr float kOutGain = 0.75f / 32768.f;
     int16_t buf[PERC_BLOCK];
@@ -806,15 +814,33 @@ IN_ITCM_RAM void Engine::render(float* left, float* right, int n)
             const float panL = (s.sound.type == kDrum ? s.dsp.drum.triggeredPanL : s.sound.type == kSnare ? s.dsp.snare.triggeredPanL : s.dsp.metal.triggeredPanL) * g;
             const float panR = (s.sound.type == kDrum ? s.dsp.drum.triggeredPanR : s.sound.type == kSnare ? s.dsp.snare.triggeredPanR : s.dsp.metal.triggeredPanR) * g;
             int blockPeak = 0;
-            for (int i = 0; i < PERC_BLOCK; i++)
+            if (ducking && v != exemptVoice)
             {
-                const int x = buf[i];
-                const int a = x < 0 ? -x : x;
-                if (a > blockPeak)
-                    blockPeak = a;
-                left[off + i] += x * panL;
-                right[off + i] += x * panR;
+                // ducked like the sample tracks; what the duck takes goes to the glue's detector
+                float d = duckFrom + duckStep * (float)off;
+                for (int i = 0; i < PERC_BLOCK; i++, d += duckStep)
+                {
+                    const int x = buf[i];
+                    const int a = x < 0 ? -x : x;
+                    if (a > blockPeak)
+                        blockPeak = a;
+                    const float xl = x * panL, xr = x * panR;
+                    left[off + i] += xl * d;
+                    right[off + i] += xr * d;
+                    awayL[off + i] += xl * (1.0f - d);
+                    awayR[off + i] += xr * (1.0f - d);
+                }
             }
+            else
+                for (int i = 0; i < PERC_BLOCK; i++)
+                {
+                    const int x = buf[i];
+                    const int a = x < 0 ? -x : x;
+                    if (a > blockPeak)
+                        blockPeak = a;
+                    left[off + i] += x * panL;
+                    right[off + i] += x * panR;
+                }
             if (blockPeak > peak)
                 peak = blockPeak;
             // quiet: the envelope has ended and nothing came out (the LXR's envelope rests at 0 in its

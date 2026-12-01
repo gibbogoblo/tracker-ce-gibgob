@@ -315,7 +315,8 @@ int main(int argc, char** argv)
         tone.r.resize(n);
         for (int i = 0; i < n; i++)
             tone.l[i] = tone.r[i] = 0.5f * sinf(2 * kPi * 1000.0f * i / kSr);
-        Settings s = type == kColourVinyl ? colour(kColourVinyl, 0, 0, 5, 0) : colour(kColourCassette, 0, 0, 5, 0);
+        // (at 10: a strongly warped record, a worn-out cassette; 5 is subtler, as the real thing)
+        Settings s = type == kColourVinyl ? colour(kColourVinyl, 0, 0, 10, 0) : colour(kColourCassette, 0, 10, 0, 0);
         std::vector<float> L, R;
         run(tone, s, L, R);
         // zero crossings per 0.1 s: the pitch moves by more than 1%
@@ -331,21 +332,128 @@ int main(int argc, char** argv)
         }
         for (int i = 44100; i < n; i++)
             maxJump = std::max(maxJump, (double)std::fabs(L[i] - L[i - 1]));
-        CHECK(hi / lo > 1.01, "%s at 5: pitch barely moves (%.0f..%.0f)", colourInfo(type).name, lo, hi);
-        CHECK(maxJump < 0.12, "%s at 5: jumps (%.3f)", colourInfo(type).name, maxJump);
+        CHECK(hi / lo > 1.01, "%s at 10: pitch barely moves (%.0f..%.0f)", colourInfo(type).name, lo, hi);
+        CHECK(maxJump < 0.12, "%s at 10: jumps (%.3f)", colourInfo(type).name, maxJump);
     }
 
-    // 5. lo-fi at 4 bits: only 16 levels (before its filter)
+    // 5. lo-fi at 4 bits (Bits 10, no rate change, no tone, all wet): only 16 levels a unit
     {
         std::vector<float> L, R;
-        run(loop, colour(kColourLofi, 0, 5, 0), L, R);
+        run(loop, colour(kColourLofi, 0, 10, 0, 10), L, R);
         bool onGrid = true;
         for (float x : L)
         {
-            const float q = x * 8.0f;
+            const float q = x * 16.0f;
             onGrid = onGrid && std::fabs(q - std::round(q)) < 1e-4f;
         }
         CHECK(onGrid, "lo-fi 4 bits is not on the 4-bit grid");
+    }
+
+    // 5b. the ported colours: their noise is warm (not harsh), silence stays quiet where it should,
+    // the music keeps its level
+    {
+        Music silence;
+        silence.bpm = 120;
+        silence.l.assign(4 * 44100, 0.0f);
+        silence.r.assign(4 * 44100, 0.0f);
+        // share of the energy above ~6 kHz (first difference vs signal: a rough brightness)
+        auto bright = [](const std::vector<float>& v) {
+            double e = 0, d = 0;
+            for (size_t i = 1; i < v.size(); i++)
+            {
+                e += v[i] * v[i];
+                d += (v[i] - v[i - 1]) * (v[i] - v[i - 1]);
+            }
+            return e > 0 ? d / (4.0 * e) : 0.0;
+        };
+        std::vector<float> L, R;
+        run(silence, colour(kColourVinyl, 5, 4, 0, 5), L, R);
+        const double vn = rms(L);
+        CHECK(vn > 1e-4 && vn < 0.03, "vinyl surface noise level %.5f", vn);
+        CHECK(bright(L) < 0.15, "vinyl noise too bright (%.3f)", bright(L));
+        run(silence, colour(kColourCassette, 4, 3, 3, 2), L, R);
+        const double cn = rms(L);
+        CHECK(cn > 1e-5 && cn < 0.01, "cassette hiss level %.5f", cn);
+        CHECK(bright(L) < 0.35, "cassette hiss too bright (%.3f)", bright(L));
+        run(silence, colour(kColourCassette, 4, 3, 0, 2), L, R);
+        CHECK(rms(L) < 1e-5, "cassette without hiss is not silent (%.6f)", rms(L));
+        run(silence, colour(kColourVinyl, 0, 0, 3, 0), L, R);
+        CHECK(rms(L) < 1e-5, "vinyl without noise is not silent (%.6f)", rms(L));
+        for (int type : { (int)kColourCassette, (int)kColourVinyl, (int)kColourLofi })
+        {
+            run(loop, colour(type), L, R);
+            const double ratio = rms(L) / rms(loop.l);
+            CHECK(finite(L) && ratio > 0.7 && ratio < 1.4, "%s default: level x%.2f", colourInfo(type).name, ratio);
+            printf("master fx: %s default level x%.2f\n", colourInfo(type).name, ratio);
+        }
+        // lo-fi at its lowest rate: the top end is gone
+        run(loop, colour(kColourLofi, 10, 0, 0, 10), L, R);
+        CHECK(bright(L) < bright(loop.l) * 0.5, "lo-fi rate 10 keeps the top (%.3f vs %.3f)", bright(L), bright(loop.l));
+    }
+
+    // 5c. the duck acts at the end of the chain: with what the duck took added back to its
+    // detector, the glue squeezes exactly as it does on the mix without the duck (so it never
+    // pumps back up into the dips); without it (the old order) the glue lets go in every dip
+    {
+        const float S = kSr * 60.0f / 124.0f / 4.0f;
+        const int n = (int)(16 * 4 * S);
+        std::vector<float> kick(n), pad(n);
+        for (int i = 0; i < n; i++)
+        {
+            const float t = (float)(i % (int)(4 * S)) / kSr; // a kick every beat
+            kick[i] = 0.8f * expf(-t * 18.0f) * sinf(2 * kPi * 55.0f * t);
+            pad[i] = 0.45f * sinf(2 * kPi * 220.0f * i / kSr) + 0.2f * sinf(2 * kPi * 331.0f * i / kSr);
+        }
+        Settings s;
+        s.glue = 8;
+        s.duckTrack = 0;
+        s.duckDepth = 8;
+        s.duckRelease = 2;
+        double diffNew = 0, diffOld = 0, grSum = 0;
+        for (int mode = 0; mode < 3; mode++)
+        {
+            // 0: no duck (the reference), 1: duck + what it took to the detector, 2: duck alone
+            g_mem.assign(Engine::kMemoryBytes, 0);
+            Engine* e = new Engine();
+            e->attach(g_mem.data());
+            Settings m = s;
+            m.duckOn = mode != 0;
+            e->setSettings(m);
+            float duck = 1.0f;
+            static std::vector<float> grRef;
+            if (mode == 0)
+                grRef.clear();
+            int blk = 0;
+            for (int pos = 0; pos + 128 <= n; pos += 128, blk++)
+            {
+                float l[128], r[128], al[128], ar[128];
+                if (pos % (int)(4 * S) < 128)
+                    e->noteStarted(0);
+                for (int i = 0; i < 128; i++)
+                {
+                    const float rest = pad[pos + i] * (mode == 0 ? 1.0f : duck);
+                    l[i] = r[i] = kick[pos + i] + rest;
+                    al[i] = ar[i] = pad[pos + i] * (1.0f - duck);
+                }
+                duck = e->duckBlock(128, 124.0f);
+                if (mode == 0)
+                    duck = 1.0f;
+                e->process(l, r, 128, mode == 1 ? al : nullptr, mode == 1 ? ar : nullptr);
+                const float gr = e->glueReduction();
+                if (mode == 0)
+                {
+                    grRef.push_back(gr);
+                    grSum += gr;
+                }
+                else if (blk < (int)grRef.size())
+                    (mode == 1 ? diffNew : diffOld) += fabs(gr - grRef[blk]);
+            }
+            delete e;
+        }
+        CHECK(grSum > 10.0, "the glue did not squeeze the test mix (%.1f)", grSum);
+        CHECK(diffNew < 0.02 * grSum, "duck at the end: the glue moves differently (%.2f of %.2f)", diffNew, grSum);
+        CHECK(diffOld > 0.1 * grSum, "the old order did not change the glue? (%.2f of %.2f)", diffOld, grSum);
+        printf("master fx: duck at the end of the chain: glue difference %.3f dB-blocks (old order %.1f)\n", diffNew, diffOld);
     }
 
     // 6. the duck: down on the kick track's notes only, back by the release

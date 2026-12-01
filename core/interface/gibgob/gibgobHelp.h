@@ -168,18 +168,19 @@ static const char* const kHelpPerform[] = {
 };
 
 static const char* const kHelpMasterFx[] = {
-    "D-pad: pick a setting   +/-: change it",
-    "Big +/-: bigger steps",
-    "Top 1: edit the song's settings",
-    "Top 2: edit this pattern's own",
-    "  (the first change makes them its own)",
-    "Top 3: pattern back to the song's",
-    "Duck: every track but the kick track dips",
-    "  on each kick note (depth, release, shape)",
-    "Glue: amount + preset before the limiter:",
-    "  Hip hop / Garage / Jungle / Clean",
-    "Colour 1, 2: Cassette, Vinyl, Lo-fi, Width",
-    "Master: back to the first Master page",
+    "Top 1-8: Master Colour Glue EQ Space",
+    "  Mixer Levels Scene (the order sound goes)",
+    "D-pad: pick a value   +/-: change it (big: more)",
+    "Delete: back to its start value",
+    "Middle: next in a list / do an action",
+    "Colour buttons: the 4 boxes at the top",
+    "Chain: mix > CHIMP > colour 1 > colour 2 >",
+    "  glue > duck > limiter > EQ, bass, stereo",
+    "Duck: acts last (the glue never fights it)",
+    "Colour, glue, duck: the song's or a pattern's",
+    "Shift+1: song FX  Shift+2: this pattern's",
+    "Shift+3: pattern back to the song's",
+    "Shift+4: init FX   Shift+8: back",
     "Button 1: main sequencer   Play: play/stop",
 };
 

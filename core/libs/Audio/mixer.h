@@ -105,45 +105,88 @@ class AudioMixer : public AUDIO_MIXER_PARENT
 };
 
 #ifdef AUDIO_NULL_IS_SILENCE
-// GibGob OS: the tracks mixer with the kick duck. Every input not in the
-// exempt mask is scaled by the duck gain (on top of its own gain, which holds
-// the panning), ramped over the block like any gain change.
+// GibGob OS: the tracks mixer with the kick duck. The inputs in the exempt mask (the kick
+// track's) are summed apart from the rest; the output is kick + duck * rest, the duck ramped
+// over the block. What the duck took away ((1 - duck) * rest) is kept for the master glue,
+// whose detector adds it back: the glue then works as if the duck came after it (a gain is a
+// gain), so it never pumps back up into the dips. Without a duck: the plain mixer.
 extern volatile int32_t g_gibgobDuckQ16;   // 65536 = no duck
 extern volatile uint32_t g_gibgobDuckExempt; // inputs left alone (the kick track's)
+extern float g_gibgobDuckAway[2][AUDIO_BLOCK_SAMPLES]; // per output channel, -1..1 scale
+extern volatile bool g_gibgobDuckAwayOn[2];
 
 template<int mixerSize>
 class AudioMixerDuck : public AudioMixer<mixerSize>
 {
   public:
-    AudioMixerDuck()
-    {
-        for (int i = 0; i < mixerSize; i++)
-            effPrev[i] = (int32_t)AudioMixer<mixerSize>::kUnityGain;
-    }
+    void setDuckChannel(int c) { duckChannel = c & 1; }
     AUDIO_CORE_RAM virtual void update(void)
     {
         const int32_t duck = g_gibgobDuckQ16;
-        const uint32_t exempt = g_gibgobDuckExempt;
-        for (int i = 0; i < mixerSize; i++)
+        const int32_t from = duckPrev;
+        duckPrev = duck;
+        if (duck >= 65536 && from >= 65536)
         {
-            const int32_t base = this->multiplier[i];
-            eff[i] = (((exempt >> i) & 1) || duck >= 65536) ? base : (int32_t)(((int64_t)base * duck) >> 16);
+            g_gibgobDuckAwayOn[duckChannel] = false;
+            this->mix(mixerSize, this->multiplier, this->previousMultiplier, this->saturationType);
+            return;
         }
-        this->mix(mixerSize, eff, effPrev, this->saturationType);
-        // the mixer's own gains have been reached (the ramp ran on eff)
-        for (int i = 0; i < mixerSize; i++)
-            this->previousMultiplier[i] = this->multiplier[i];
+        const uint32_t exempt = g_gibgobDuckExempt;
+        int32_t kick[AUDIO_BLOCK_SAMPLES], rest[AUDIO_BLOCK_SAMPLES];
+        bool anyKick = false, anyRest = false;
+        for (int ch = 0; ch < mixerSize; ch++)
+        {
+            audio_block_t* block = this->receiveReadOnly(ch);
+            if (block == nullptr)
+            {
+                this->previousMultiplier[ch] = this->multiplier[ch];
+                continue;
+            }
+            if (this->multiplier[ch] == 0 && this->previousMultiplier[ch] == 0)
+            {
+                this->release(block);
+                continue;
+            }
+            const bool isKick = ((exempt >> ch) & 1) != 0;
+            int32_t* dst = isKick ? kick : rest;
+            bool& any = isKick ? anyKick : anyRest;
+            if (any)
+                applyGainThenAdd(dst, block->data, this->multiplier[ch], this->previousMultiplier[ch]);
+            else
+                applyGainAndCopy(dst, block->data, this->multiplier[ch], this->previousMultiplier[ch]);
+            any = true;
+            this->release(block);
+        }
+        float* away = g_gibgobDuckAway[duckChannel];
+        if (!anyKick && !anyRest)
+        {
+            g_gibgobDuckAwayOn[duckChannel] = false;
+            return;
+        }
+        audio_block_t* out = this->allocate();
+        if (out == nullptr)
+        {
+            g_gibgobDuckAwayOn[duckChannel] = false;
+            return;
+        }
+        const int32_t step = (duck - from) / AUDIO_BLOCK_SAMPLES;
+        int32_t d = from;
+        for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++, d += step)
+        {
+            const int32_t r = anyRest ? rest[i] : 0;
+            const int32_t kept = (int32_t)(((int64_t)r * d) >> 16);
+            kick[i] = (anyKick ? kick[i] : 0) + kept;
+            away[i] = (float)(r - kept) * (1.0f / 32768.0f);
+        }
+        ::saturate(out->data, kick, this->saturationType);
+        g_gibgobDuckAwayOn[duckChannel] = anyRest;
+        this->transmit(out);
+        this->release(out);
     }
-#ifdef AUDIO_NULL_IS_SILENCE
-    bool isInputSilenced(unsigned int channel) const override
-    {
-        return channel < mixerSize && this->multiplier[channel] == 0 && effPrev[channel] == 0;
-    }
-#endif
 
   private:
-    int32_t eff[mixerSize];
-    int32_t effPrev[mixerSize];
+    int32_t duckPrev = 65536;
+    int duckChannel = 0;
 };
 #endif
 

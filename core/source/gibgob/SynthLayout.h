@@ -125,6 +125,8 @@ struct SynthModel
     bool valid; // the synth has the GibGob layout
     char theme[12]; // the GibGob section's name: "Jungle" picks the night jungle look
     PageModel page[kPageCount];
+    // every page as plain columns (no Main / Patch / LFO layouts by page): the master screen
+    bool plain;
     // Main page (set by the screen, not from the synth): the engine list
     uint8_t engineCount;
     uint8_t engineFirst; // first row shown

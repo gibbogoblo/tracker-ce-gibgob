@@ -85,7 +85,7 @@ const hModule Interface::modules[modulesCount] = {
     &pianoRoll,         // 14  GibGob OS piano roll
     &gibgobPages,       // 15  GibGob OS track / chord palette pages
     &drumSeq,           // 16  GibGob OS drum track sequencer
-    &gibgobMasterFx,    // 17  GibGob OS Master FX page (4th Master page)
+    &gibgobMasterFx,    // 17  GibGob OS master screen (replaces the stock master pages)
     &gibgobSynth,       // 18  GibGob OS synth editor (synths with the GibGob layout)
     &gibgobLibrary,     // 19  GibGob OS sample library (track assign)
     &gibgobSong,        // 20  GibGob OS song mode (the song as clips)
@@ -96,7 +96,7 @@ const hModule Interface::modules[modulesCount] = {
 const uint8_t Interface::modulesButtonsCount = 11;
 const uint32_t Interface::modulesButtons[modulesButtonsCount][3] = {
     { interfaceButtonPerformance, 9, 0 },
-    { interfaceButtonMaster, 12, 0 },
+    { interfaceButtonMaster, 17, 0 }, // GibGob OS: the master screen (all the master in 8 pages)
     { interfaceButtonParams, 5, mtInstEditModeParams },
     { interfaceButtonFile, 0, 0 },
     { interfaceButtonPattern, 13, 0 }, // GibGob OS: Pattern opens the main grid
@@ -649,7 +649,7 @@ bool Interface::isPerformanceModeScreenActive()
 
 bool Interface::isMasterScreenActive()
 {
-    return isOnScreenModule(&masterParams);
+    return isOnScreenModule(&masterParams) || isOnScreenModule(&gibgobMasterFx);
 }
 
 bool Interface::isInstrumentParamsScreenActive()
