@@ -79,6 +79,11 @@ const Look kLooks[kLookCount] = {
     { 0x121218, 0x1A1A22, 0x5F53B8, 0x22222B, 0x2E2A4A, 0x0D0D12, 0x30303A, 0x8F86E0, 0x5F53B8, 0x101418, 0xE6E9EC,
       0x8A949C, 0x101418, 0x3A3A45, 0xFFFFFF, 0x585764, 0xFFB347, 0x8F86E0, 0x53B886, 0xB8AA53, 0x7B6FD6, 0x5AC8FA,
       { 0x5F53B8, 0x5AC8FA, 0x53B886, 0xFFB347 }, 0xE6E9EC },
+    // ACID (HOWLER): acid house. Warehouse black, a smiley-yellow chrome header, acid-green edges
+    // and lit values, a yellow cursor and hot pink for what is held
+    { 0x050505, 0x101210, 0x9EE000, 0x171A14, 0x2C3A06, 0x040404, 0x1C2410, 0xFFF06A, 0xFFD400, 0x111111, 0xFFFFFF,
+      0xC2CFA4, 0x000000, 0x2A2C26, 0xFFE600, 0x6FA800, 0xFF2D95, 0xC6FF00, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
+      { 0xC6FF00, 0xFFE600, 0xFF2D95, 0x3DD6FF }, 0xE8FFB0 },
 };
 const Look* L = &kLooks[0];
 
@@ -217,6 +222,51 @@ void drawLookDecor(const SynthView& v)
         draw::dots(heart, 1);
         return;
     }
+    if (v.look == kLookAcid)
+    {
+        // an acid-green rule under the header with a resonant squelch running along it (a decaying
+        // wiggle, as the 303's filter rings), and the yellow smiley between the title and the boxes
+        draw::color(0x9EE000);
+        draw::rect(0, 29, kScreenW - 1, 30);
+        if (v.shift)
+            return;
+        {
+            int16_t xy[2 * 41];
+            for (int k = 0; k <= 40; k++)
+            {
+                static const int8_t kSq[10] = { 0, 4, 6, 4, 0, -4, -6, -4, 0, 2 };
+                const int amp = 10 - (k % 10); // each burst rings down
+                xy[2 * k] = (int16_t)(k * 20 > kScreenW - 1 ? kScreenW - 1 : k * 20);
+                xy[2 * k + 1] = (int16_t)(36 + kSq[k % 10] * amp / 10);
+            }
+            draw::alpha(150);
+            draw::color(0xC6FF00);
+            draw::lineWidth(24);
+            draw::lineStrip(xy, 41);
+            draw::alpha(255);
+        }
+        const int16_t cx = 282, cy = 49;
+        const int16_t face[3] = { cx, cy, 17 };
+        draw::color(0x000000);
+        const int16_t rim[3] = { cx, cy, 19 };
+        draw::dots(rim, 1);
+        draw::color(0xFFE600);
+        draw::dots(face, 1);
+        const int16_t eyes[6] = { (int16_t)(cx - 6), (int16_t)(cy - 5), 3, (int16_t)(cx + 6), (int16_t)(cy - 5), 3 };
+        draw::color(0x000000);
+        draw::dots(eyes, 2);
+        static const int8_t kSmile[7][2] = { { -10, 2 }, { -7, 7 }, { -3, 10 }, { 0, 11 }, { 3, 10 }, { 7, 7 }, { 10, 2 } };
+        int16_t sm[14];
+        for (int k = 0; k < 7; k++)
+        {
+            sm[2 * k] = (int16_t)(cx + kSmile[k][0]);
+            sm[2 * k + 1] = (int16_t)(cy + kSmile[k][1]);
+        }
+        draw::lineWidth(40);
+        draw::lineStrip(sm, 7);
+        draw::lineWidth(16);
+        return;
+    }
     if (v.look == kLookSeq)
     {
         // under the header, the wavy edge of the main sequencer's selected row, in the track's colour
@@ -244,6 +294,17 @@ void drawLookDecor(const SynthView& v)
 // on the header bar, under its text: the red look's racing stripes (white and black)
 void drawLookHeader(const SynthView& v)
 {
+    if (v.look == kLookAcid)
+    {
+        // a strip of warehouse-flyer checks on the yellow chrome
+        for (int k = 0; k < 6; k++)
+        {
+            const int x1 = 356 + k * 12;
+            draw::color(0x000000);
+            draw::rect(x1, k & 1 ? 3 : 14, x1 + 11, k & 1 ? 13 : 24);
+        }
+        return;
+    }
     if (v.look == kLookChurch)
     {
         // three arched windows of stained glass on the gold chrome
