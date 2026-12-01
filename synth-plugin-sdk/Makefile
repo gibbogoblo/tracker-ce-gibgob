@@ -38,7 +38,7 @@ LDFLAGS       := -nostartfiles --specs=nano.specs \
                  -Wl,--wrap=malloc -Wl,--wrap=free -Wl,--wrap=calloc \
                  -Wl,--wrap=_malloc_r -Wl,--wrap=_free_r -Wl,--wrap=_calloc_r
 
-all: $(BUILD_DIR)/CHIP.psyn $(BUILD_DIR)/MRPH.psyn $(BUILD_DIR)/LILI.psyn $(BUILD_DIR)/GORILLA.psyn $(BUILD_DIR)/CHILL.psyn $(BUILD_DIR)/GIBB.psyn $(BUILD_DIR)/HOWL.psyn $(BUILD_DIR)/MAND.psyn
+all: $(BUILD_DIR)/CHIP.psyn $(BUILD_DIR)/MRPH.psyn $(BUILD_DIR)/LILI.psyn $(BUILD_DIR)/GORILLA.psyn $(BUILD_DIR)/CHILL.psyn $(BUILD_DIR)/GIBB.psyn $(BUILD_DIR)/HOWL.psyn $(BUILD_DIR)/MAND.psyn $(BUILD_DIR)/MANX.psyn
 
 $(BUILD_DIR)/CHIP.elf: $(SDK_DIR)/engines/chip.cpp $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
 	@mkdir -p $(BUILD_DIR)
@@ -300,6 +300,40 @@ mand-plugin-test:
 		$(SDK_DIR)/engines/mandrill/plugin_harness.cpp -o $(BUILD_DIR)/mand_plugin_harness
 	GARBAGE=1 $(BUILD_DIR)/mand_plugin_harness
 
+# ---- MANDRILL X (GibGob OS): aggressive metal (sync source, dispersive waveguide, scream, destroy), the hazard look ----
+$(BUILD_DIR)/MANX.elf: $(SDK_DIR)/engines/mandrillx.cpp $(SDK_DIR)/engines/mandrillx/mandrillx_dsp.h $(SDK_DIR)/engines/morphangutan/morph_dsp.h $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -I$(SDK_DIR)/engines $< $(LDFLAGS) $(PSYN_EXTRA_LDFLAGS) -o $@
+
+$(BUILD_DIR)/MANX.psyn: $(BUILD_DIR)/MANX.elf $(SDK_DIR)/tools/psyn_builder.py
+	$(PYTHON) $(SDK_DIR)/tools/psyn_builder.py \
+		--elf $< \
+		--out $@ \
+		--code-name "MANX" \
+		--display-name "MANDRILL X" \
+		--patch-folder "MANDRILLX" \
+		--type-id-wave 67 \
+		--type-id-play-tracker 67 \
+		--default-voices 3 \
+		--max-voices 4 \
+		--output-channels 2 \
+		--renders-aux 0 \
+		--has-sample-slots 0 \
+		--supports-idle-sleep 1 \
+		--has-voice-tick-idle 0
+
+manx-test:
+	@mkdir -p $(BUILD_DIR)/manx_previews
+	$(HOSTCXX) -O2 -std=c++20 -Wall -I$(SDK_DIR)/engines $(SDK_DIR)/engines/mandrillx/mandrillx_test.cpp -o $(BUILD_DIR)/manx_test
+	$(BUILD_DIR)/manx_test $(BUILD_DIR)/manx_previews
+
+manx-plugin-test:
+	@mkdir -p $(BUILD_DIR)
+	$(HOSTCXX) -std=c++20 -includecstdint -O3 -ffast-math -fno-exceptions -DPRODUCT=WAVE -DPRODUCT_WAVE \
+		-D__dso_handle=psyn_test_dso_handle -D__cxa_atexit=psyn_test_cxa_atexit $(GRAIN_HOST_INC) \
+		$(SDK_DIR)/engines/mandrillx/plugin_harness.cpp -o $(BUILD_DIR)/manx_plugin_harness
+	GARBAGE=1 $(BUILD_DIR)/manx_plugin_harness
+
 # ---- hardware test builds of MORPHANGUTAN (to find what the Tracker dislikes) ----
 # TA: mono, no FX   TB: stereo, no FX   TC: sine test tone, mono, no FX   TD: full, automatic ID
 MORPH_TEST_FLAGS_TA := -DMORPH_MONO -DMORPH_NO_FX
@@ -341,4 +375,4 @@ morph-previews:
 clean:
 	rm -rf $(BUILD_DIR)
 
-.PHONY: all clean morph-test morph-previews morph-hwtest grain-test grain-plugin-test chill-test chill-plugin-test chill-previews organ-test organ-plugin-test howl-test howl-plugin-test mand-test mand-plugin-test
+.PHONY: all clean morph-test morph-previews morph-hwtest grain-test grain-plugin-test chill-test chill-plugin-test chill-previews organ-test organ-plugin-test howl-test howl-plugin-test mand-test mand-plugin-test manx-test manx-plugin-test

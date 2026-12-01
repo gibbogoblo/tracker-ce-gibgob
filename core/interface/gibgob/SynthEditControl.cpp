@@ -89,6 +89,11 @@ const Look kLooks[kLookCount] = {
     { 0x060609, 0x111218, 0xB8C2D6, 0x1A1C24, 0x2E2440, 0x050508, 0x22242E, 0xFFFFFF, 0x9AA3B5, 0x0C0E14, 0xFFFFFF,
       0xB9BED0, 0x000000, 0x2A2C36, 0x6FF6FF, 0x8A90A6, 0xFF3FB4, 0xDDE3F0, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
       { 0xDDE3F0, 0xFF3FB4, 0x6FF6FF, 0xC9A7FF }, 0xE6EAF5 },
+    // HAZARD (MANDRILL X): a warning sign. Soot black, a warning-yellow header, rust edges,
+    // an alarm-red cursor, yellow for what is lit
+    { 0x070604, 0x14110C, 0xD9731A, 0x1C1812, 0x3E1E08, 0x050403, 0x2A2216, 0xFFE34D, 0xF2C200, 0x110D00, 0xFFFFFF,
+      0xD8C8A8, 0x000000, 0x2E281E, 0xFF3B1F, 0xA0521A, 0xFF3B1F, 0xFFD400, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
+      { 0xFFD400, 0xFF3B1F, 0xD9731A, 0xE8E2D0 }, 0xFFE9B0 },
 };
 const Look* L = &kLooks[0];
 
@@ -227,6 +232,40 @@ void drawLookDecor(const SynthView& v)
         draw::dots(heart, 1);
         return;
     }
+    if (v.look == kLookHazard)
+    {
+        // hazard stripes under the header (yellow and black, slanted), a warning sign between the
+        // title and the boxes
+        draw::color(0xF2C200);
+        draw::rect(0, 29, kScreenW - 1, 33);
+        if (v.shift)
+            return; // (the Shift wash would hide the rest anyway, and its room is needed)
+        // (a few wide stripes: the display list has little room on the busiest pages)
+        draw::color(0x000000);
+        draw::lineWidth(150);
+        for (int k = 0; k < 6; k++) // (the last at x 666 .. 672: inside the screen)
+        {
+            const int16_t xy[4] = { (int16_t)(6 + k * 132), 34, (int16_t)(12 + k * 132), 28 };
+            draw::lineStrip(xy, 2);
+        }
+        draw::lineWidth(16);
+        const int16_t cx = 282, cy = 50;
+        const int16_t tri[8] = { cx, (int16_t)(cy - 15), (int16_t)(cx + 16), (int16_t)(cy + 12), (int16_t)(cx - 16),
+                                 (int16_t)(cy + 12), cx, (int16_t)(cy - 15) };
+        draw::color(0xFFD400);
+        draw::lineWidth(70);
+        draw::lineStrip(tri, 4);
+        draw::rect(cx - 9, cy - 2, cx + 9, cy + 10);
+        draw::rect(cx - 4, cy - 9, cx + 4, cy - 2);
+        draw::color(0x000000);
+        draw::lineWidth(32);
+        const int16_t bang[4] = { cx, (int16_t)(cy - 7), cx, (int16_t)(cy + 3) };
+        draw::lineStrip(bang, 2);
+        const int16_t dot[3] = { cx, (int16_t)(cy + 8), 2 };
+        draw::dots(dot, 1);
+        draw::lineWidth(16);
+        return;
+    }
     if (v.look == kLookChrome)
     {
         // a steel rule under the header with an iridescent sheen along it (pink to cyan to lilac),
@@ -336,6 +375,21 @@ void drawLookDecor(const SynthView& v)
 // on the header bar, under its text: the red look's racing stripes (white and black)
 void drawLookHeader(const SynthView& v)
 {
+    if (v.look == kLookHazard)
+    {
+        // a block of hazard stripes on the yellow chrome
+        draw::color(0x000000);
+        draw::rect(352, 4, 432, 24);
+        draw::color(0xF2C200);
+        draw::lineWidth(56);
+        for (int k = 0; k < 6; k++)
+        {
+            const int16_t xy[4] = { (int16_t)(350 + k * 15), 24, (int16_t)(362 + k * 15), 4 };
+            draw::lineStrip(xy, 2);
+        }
+        draw::lineWidth(16);
+        return;
+    }
     if (v.look == kLookChrome)
     {
         // three iridescent bars on the silver chrome
