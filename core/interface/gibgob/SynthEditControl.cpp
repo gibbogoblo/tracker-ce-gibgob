@@ -94,6 +94,11 @@ const Look kLooks[kLookCount] = {
     { 0x070604, 0x14110C, 0xD9731A, 0x1C1812, 0x3E1E08, 0x050403, 0x2A2216, 0xFFE34D, 0xF2C200, 0x110D00, 0xFFFFFF,
       0xD8C8A8, 0x000000, 0x2E281E, 0xFF3B1F, 0xA0521A, 0xFF3B1F, 0xFFD400, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
       { 0xFFD400, 0xFF3B1F, 0xD9731A, 0xE8E2D0 }, 0xFFE9B0 },
+    // PRISM (MANDRILL W): a hologram. Deep indigo, an ice-violet header, violet edges, an electric
+    // cyan cursor, lime for what is lit, hot coral for what is held
+    { 0x06041A, 0x110C2C, 0x8F5CFF, 0x19123A, 0x2A1460, 0x04031A, 0x231A4C, 0xF2E8FF, 0xA98BFF, 0x10062E, 0xFFFFFF,
+      0xC4B8F0, 0x000000, 0x2A2250, 0x3DF5FF, 0x7A4DE0, 0xFF5A7A, 0xB8FF3D, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
+      { 0x8F5CFF, 0x3DF5FF, 0xB8FF3D, 0xFF5A7A }, 0xE8E0FF },
 };
 const Look* L = &kLooks[0];
 
@@ -230,6 +235,45 @@ void drawLookDecor(const SynthView& v)
         const int16_t heart[3] = { cx, cy, 4 };
         draw::color(0xFFF4D0);
         draw::dots(heart, 1);
+        return;
+    }
+    if (v.look == kLookPrism)
+    {
+        // a violet rule under the header with a spectrum running along it (violet, cyan, lime, coral),
+        // and a little wavetable between the title and the boxes: frames stacked back to front,
+        // their shape morphing from a sine to a sharp saw
+        draw::color(0x8F5CFF);
+        draw::rect(0, 29, kScreenW - 1, 30);
+        if (v.shift)
+            return;
+        static const uint32_t kSpec[4] = { 0x8F5CFF, 0x3DF5FF, 0xB8FF3D, 0xFF5A7A };
+        draw::alpha(140);
+        for (int k = 0; k < 4; k++)
+        {
+            draw::color(kSpec[k]);
+            draw::rect(k * 200, 31, k * 200 + 199, 32);
+        }
+        draw::alpha(255);
+        // four frames of nine points (back ones up and to the right, fainter)
+        static const int8_t kFrame[4][9] = { { 0, -5, -7, -5, 0, 5, 7, 5, 0 },
+                                             { 0, -6, -7, -4, 1, 5, 7, 4, 0 },
+                                             { 0, -7, -6, -2, 3, 6, 6, 2, 0 },
+                                             { 0, -8, -4, 0, 4, 8, -8, -4, 0 } };
+        static const uint32_t kFrameCol[4] = { 0x3A2A80, 0x5A3FC0, 0x3DB8FF, 0x3DF5FF };
+        draw::lineWidth(20);
+        for (int f = 0; f < 4; f++)
+        {
+            const int ox = 282 - 22 + (3 - f) * 4, oy = 49 - (3 - f) * 4;
+            int16_t xy[18];
+            for (int k = 0; k < 9; k++)
+            {
+                xy[2 * k] = (int16_t)(ox + k * 5);
+                xy[2 * k + 1] = (int16_t)(oy + kFrame[f][k]);
+            }
+            draw::color(kFrameCol[f]);
+            draw::lineStrip(xy, 9);
+        }
+        draw::lineWidth(16);
         return;
     }
     if (v.look == kLookHazard)
@@ -375,6 +419,17 @@ void drawLookDecor(const SynthView& v)
 // on the header bar, under its text: the red look's racing stripes (white and black)
 void drawLookHeader(const SynthView& v)
 {
+    if (v.look == kLookPrism)
+    {
+        // a holographic strip on the header: four bars from violet to coral
+        static const uint32_t kSpec[4] = { 0x8F5CFF, 0x3DF5FF, 0xB8FF3D, 0xFF5A7A };
+        for (int k = 0; k < 4; k++)
+        {
+            draw::color(kSpec[k]);
+            draw::rect(356 + k * 19, 6, 370 + k * 19, 22);
+        }
+        return;
+    }
     if (v.look == kLookHazard)
     {
         // a block of hazard stripes on the yellow chrome
