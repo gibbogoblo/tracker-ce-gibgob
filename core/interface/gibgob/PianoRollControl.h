@@ -3,6 +3,7 @@
 
 #include "displayControls.h"
 #include "gibgob/MelodicTrack.h"
+#include "gibgob/Automation.h"
 #include "gibgob/gibgobUi.h"
 #include "mtSequencer.h"
 
@@ -46,6 +47,32 @@ struct PickerView
     int keys = 36;
     int cursor = 48;
     uint8_t mask[16] = { 0 }; // picked pitches, one bit each
+};
+
+// The automation view (hold Menu): one lane of the track's synth parameters at a time.
+// (Plain data, kept in external RAM by the piano roll.)
+static constexpr int kAutoMaxPick = 128; // parameters listed in the picker
+static constexpr int kAutoPickRows = 9;  // picker rows on screen
+struct AutoView
+{
+    bool synth;           // the track plays a synth (else: a note says so)
+    int laneCount;        // the track's lanes in this pattern (0..7)
+    int laneSel;          // the one shown
+    bool hasLane;
+    automation::Lane lane; // (a copy of it)
+    int base;             // the sound's own value 0..255 (the dashed line), -1: none
+    int cursorStep;
+    int onKey;            // keyframe under the cursor, -1
+    int segment;          // slope under the cursor (keyframe it starts at), -1
+    char paramName[40];
+    char valueText[24];   // the value at the cursor, as the knob shows it
+    // the parameter picker (top 8 = a new lane, the shown lane's button again = change it)
+    bool picking;
+    bool pickReplace;
+    int pickCount, pickCursor, pickFirst;
+    uint16_t pickParam[kAutoMaxPick];
+    uint8_t pickUsed[kAutoMaxPick]; // already a lane on this track
+    char pickName[kAutoMaxPick][28];
 };
 
 // Everything the piano roll needs to draw one frame.
@@ -97,6 +124,7 @@ struct PianoRollView
     int selectedParam = 0;
 
     BottomBar bar;
+    const AutoView* autoView = nullptr; // set: the automation view instead of the notes
     HelpView help;
     PianoMenuView menu;
     PickerView picker;

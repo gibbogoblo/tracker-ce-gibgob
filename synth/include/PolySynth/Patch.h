@@ -293,6 +293,20 @@ class Patch : private boost::noncopyable
                                optional_paramvalue_t value,
                                ParamChangeSource source) = 0;
 
+    /**
+     * GibGob OS automation: replaces the param's own value (edit-mapped, [0, 1]) for the sound
+     * and macros, without changing the patch (nothing is saved, the editor still shows the
+     * patch's own value). nullopt gives the param back its own value. Audio safe.
+     */
+    virtual void setAutomationEditMapped(int /*paramId*/, tiny_optional<float> /*value*/) {}
+    // every automated param back to its own value
+    virtual void clearAutomation() {}
+    // the param's value for an edit-mapped position [0, 1] (as its knob maps it)
+    [[nodiscard]] virtual paramvalue_t editMappedToValue(int /*paramId*/, float mapped) const
+    {
+        return static_cast<paramvalue_t>(mapped);
+    }
+
     virtual void subscribeParamUpdates(std::weak_ptr<ParamChangeListener> listener) = 0;
     virtual void unsubscribeParamUpdates(const ParamChangeListener& listener) = 0;
 

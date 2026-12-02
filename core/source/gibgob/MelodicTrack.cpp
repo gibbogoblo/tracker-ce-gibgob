@@ -1,4 +1,5 @@
 #include "gibgob/MelodicTrack.h"
+#include "gibgob/Automation.h"
 
 #include "interruptsControl.h"
 #include "mtAudioEngine.h"
@@ -2326,6 +2327,7 @@ AUDIO_CORE_RAM void playMicroStep(int track, int tickInPattern, int patternTicks
         st.pass++; // round again
     if (g_trackTickHook != nullptr)
         g_trackTickHook(track, tick, trackTicks);
+    automation::tick(mtProject.values.actualPattern, track, tick); // the track's automation lanes
 
     // 1. count down / release sounding notes and held arp notes
     for (auto& a : st.notes)
@@ -2579,6 +2581,7 @@ void stopTrack(int track)
 void stopAll()
 {
     ensureInit();
+    automation::stop(); // automated parameters back to the sounds' own values
     for (int t = 0; t < kTracks; t++)
     {
         stopTrack(t);

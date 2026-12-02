@@ -17,7 +17,7 @@ struct strInstrument { uint8_t isActive; uint8_t volume = 50; struct { char file
 struct strMtProject
 {
     strInstrument instrument[kSampleInstrumentsCount];
-    struct { uint8_t trackMute[8]; char TrackNames[8][21]; uint8_t lastUsedInstrument; struct { uint8_t reserved[7]; } midiInstrument[16]; } values;
+    struct { uint8_t trackMute[8]; char TrackNames[8][21]; uint8_t lastUsedInstrument; struct { uint8_t reserved[7]; } midiInstrument[16]; uint8_t actualPattern; } values;
     struct { uint8_t playlist[255]; uint8_t playlistPos; } song;
 };
 extern strMtProject mtProject;

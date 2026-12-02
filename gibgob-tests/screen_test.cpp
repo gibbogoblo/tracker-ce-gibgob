@@ -653,6 +653,48 @@ int main()
             prop.data = &pv;
         }
         {
+            // the automation view (hold Menu): a full lane of 32 keyframes, a slope lit; then the picker
+            static AutoView av;
+            memset(&av, 0, sizeof(av));
+            av.synth = true; av.hasLane = true; av.laneCount = 7; av.laneSel = 2; av.base = 120;
+            av.lane.pattern = 1; av.lane.track = 1; av.lane.paramId = 3; av.lane.count = automation::kMaxKeys;
+            for (int k = 0; k < automation::kMaxKeys; k++)
+            {
+                av.lane.keys[k].step = (uint8_t)(k * 2);
+                av.lane.keys[k].value = (uint8_t)((k * 97) % 256);
+                av.lane.keys[k].curve = (int8_t)((k % 5) * 40 - 80);
+            }
+            av.cursorStep = 3; av.segment = 1; av.onKey = -1;
+            snprintf(av.paramName, sizeof(av.paramName), "Filter: Cutoff");
+            snprintf(av.valueText, sizeof(av.valueText), "12.5 kHz");
+            PianoRollView aw = pv; aw.autoView = &av;
+            prop.data = &aw; PianoRollControl ac(&prop);
+            char an[48]; snprintf(an, 48, "automation, %d steps, full", aw.stepsVisible);
+            if (zoom == 0 && getenv("AUTO_SVG"))
+            {
+                g_svg = fopen(getenv("AUTO_SVG"), "w");
+                fprintf(g_svg, "<svg xmlns='http://www.w3.org/2000/svg' width='800' height='480'><rect width='800' height='480' fill='#000'/>\n");
+                PianoRollView aw2 = aw; aw2.shift = false; av.segment = 1;
+                prop.data = &aw2; PianoRollControl ac2(&prop);
+                render(ac2, "automation (svg)", kLimit, false);
+                fprintf(g_svg, "</svg>\n");
+                fclose(g_svg); g_svg = nullptr;
+                prop.data = &aw;
+            }
+            render(ac, an, kLimit);
+            av.picking = true; av.pickCount = kAutoMaxPick; av.pickCursor = 40; av.pickFirst = 36;
+            for (int i = 0; i < kAutoMaxPick; i++) { snprintf(av.pickName[i], sizeof(av.pickName[i]), "Filter Env: Amount %d", i); av.pickUsed[i] = i % 3 == 0; }
+            snprintf(an, 48, "automation + picker, %d steps", aw.stepsVisible);
+            render(ac, an, kLimit);
+            av.picking = false; av.hasLane = false;
+            snprintf(an, 48, "automation, no lane, %d steps", aw.stepsVisible);
+            render(ac, an, kLimit);
+            av.synth = false;
+            snprintf(an, 48, "automation, not a synth, %d steps", aw.stepsVisible);
+            render(ac, an, kLimit);
+            prop.data = &pv;
+        }
+        {
             // slice editor: 48 slice rows, labels and button markers
             PianoRollView sv = pv; sv.sliceCount = 48; sv.topPitch = 24 + 47; sv.cursorPitch = 40;
             for (int b = 0; b < 8; b++) sv.sliceButton[b] = (int8_t)(b * 6);
@@ -1061,6 +1103,7 @@ int main()
             // every other help list fits too
             struct H { const char* name; const char* const* lines; int count; };
             const H lists[] = { { "help: drum", kHelpDrum, (int)(sizeof(kHelpDrum) / sizeof(kHelpDrum[0])) },
+                                { "help: automation", kHelpAutomation, (int)(sizeof(kHelpAutomation) / sizeof(kHelpAutomation[0])) },
                                 { "help: track page", kHelpTrackPage, (int)(sizeof(kHelpTrackPage) / sizeof(kHelpTrackPage[0])) },
                                 { "help: palette", kHelpPalette, (int)(sizeof(kHelpPalette) / sizeof(kHelpPalette[0])) },
                                 { "help: library", kHelpLibrary, (int)(sizeof(kHelpLibrary) / sizeof(kHelpLibrary[0])) },

@@ -1,4 +1,5 @@
 #include "gibgob/perc/PercDevice.h"
+#include "gibgob/AutomationDevice.h"
 #include "WorkspaceProjectSave.h"
 
 #include "fileManager.h"
@@ -120,6 +121,7 @@ void WorkspaceProjectSave::saveProjectToWorkspaceInit()
 void WorkspaceProjectSave::saveProjectToWorkspaceFinish()
 {
     gibgob::perc::saveWorkspace(); // GibGob OS: the project's PERC sounds
+    gibgob::automation::saveWorkspace(); // and its automation lanes
 #if FILEMANAGER_HANDLE_SYNTH == 1
     newFileManager.getSynth()->saveDirtyWorkspacePatches();
 #endif

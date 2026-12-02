@@ -39,6 +39,297 @@ inline bool isBlackKey(int pitch)
     int n = pitch % 12;
     return n == 1 || n == 3 || n == 6 || n == 8 || n == 10;
 }
+int clampDraw(int v, int lo, int hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+// ---- the automation view (hold Menu): one lane of the track's synth parameters ----
+constexpr uint32_t kAutoLine = 0xFF4FA3;  // the lane's line
+constexpr uint32_t kAutoKey = 0x2FD3C4;   // keyframes
+constexpr uint32_t kAutoBase = 0x6F8088;  // the sound's own value (dashed)
+constexpr uint32_t kAutoPanel = 0x0E1215; // the lane's background
+
+void drawAutoPicker(const AutoView& a, int fRegular, int fBold)
+{
+    if (!a.picking)
+        return;
+    {
+        const int x0 = 120, x1 = kScreenW - 120, top = 74, rowH = 28, rows = kAutoPickRows;
+        const int y1 = top + 44 + rows * rowH + 30;
+        draw::color(color::kPanel);
+        draw::rect(x0, top, x1, y1);
+        draw::color(kAutoLine);
+        draw::rect(x0, top, x1, top + 3);
+        draw::color(color::kText);
+        draw::text(x0 + 12, top + 22, fBold, OPT_CENTERY, a.pickReplace ? "Change the lane's parameter" : "Automate a parameter");
+        char pos[16];
+        snprintf(pos, sizeof(pos), "%d / %d", a.pickCount ? a.pickCursor + 1 : 0, a.pickCount);
+        draw::color(color::kTextDim);
+        draw::text(x1 - 12, top + 22, fRegular, OPT_CENTERY | OPT_RIGHTX, pos);
+        for (int r = 0; r < rows; r++)
+        {
+            const int i = a.pickFirst + r;
+            if (i >= a.pickCount)
+                break;
+            const int ry = top + 44 + r * rowH;
+            if (i == a.pickCursor)
+            {
+                draw::color(kAutoLine);
+                draw::rect(x0 + 8, ry, x1 - 8, ry + rowH - 3);
+            }
+            draw::color(i == a.pickCursor ? color::kTextDark : (a.pickUsed[i] ? color::kTextDim : color::kText));
+            draw::text(x0 + 18, ry + (rowH - 3) / 2, i == a.pickCursor ? fBold : fRegular, OPT_CENTERY, a.pickName[i]);
+            if (a.pickUsed[i])
+                draw::text(x1 - 18, ry + (rowH - 3) / 2, fRegular, OPT_CENTERY | OPT_RIGHTX, "in use");
+        }
+        draw::color(color::kTextDim);
+        draw::text(x0 + 12, y1 - 16, fRegular, OPT_CENTERY, "Up/Down: choose   +/-: page   Middle: pick   8: back");
+    }
+}
+
+void drawAutomation(const PianoRollView& v, int fRegular, int fBold)
+{
+    const AutoView& a = *v.autoView;
+    const int steps = v.stepsVisible > 0 ? v.stepsVisible : 16;
+    const int gx1 = kGridX1, gx2 = kGridX2;
+    const int gy1 = kGridTop + 8, gy2 = kGridBottom - 8; // a little room round the 0 and 100 % lines
+    const int gridW = gx2 - gx1;
+    const int ticksVisible = steps * v.gridTicks;
+    const int firstTick = v.firstTick, lastTick = firstTick + ticksVisible;
+    auto tickToX = [&](int tick) { return gx1 + ((tick - firstTick) * gridW) / ticksVisible; };
+    auto valToY = [&](float val) { return gy2 - (int)(val * (float)(gy2 - gy1) + 0.5f); };
+    const float pxPerStep = (float)gridW / (float)steps;
+
+    // ---- background, the part past the track's end darker ----
+    draw::color(color::kBg);
+    draw::rect(0, kScreenTop, kScreenW - 1, kScreenTop + kScreenH - 1);
+    draw::color(kAutoPanel);
+    draw::rect(gx1, kGridTop, gx2, kGridBottom);
+    if (v.patternTicks < lastTick)
+    {
+        draw::color(kOutside);
+        draw::rect(tickToX(v.patternTicks), kGridTop, gx2, kGridBottom);
+    }
+
+    // ---- grid: steps (when wide enough), beats, and 25 / 50 / 75 % ----
+    if (a.picking)
+    {
+        // the picker covers the lane: only the strip, the top row and the list
+        drawInfoStrip(10, v.title, v.mode, v.modeColor, v.params, v.selectedParam, fRegular, fBold);
+        drawBottomBar(v.bar, fBold);
+        drawAutoPicker(a, fRegular, fBold);
+        return;
+    }
+    draw::color(kGridStep);
+    if (pxPerStep >= 14.0f)
+    {
+        for (int t = firstTick; t < lastTick; t += v.gridTicks)
+            if ((t / v.gridTicks) % 4 != 0)
+                draw::rect(tickToX(t), kGridTop, tickToX(t), kGridBottom);
+    }
+    for (int q = 1; q < 4; q++)
+    {
+        const int y = valToY(q * 0.25f);
+        draw::rect(gx1, y, gx2, y);
+    }
+    draw::color(kGridBeat);
+    for (int t = firstTick - firstTick % (4 * v.gridTicks); t < lastTick; t += 4 * v.gridTicks)
+        if (t >= firstTick)
+            draw::rect(tickToX(t), kGridTop, tickToX(t) + 1, kGridBottom);
+    draw::color(kGridBeat);
+    draw::rect(gx1, gy1, gx2, gy1);
+    draw::rect(gx1, gy2, gx2, gy2);
+
+    // ---- the scale on the left ----
+    draw::color(color::kTextDim);
+    draw::text(kKeyW - 6, gy1, fRegular, OPT_CENTERY | OPT_RIGHTX, "max");
+    draw::text(kKeyW - 6, (gy1 + gy2) / 2, fRegular, OPT_CENTERY | OPT_RIGHTX, "50");
+    draw::text(kKeyW - 6, gy2, fRegular, OPT_CENTERY | OPT_RIGHTX, "min");
+
+    // ---- the track's notes, faint, so keyframes can line up with them ----
+    if (v.pattern)
+    {
+        const int count = noteCount(v.pattern, v.track);
+        int lo = 127, hi = 0;
+        for (int i = 0; i < count; i++)
+        {
+            const Note n = getNote(v.pattern, v.track, i);
+            lo = n.pitch < lo ? n.pitch : lo;
+            hi = n.pitch > hi ? n.pitch : hi;
+        }
+        if (count > 0)
+        {
+            lo -= 2;
+            hi += 2;
+            const int span = hi - lo + 1;
+            const int nh = clampDraw((gy2 - gy1) / span, 3, 14);
+            draw::color(kNote);
+            draw::alpha(55);
+            for (int i = 0; i < count && draw::used() < kDrawBudget - 800; i++) // (the line, keyframes and strip come after)
+            {
+                const Note n = getNote(v.pattern, v.track, i);
+                const int e = n.start + n.length;
+                if (e <= firstTick || n.start >= lastTick)
+                    continue;
+                const int x1 = tickToX(n.start < firstTick ? firstTick : n.start);
+                const int x2 = tickToX(e > lastTick ? lastTick : e) - 2;
+                const int y = gy1 + ((hi - n.pitch) * (gy2 - gy1 - nh)) / (span > 1 ? span - 1 : 1);
+                draw::rect(x1, y, x2 > x1 ? x2 : x1 + 1, y + nh - 1);
+            }
+            draw::alpha(255);
+        }
+    }
+
+    // ---- the playhead ----
+    if (v.playheadTick >= firstTick && v.playheadTick < lastTick)
+    {
+        const int x = tickToX(v.playheadTick);
+        draw::color(color::kPlayhead);
+        draw::rect(x, kGridTop, x + 1, kGridBottom);
+    }
+
+    const int cx1 = tickToX(a.cursorStep * v.gridTicks);
+    const int cx = cx1 + (int)(pxPerStep / 2); // the keyframe sits in the middle of its step
+    auto stepX = [&](float step) { return gx1 + (int)((step * v.gridTicks - firstTick) * gridW / ticksVisible + pxPerStep / 2); };
+
+    if (!a.synth)
+    {
+        drawInfoStrip(10, v.title, v.mode, v.modeColor, v.params, v.selectedParam, fRegular, fBold);
+        drawBottomBar(v.bar, fBold);
+        draw::color(color::kText);
+        draw::text(kScreenW / 2, (gy1 + gy2) / 2 - 14, fBold, OPT_CENTER, "Automation draws a synth's parameters");
+        draw::color(color::kTextDim);
+        draw::text(kScreenW / 2, (gy1 + gy2) / 2 + 14, fRegular, OPT_CENTER,
+                   "Give this track a synth sound, then hold Menu again");
+        return;
+    }
+
+    // ---- the cursor's step ----
+    draw::color(color::kSelect);
+    draw::alpha(26);
+    draw::rect(cx1, kGridTop, cx1 + (int)pxPerStep - 1, kGridBottom);
+    draw::alpha(255);
+
+    if (!a.hasLane)
+    {
+        draw::color(color::kText);
+        draw::text(kScreenW / 2, (gy1 + gy2) / 2 - 14, fBold, OPT_CENTER, "No automation on this track yet");
+        draw::color(color::kTextDim);
+        draw::text(kScreenW / 2, (gy1 + gy2) / 2 + 14, fRegular, OPT_CENTER,
+                   "Press 8 (Add) and pick a parameter");
+    }
+    else
+    {
+        // ---- the sound's own value: dashed ----
+        if (a.base >= 0)
+        {
+            const int y = valToY(a.base / 255.0f);
+            draw::color(kAutoBase);
+            for (int x = gx1; x < gx2; x += 16)
+                draw::rect(x, y, x + 8 < gx2 ? x + 8 : gx2, y + 1);
+        }
+
+        // ---- the line and the colour under it ----
+        const automation::Lane& l = a.lane;
+        if (l.count > 0)
+        {
+            constexpr int kMaxPts = 160;
+            int16_t xy[2 * (kMaxPts + 2)];
+            int n = 0;
+            const int every = (gridW + kMaxPts - 1) / kMaxPts < 3 ? 3 : (gridW + kMaxPts - 1) / kMaxPts;
+            for (int x = gx1; x <= gx2 && n < kMaxPts; x += every)
+            {
+                const float step = (float)firstTick / v.gridTicks + (x - gx1 - pxPerStep / 2) / pxPerStep;
+                const float val = automation::evaluate(l, step, 0.0f);
+                xy[2 * n] = (int16_t)x;
+                xy[2 * n + 1] = (int16_t)valToY(val);
+                n++;
+            }
+            if (n > 0 && xy[2 * (n - 1)] < gx2)
+            {
+                // the last point on the right edge
+                const float step = (float)firstTick / v.gridTicks + (gx2 - gx1 - pxPerStep / 2) / pxPerStep;
+                xy[2 * n] = (int16_t)gx2;
+                xy[2 * n + 1] = (int16_t)valToY(automation::evaluate(l, step, 0.0f));
+                n++;
+            }
+            draw::color(kAutoLine);
+            draw::alpha(45);
+            int16_t fill[2 * (kMaxPts + 2)];
+            for (int i = 0; i < 2 * n; i++)
+                fill[i] = xy[i];
+            draw::fillUnder(fill, n, gx1, gy1 - 8, gx2, gy2);
+            draw::alpha(255);
+            draw::lineWidth(48);
+            draw::lineStrip(xy, n);
+
+            // the slope under the cursor: lit, so +/- clearly bends it
+            if (a.segment >= 0 && a.segment + 1 < l.count)
+            {
+                const int s1 = l.keys[a.segment].step, s2 = l.keys[a.segment + 1].step;
+                int16_t seg[2 * 66];
+                int m = 0;
+                for (int i = 0; i <= 64; i++)
+                {
+                    const float step = s1 + (s2 - s1) * (i / 64.0f);
+                    const int x = stepX(step);
+                    if (x < gx1 || x > gx2)
+                        continue;
+                    seg[2 * m] = (int16_t)x;
+                    seg[2 * m + 1] = (int16_t)valToY(automation::evaluate(l, step, 0.0f));
+                    m++;
+                }
+                draw::color(color::kSelect);
+                draw::lineWidth(80);
+                draw::lineStrip(seg, m);
+            }
+            draw::lineWidth(16);
+
+            // ---- keyframes ----
+            int16_t dot[3 * automation::kMaxKeys];
+            int nd = 0;
+            for (int k = 0; k < l.count; k++)
+            {
+                const int x = stepX(l.keys[k].step);
+                if (x < gx1 - 8 || x > gx2 + 8)
+                    continue;
+                dot[3 * nd] = (int16_t)x;
+                dot[3 * nd + 1] = (int16_t)valToY(l.keys[k].value / 255.0f);
+                dot[3 * nd + 2] = 7;
+                nd++;
+            }
+            if (a.onKey >= 0 && a.onKey < l.count)
+            {
+                const int16_t ring[3] = { (int16_t)stepX(l.keys[a.onKey].step),
+                                          (int16_t)valToY(l.keys[a.onKey].value / 255.0f), 12 };
+                draw::color(color::kSelect);
+                draw::dots(ring, 1);
+            }
+            draw::color(kAutoKey);
+            draw::dots(dot, nd);
+        }
+        else
+        {
+            draw::color(color::kTextDim);
+            draw::text(kScreenW / 2, kGridTop + 24, fRegular, OPT_CENTER,
+                       "Middle: a keyframe here    +/-: its value");
+        }
+        // where the cursor meets the line (no keyframe there)
+        if (a.onKey < 0 && l.count > 0)
+        {
+            const int16_t mark[3] = { (int16_t)cx,
+                                      (int16_t)valToY(automation::evaluate(l, (float)a.cursorStep, 0.0f)), 4 };
+            draw::color(color::kText);
+            draw::dots(mark, 1);
+        }
+    }
+
+    drawInfoStrip(10, v.title, v.mode, v.modeColor, v.params, v.selectedParam, fRegular, fBold);
+    drawBottomBar(v.bar, fBold);
+
+    drawAutoPicker(a, fRegular, fBold);
+}
 } // namespace
 
 PianoRollControl::PianoRollControl(strControlProperties* properties)
@@ -88,6 +379,15 @@ void PianoRollControl::update()
         return;
     }
     draw::setLighten(view->shift);
+
+    if (view->autoView != nullptr)
+    {
+        drawAutomation(*view, fRegular, fBold);
+        if (view->shift)
+            drawShiftBorder();
+        draw::end();
+        return;
+    }
 
     // ---- background ----
     draw::color(color::kBg);

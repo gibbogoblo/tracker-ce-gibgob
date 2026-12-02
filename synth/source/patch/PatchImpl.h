@@ -9,6 +9,7 @@
 
 #include "ProtobufHelpers.h"
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -51,6 +52,14 @@ class PatchImpl final : public Patch
     void setMacroBipolar(int macroId, bool bipolar) override;
     void setMacroDisplayName(int macroId, std::string name) override;
     [[nodiscard]] Patch::optional_paramvalue_t getParamFinalValue(int paramId) const override;
+    void setAutomationEditMapped(int paramId, tiny_optional<float> value) override;
+    void clearAutomation() override;
+    [[nodiscard]] paramvalue_t editMappedToValue(int paramId, float mapped) const override
+    {
+        return paramId >= 0 && paramId < static_cast<int>(paramValues.size())
+                 ? editMappedToRaw(paramId, mapped < 0.0f ? 0.0f : (mapped > 1.0f ? 1.0f : mapped))
+                 : static_cast<paramvalue_t>(mapped);
+    }
 
     [[nodiscard]] const Sample* getSample(int sampleSlotId) const override;
     [[nodiscard]] LoadStatus loadSample(int sampleSlotId, const std::string& filePath) override;
@@ -110,6 +119,26 @@ class PatchImpl final : public Patch
     std::function<void()> seqConfigChanged;
 
     bool inBatchUpdate = false;
+
+    // GibGob OS automation: params whose own value is replaced while a track plays
+    static constexpr int kMaxAutomated = 16;
+    struct Automated
+    {
+        int16_t paramId = -1;
+        paramvalue_t value = 0;
+    };
+    std::array<Automated, kMaxAutomated> automated{};
+    int automatedCount = 0;
+    [[nodiscard]] paramvalue_t editMappedToRaw(int paramId, float value) const;
+    [[nodiscard]] optional_paramvalue_t baseValue(int paramId) const
+    {
+        for (int i = 0; i < automatedCount; i++)
+        {
+            if (automated[i].paramId == paramId)
+                return automated[i].value;
+        }
+        return paramValues[paramId];
+    }
 
     void updateParamSubscribers(int paramId, ParamChangeSource source, tiny_optional<int> voiceId);
 

@@ -1,4 +1,5 @@
 #include "gibgob/perc/PercDevice.h"
+#include "gibgob/AutomationDevice.h"
 #include "ProjectSave.h"
 
 #include "VoiceStreamManager.h"
@@ -548,6 +549,7 @@ void ProjectSave::saveProjectFinish()
         snprintf(projectFolder, sizeof(projectFolder), cProjectsPathFormat, newFileManager.getCurrentProjectPath(),
                  newFileManager.getCurrentProjectName());
         gibgob::perc::copyProjectFile(cWorkspacePath, projectFolder);
+        gibgob::automation::copyProjectFile(cWorkspacePath, projectFolder);
     }
 
     //-----------------------------------

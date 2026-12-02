@@ -144,6 +144,24 @@ class cPianoRoll : public ModuleBase
     void changeWhistle(int which, int dir);
     void keepIfPreview(); // any other edit keeps the take first
 
+    // ---- the automation view (hold Menu 0.5 s; a tap still opens the menu, on release) ----
+    bool autoMode = false;
+    bool menuDown = false;
+    bool menuHoldDone = false;
+    uint32_t menuDownAt = 0;
+    void toggleAuto();
+    void autoRefresh(); // (from refreshView)
+    void autoMove(int dSteps);
+    void autoLane(int dir);
+    void autoMiddle();
+    void autoChange(int dir, bool big);
+    void autoDelete();
+    void autoTop(int button);
+    void autoPickMove(int d);
+    void autoPick();
+    void openAutoPicker(bool replace);
+    bool autoPicking();
+
     gibgob::PianoRollView view;
     hControl grid = -1;
     char titleText[40];

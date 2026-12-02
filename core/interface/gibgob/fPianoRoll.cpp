@@ -149,6 +149,9 @@ void cPianoRoll::start(uint32_t options)
     mode = Mode::Idle;
     menu = Menu::None;
     paramHeld = false;
+    autoMode = false;
+    menuDown = false;
+    view.autoView = nullptr;
     view.menu.active = false;
     view.picker.active = false;
     view.boxActive = false;
@@ -539,6 +542,14 @@ void cPianoRoll::refreshView()
         view.bar.text[i] = barText[i];
     }
 
+    if (autoMode)
+    {
+        autoRefresh(); // the automation view (fPianoRollAuto.cpp) takes the strip and the top row
+        display.refreshControl(grid);
+        return;
+    }
+    view.autoView = nullptr;
+
     if (menu != Menu::None)
         refreshMenu();
     else
@@ -714,6 +725,12 @@ void cPianoRoll::changeWhistle(int which, int dir)
 
 void cPianoRoll::update()
 {
+    // Menu held 0.5 s: the automation view on / off
+    if (menuDown && !menuHoldDone && (uint32_t)s_clock - menuDownAt >= 500)
+    {
+        menuHoldDone = true;
+        toggleAuto();
+    }
     if (recPoll())
         refreshView();
     if (takeWhistleRequest())
@@ -2198,6 +2215,14 @@ static void functUp(uint8_t s)
 {
     if (!pressOrRepeat(s))
         return;
+    if (PR->autoMode)
+    {
+        if (PR->autoPicking())
+            PR->autoPickMove(-1);
+        else
+            PR->autoLane(-1);
+        return;
+    }
     if (inMenu())
         PR->menuMove(0, PR->menu == cPianoRoll::Menu::Picker ? 1 : -1);
     else if (!PR->retuneHeld(1))
@@ -2207,6 +2232,14 @@ static void functDown(uint8_t s)
 {
     if (!pressOrRepeat(s))
         return;
+    if (PR->autoMode)
+    {
+        if (PR->autoPicking())
+            PR->autoPickMove(1);
+        else
+            PR->autoLane(1);
+        return;
+    }
     if (inMenu())
         PR->menuMove(0, PR->menu == cPianoRoll::Menu::Picker ? -1 : 1);
     else if (!PR->retuneHeld(-1))
@@ -2216,6 +2249,12 @@ static void functLeft(uint8_t s)
 {
     if (!pressOrRepeat(s))
         return;
+    if (PR->autoMode)
+    {
+        if (!PR->autoPicking())
+            PR->autoMove(-1);
+        return;
+    }
     if (inMenu())
         PR->menuMove(-1, 0);
     else
@@ -2225,6 +2264,12 @@ static void functRight(uint8_t s)
 {
     if (!pressOrRepeat(s))
         return;
+    if (PR->autoMode)
+    {
+        if (!PR->autoPicking())
+            PR->autoMove(1);
+        return;
+    }
     if (inMenu())
         PR->menuMove(1, 0);
     else
@@ -2237,6 +2282,17 @@ static void functMiddle(uint8_t state)
         return;
     if (taking())
         return;
+    if (PR->autoMode)
+    {
+        if (state == buttonPress)
+        {
+            if (PR->autoPicking())
+                PR->autoPick();
+            else
+                PR->autoMiddle();
+        }
+        return;
+    }
     if (PR->whistle == cPianoRoll::Whistle::Preview && !inMenu())
     {
         if (state == buttonPress)
@@ -2277,6 +2333,12 @@ static void functDelete(uint8_t state)
 {
     if (state != buttonPress || inMenu())
         return;
+    if (PR->autoMode)
+    {
+        if (!PR->autoPicking())
+            PR->autoDelete();
+        return;
+    }
     if (taking())
     {
         whistlerec::cancel(); // no take
@@ -2296,7 +2358,7 @@ static void functDelete(uint8_t state)
 
 static void functInsert(uint8_t state)
 {
-    if (state != buttonPress || inMenu() || taking())
+    if (state != buttonPress || inMenu() || taking() || PR->autoMode)
         return;
     if (PR->whistle == cPianoRoll::Whistle::Preview && !shiftActive())
     {
@@ -2324,6 +2386,14 @@ static void functEncoder(int16_t value)
     int dir = value > 0 ? 1 : -1;
     if (taking())
         return;
+    if (PR->autoMode)
+    {
+        if (PR->autoPicking())
+            PR->autoPickMove(dir * (big ? 3 * kAutoPickRows : kAutoPickRows));
+        else
+            PR->autoChange(dir, big);
+        return;
+    }
     if (PR->whistle == cPianoRoll::Whistle::Preview && !PR->paramHeld && !big)
         PR->keepIfPreview(); // note length: an edit
     if (inMenu())
@@ -2348,6 +2418,12 @@ static void functTopRow(uint8_t button, uint8_t state)
         return; // the contact bouncing as the button is let go
     if (taking())
         return;
+    if (PR->autoMode)
+    {
+        if (state == buttonPress)
+            PR->autoTop(idx);
+        return;
+    }
     if (state == buttonPress)
         PR->keepIfPreview();
     if (inMenu())
@@ -2374,7 +2450,7 @@ static void functParamButton(uint8_t button, uint8_t state)
         }
         return;
     }
-    if (state != buttonPress || inMenu() || taking())
+    if (state != buttonPress || inMenu() || taking() || PR->autoMode)
         return;
     if (shiftActive())
     {
@@ -2423,21 +2499,48 @@ static void functMenu(uint8_t state)
         return; // a whistle take: no menu
     if (state == buttonPress && !inMenu() && !mtMenuPopup.isPopupVisible() && (shiftActive() || PR->view.help.active))
     {
+        // the automation view has its own list
+        PR->view.help.lines = PR->autoMode ? kHelpAutomation : kHelpPianoRoll;
+        PR->view.help.count = PR->autoMode ? (int)(sizeof(kHelpAutomation) / sizeof(kHelpAutomation[0]))
+                                           : (int)(sizeof(kHelpPianoRoll) / sizeof(kHelpPianoRoll[0]));
         toggleHelp(PR->view.help, PR->ip);
         PR->refreshView();
         return;
     }
     if (PR->view.help.active)
         return;
+    if (mtMenuPopup.isPopupVisible() || inMenu())
+    {
+        // the menu is open (or a piano roll menu): Menu works as it always does
+        PR->menuDown = false;
+        if (state == buttonPress)
+            mtMenuPopup.showModulePopup(PR);
+        else if (state == buttonRelease)
+            mtMenuPopup.hideModulePopup(PR);
+        return;
+    }
+    // a tap opens the menu (on release); held 0.5 s it switches the automation view (update)
     if (state == buttonPress)
-        mtMenuPopup.showModulePopup(PR);
+    {
+        PR->menuDown = true;
+        PR->menuHoldDone = false;
+        PR->menuDownAt = (uint32_t)s_clock;
+    }
     else if (state == buttonRelease)
-        mtMenuPopup.hideModulePopup(PR);
+    {
+        const bool tap = PR->menuDown && !PR->menuHoldDone;
+        PR->menuDown = false;
+        if (tap)
+        {
+            mtMenuPopup.showModulePopup(PR);
+            mtMenuPopup.hideModulePopup(PR);
+        }
+    }
 }
 
 static void functCopy(uint8_t state)
 {
-    if (state == buttonPress && !inMenu() && !taking())
+    if (state == buttonPress && !inMenu() && !taking() && !PR->autoMode)
     {
         PR->keepIfPreview();
         PR->copyOrPaste();

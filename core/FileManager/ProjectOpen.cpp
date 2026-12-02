@@ -1,4 +1,5 @@
 #include "gibgob/perc/PercDevice.h"
+#include "gibgob/AutomationDevice.h"
 #include "ProjectOpen.h"
 
 #include "fileManager.h"
@@ -364,6 +365,7 @@ void ProjectOpen::openProjectFinish()
         snprintf(projectFolder, sizeof(projectFolder), cProjectsPathFormat, newFileManager.getCurrentProjectPath(),
                  newFileManager.getCurrentProjectName());
         gibgob::perc::copyProjectFile(projectFolder, cWorkspacePath);
+        gibgob::automation::copyProjectFile(projectFolder, cWorkspacePath);
     }
 
     //-----------------------------------

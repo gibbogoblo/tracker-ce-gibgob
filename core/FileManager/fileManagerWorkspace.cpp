@@ -1,4 +1,5 @@
 #include "fileManagerDefs.h"
+#include "gibgob/AutomationDevice.h"
 #include "mtStructs.h"
 
 #include "mtSequencer.h"
@@ -23,6 +24,7 @@ bool cFileManager::createNewProjectInWorkspace()
 
     getDefaultProject(&mtProject);
     gibgob::resetDefaults(); // GibGob OS: new projects start with the factory track layout
+    gibgob::automation::newProject(); // and no automation
     gibgob::requestWelcome(); // "What are we feeling today?" on the main sequencer
     mtProject.values.projectNotSavedFlag = 2; // nie zapiany do folderu Projects
     mtProject.values.actualPattern = 1;

@@ -454,11 +454,15 @@ void PatchImpl::setParamValueEditMapped(int paramId,
     }
 
     assert(*value >= 0.0f && *value <= 1.0f);
+    setParamValue(paramId, static_cast<optional_paramvalue_t>(editMappedToRaw(paramId, *value)), source);
+}
 
+Patch::paramvalue_t PatchImpl::editMappedToRaw(int paramId, float value) const
+{
     const auto& paramMeta = metadata.params[paramId];
 
     bool bipolar = paramMeta.minValue < 0;
-    float temp = bipolar ? (*value * 2 - 1) : *value; // normalize to [-1, 1] for bipolar
+    float temp = bipolar ? (value * 2 - 1) : value; // normalize to [-1, 1] for bipolar
     switch (paramMeta.editCurve)
     {
         case Metadata::Param::Curve::kLinear:
@@ -512,10 +516,8 @@ void PatchImpl::setParamValueEditMapped(int paramId,
             temp = 0;
             break;
     }
-    setParamValue(paramId,
-                  static_cast<optional_paramvalue_t>(scaleLin(
-                    temp, bipolar ? -1.0f : 0.0f, 1.0f, paramMeta.minValue, paramMeta.maxValue)),
-                  source);
+    return static_cast<paramvalue_t>(
+      scaleLin(temp, bipolar ? -1.0f : 0.0f, 1.0f, paramMeta.minValue, paramMeta.maxValue));
 }
 
 // nanopb-generated stuff

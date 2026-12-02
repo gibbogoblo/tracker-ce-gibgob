@@ -106,6 +106,10 @@ class Synth
     // use AudioCS when modyfing the patch object
     polysynth::Patch& getPatch(int part);
     bool hasPatch(int part) const { return part >= 0 && part < kSynthParts && parts[part].patch != nullptr; }
+    // GibGob OS automation (audio context): a param's temporary value (edit-mapped 0..1),
+    // value < 0 gives it back its own; never saved into the patch
+    void setAutomation(int part, int paramId, float value);
+    void clearAutomation(int part);
 
     void triggerTestNote(int part, int note, bool noteOn);
 

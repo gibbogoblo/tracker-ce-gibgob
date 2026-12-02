@@ -644,6 +644,26 @@ polysynth::Patch& Synth::getPatch(int part)
     return *parts[part].patch;
 }
 
+void Synth::setAutomation(int part, int paramId, float value)
+{
+    if (!hasPatch(part) || parts[part].loading.load(std::memory_order_acquire))
+        return;
+    auto& patch = *parts[part].patch;
+    if (paramId < 0 || paramId >= (int)patch.getMetadata().params.size())
+        return;
+    if (value < 0.0f)
+        patch.setAutomationEditMapped(paramId, std::nullopt);
+    else
+        patch.setAutomationEditMapped(paramId, value);
+}
+
+void Synth::clearAutomation(int part)
+{
+    if (!hasPatch(part) || parts[part].loading.load(std::memory_order_acquire))
+        return;
+    parts[part].patch->clearAutomation();
+}
+
 std::string Synth::getPatchName(int part)
 {
     return parts[part].patchName;

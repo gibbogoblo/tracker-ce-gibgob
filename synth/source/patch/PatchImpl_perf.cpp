@@ -66,6 +66,61 @@ void PatchImpl::updateParamSubscribers(int paramId,
     };
 }
 
+void PatchImpl::setAutomationEditMapped(int paramId, tiny_optional<float> value)
+{
+    if (paramId < 0 || paramId >= std::ssize(paramValues))
+    {
+        return;
+    }
+    int idx = -1;
+    for (int i = 0; i < automatedCount; i++)
+    {
+        if (automated[i].paramId == paramId)
+        {
+            idx = i;
+            break;
+        }
+    }
+    if (!value)
+    {
+        if (idx < 0)
+        {
+            return;
+        }
+        automated[idx] = automated[automatedCount - 1];
+        automatedCount--;
+    }
+    else
+    {
+        const auto raw = editMappedToRaw(paramId, std::clamp(*value, 0.0f, 1.0f));
+        if (idx < 0)
+        {
+            if (automatedCount >= kMaxAutomated)
+            {
+                return;
+            }
+            idx = automatedCount++;
+            automated[idx].paramId = static_cast<int16_t>(paramId);
+        }
+        else if (automated[idx].value == raw)
+        {
+            return;
+        }
+        automated[idx].value = raw;
+    }
+    updateParamSubscribers(paramId, ParamChangeSource::kPatchAssign, std::nullopt);
+}
+
+void PatchImpl::clearAutomation()
+{
+    while (automatedCount > 0)
+    {
+        const int paramId = automated[automatedCount - 1].paramId;
+        automatedCount--;
+        updateParamSubscribers(paramId, ParamChangeSource::kPatchAssign, std::nullopt);
+    }
+}
+
 void PatchImpl::startBatchUpdate()
 {
     assert(!inBatchUpdate); // nested batches not supported
@@ -216,7 +271,7 @@ Patch::optional_paramvalue_t PatchImpl::getParamFinalValue(int paramId) const
 {
     assert(paramId >= 0 && paramId < std::ssize(macroParamValues));
 
-    const auto& value = paramValues[paramId];
+    const auto value = baseValue(paramId);
 
     if (!value)
     {
@@ -237,7 +292,7 @@ Patch::optional_paramvalue_t PatchImpl::getParamFinalValue(int paramId, int voic
 {
     assert(paramId >= 0 && paramId < std::ssize(macroParamValues));
 
-    const auto& value = paramValues[paramId];
+    const auto value = baseValue(paramId);
 
     if (!value)
     {
