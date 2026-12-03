@@ -789,9 +789,11 @@ void cGibGobLibrary::refresh()
         }
         else
         {
-            snprintf(S->barText[b], sizeof(S->barText[b]), "%s", lib::kCategoryNames[b + 1]);
+            // button 4 shares Perc and Breaks (press again for the breaks)
+            const bool breaks = b + 1 == lib::kCatPerc && S->category == lib::kCatDrums;
+            snprintf(S->barText[b], sizeof(S->barText[b]), "%s", lib::kCategoryNames[breaks ? lib::kCatDrums : b + 1]);
             v.bar.fill[b] = color::kDrum;
-            v.bar.highlighted[b] = (b + 1 == S->category);
+            v.bar.highlighted[b] = (b + 1 == S->category) || breaks;
         }
         v.bar.text[b] = S->barText[b];
     }
@@ -826,7 +828,12 @@ void cGibGobLibrary::topButton(int b)
     else
     {
         const int cat = b + 1;
-        S->category = (S->category == cat) ? lib::kCatNone : cat; // again: all of them
+        if (cat == lib::kCatPerc && S->category == lib::kCatPerc)
+            S->category = lib::kCatDrums; // Perc, then Breaks, then all
+        else if (cat == lib::kCatPerc && S->category == lib::kCatDrums)
+            S->category = lib::kCatNone;
+        else
+            S->category = (S->category == cat) ? lib::kCatNone : cat; // again: all of them
     }
     S->cursor = 0;
     S->top = 0;

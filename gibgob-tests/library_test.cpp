@@ -128,6 +128,15 @@ int main()
     CHECK(Index::guessGenre("/Samples/Drums/kick 808.wav") == kGenreNone);   // a number, but no bpm
     CHECK(Index::guessGenre("/Samples/Loops/pad 120bpm.wav") == kGenreNone); // a tempo outside the three
     CHECK(Index::guessGenre("/Samples/Trap/loop 174bpm.wav") == kGenreHiphop); // a genre word wins
+    // real packs: folders first, loose words last, breaks their own category
+    CHECK(Index::guessGenre("/Instruments/_Blu Mar Ten - Jungle Jungle/Breaks/Soul Funk Break.wav") == kGenreJungle);
+    CHECK(Index::guessGenre("/Instruments/_Acid Jazz/Beats/Drumbeat 84-12.wav") == kGenreHiphop);
+    CHECK(Index::guessGenre("/Instruments/_Think_breaks/KTB1_114_ThinkBreakOne_Original.wav") == kGenreJungle);
+    CHECK(Index::guessCategory("/Instruments/_JUNGLE/breaks_&_drum_loops/cj_170_drum_loop_tuff.wav") == kCatDrums);
+    CHECK(Index::guessCategory("/Instruments/_garage_polarity/1 - Drums/Kick - Toolbox.wav") == kCatKicks);
+    CHECK(Index::guessCategory("/Instruments/_JUNGLE/melodic_loops/cj_melodic_x.wav") == kCatKeys);
+    CHECK(Index::guessKind("/Instruments/_Breaks & Beats 3_hiphop/one-shots/drum_hits/claps/BB3_clap_digi.wav",
+                           kLengthUnread) == kKindShot);
 
     // a whole folder at once
     {

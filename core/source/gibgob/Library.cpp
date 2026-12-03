@@ -14,7 +14,7 @@ namespace library
 const char* const kGenreNames[kGenreCount] = { "-", "Hiphop", "Garage", "Jungle", "Vocal", "Mine" };
 const char* const kKindNames[kKindCount] = { "", "Shot", "Loop" };
 const char* const kCategoryNames[kCatCount] = { "-", "Kicks", "Snares", "Hats", "Perc",
-                                                "Bass", "Keys", "Vocals", "FX" };
+                                                "Bass", "Keys", "Vocals", "FX", "Breaks" };
 const char* const kShelfNames[kShelfCount] = { "All",  "Hiphop", "Garage",     "Jungle",
                                                "Vocal", "Mine",  "Favourites", "Recent" };
 const char* const kRoots[kRootCount] = { "/Instruments", "/Samples", "/Recordings" };
@@ -71,17 +71,25 @@ static int tempoInName(const char* path);
 
 int Index::guessCategory(const char* path)
 {
-    // order matters: "snare" before "hat" etc.; the file name counts most
+    // order matters: "snare" before "hat" etc.
     static const char* const kKick[] = { "kick", "kik", "bd", "bassdrum", nullptr };
     static const char* const kSnare[] = { "snare", "snr", "sd", "clap", "rim", nullptr };
     static const char* const kHat[] = { "hat", "hh", "hihat", "cymbal", "ride", "crash", "oh", "ch", nullptr };
-    static const char* const kPerc[] = { "perc", "tom", "shaker", "conga", "bongo", "clave", "cowbell",
-                                         "tamb", "block", nullptr };
-    static const char* const kBass[] = { "bass", "808", "sub", "reese", nullptr };
-    static const char* const kKeys[] = { "key", "keys", "piano", "rhodes", "chord", "pad", "synth", "organ",
-                                         "stab", "lead", "pluck", nullptr };
+    static const char* const kPerc[] = { "perc", "percussion", "tom", "shaker", "conga", "bongo", "clave",
+                                         "cowbell", "tamb", "block", nullptr };
+    static const char* const kBass[] = { "bass", "basses", "808", "sub", "reese", nullptr };
+    static const char* const kKeys[] = { "key", "keys", "keyboard", "piano", "rhodes", "wurli", "chord", "pad",
+                                         "synth", "organ", "stab", "lead", "pluck", "melodic", "melodics",
+                                         "guitar", "sax", "saxes", "trumpet", "horn", "brass", "flute",
+                                         "string", "riff", "riffs", "arp", "arps", "bell", "chime",
+                                         "atmosphere", nullptr };
     static const char* const kVox[] = { "vox", "vocal", "voice", "acapella", "adlib", "chant", nullptr };
-    static const char* const kFx[] = { "fx", "sfx", "riser", "sweep", "noise", "impact", "loop", "foley", nullptr };
+    static const char* const kFx[] = { "fx", "sfx", "riser", "sweep", "noise", "impact", "foley", "texture",
+                                       "scratch", "whistle", nullptr };
+    // whole drum loops and breaks: only when nothing more exact is said
+    // ("1 - Drums/Kick - Toolbox.wav" is a kick, "drum_loop_tuff.wav" a break)
+    static const char* const kDrums[] = { "drum", "drums", "drumbeat", "completebeat", "break", "breaks",
+                                          "beat", "beats", "groove", "grooves", "top loop", "tops", nullptr };
     struct Rule
     {
         const char* const* words;
@@ -96,6 +104,7 @@ int Index::guessCategory(const char* path)
     const char* slash = strrchr(path, '/');
     const char* file = slash ? slash + 1 : path;
     char seg[64];
+    bool drums = anyWord(file, kDrums);
     for (const char* end = slash; end != nullptr && end > path;)
     {
         // the folder name that ends at `end`
@@ -110,12 +119,13 @@ int Index::guessCategory(const char* path)
         for (const Rule& r : kRules)
             if (anyWord(seg, r.words))
                 return r.cat;
+        drums = drums || anyWord(seg, kDrums);
         end = start > path ? start - 1 : nullptr;
     }
     for (const Rule& r : kRules)
         if (anyWord(file, r.words))
             return r.cat;
-    return kCatNone;
+    return drums ? kCatDrums : kCatNone;
 }
 
 // a tempo written in the name ("92bpm", "174 BPM", "140_bpm"): 0 if none
@@ -148,18 +158,35 @@ int Index::guessGenre(const char* path)
 {
     if (isRecording(path))
         return kGenreMine;
-    static const char* const kHip[] = { "hiphop", "hip hop", "hip-hop", "boombap", "boom bap", "trap", "lofi", nullptr };
+    static const char* const kHip[] = { "hiphop", "hip hop", "hip-hop", "boombap", "boom bap", "trap", "lofi",
+                                        nullptr };
     static const char* const kGar[] = { "garage", "ukg", "2step", "2-step", "speed garage", nullptr };
-    static const char* const kJun[] = { "jungle", "dnb", "drum and bass", "drum&bass", "breakbeat", "amen", nullptr };
+    static const char* const kJun[] = { "jungle", "dnb", "drum and bass", "drum&bass", "breakbeat", "amen",
+                                        "think break", "think_break", "thinkbreak", nullptr };
     static const char* const kVoc[] = { "vocal", "vocals", "acapella", nullptr };
-    if (anyWord(path, kHip))
-        return kGenreHiphop;
-    if (anyWord(path, kGar))
-        return kGenreGarage;
-    if (anyWord(path, kJun))
-        return kGenreJungle;
-    if (anyWord(path, kVoc))
-        return kGenreVocal;
+    // sampled jazz, funk and soul, and scratches: hip hop, unless something else is said
+    static const char* const kHipWeak[] = { "jazz", "funk", "soul", "scratch", nullptr };
+    // the folders first ("Jungle Jungle/Breaks/Soul Break.wav" is jungle), then the file name
+    char folders[256];
+    const char* slash = strrchr(path, '/');
+    int len = slash ? (int)(slash - path) : 0;
+    len = len < (int)sizeof(folders) - 1 ? len : (int)sizeof(folders) - 1;
+    memcpy(folders, path, (size_t)len);
+    folders[len] = 0;
+    const char* const where[2] = { folders, slash ? slash + 1 : path };
+    for (const char* w : where)
+    {
+        if (anyWord(w, kHip))
+            return kGenreHiphop;
+        if (anyWord(w, kGar))
+            return kGenreGarage;
+        if (anyWord(w, kJun))
+            return kGenreJungle;
+        if (anyWord(w, kVoc))
+            return kGenreVocal;
+        if (anyWord(w, kHipWeak))
+            return kGenreHiphop;
+    }
     // no genre word: a loop's tempo says a lot (80-100 hip hop, 125-140 garage, 160-180 jungle)
     const int bpm = tempoInName(path);
     if (bpm >= 80 && bpm <= 100)
@@ -239,22 +266,25 @@ int Index::guessKind(const char* path, uint16_t tenths)
         return kKindShot;
     if (anyWord(file, kShot) && !longOne)
         return kKindShot;
-    // ... or the folder it is in, when that clearly says one or the other
-    // ("One Shots", "Drum Loops"; not "Loops & One Shots", not a tempo: a
-    // "90 BPM Kit" holds one-shots too) ...
-    if (slash != nullptr && slash > path)
+    // ... or the innermost folder that clearly says one or the other
+    // ("One Shots/Drum Hits/Claps", "Drum Loops"; not "Loops & One Shots",
+    // not a tempo: a "90 BPM Kit" holds one-shots too) ...
+    for (const char* end = slash; end != nullptr && end > path;)
     {
-        const char* start = slash;
+        const char* start = end;
         while (start > path && start[-1] != '/')
             --start;
         char folder[64];
-        int len = (int)(slash - start);
+        int len = (int)(end - start);
         len = len < (int)sizeof(folder) - 1 ? len : (int)sizeof(folder) - 1;
         memcpy(folder, start, (size_t)len);
         folder[len] = 0;
         const bool loop = anyWord(folder, kLoop), shot = anyWord(folder, kShot);
         if (loop != shot && !(shot && longOne))
             return loop ? kKindLoop : kKindShot;
+        if (loop && shot)
+            break;
+        end = start > path ? start - 1 : nullptr;
     }
     // ... else its length; the outer folders only while it is not read yet
     if (tenths != kLengthUnread && tenths != kLengthBad)

@@ -82,6 +82,10 @@ class cGibGobHome : public ModuleBase
     void openWelcome();
     void welcomeMove(int d);
     void welcomeChoose();
+    // the genre starter (Starter.h): tracks 1-4 after the welcome window
+    void startStarter(int choice);
+    bool starterPoll();
+    bool starterBusy() const;
 
     int sel = 0;        // the selected track
     int cursor = 0;     // the selected track's step (0 .. length - 1)

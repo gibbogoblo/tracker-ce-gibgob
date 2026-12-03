@@ -3,6 +3,7 @@
 
 #include "core/modulesBase.h"
 #include "gibgob/PianoRollControl.h"
+#include "gibgob/Impro.h"
 
 class cPianoRoll : public ModuleBase
 {
@@ -30,6 +31,7 @@ class cPianoRoll : public ModuleBase
         Acid,     // Shift + Instr
         Picker,   // note picker, opened from the Acid menu
         Arp,      // Shift + FX1
+        Impro,    // Shift + FX2: the riff machine
     };
 
     virtual void update();
@@ -94,6 +96,10 @@ class cPianoRoll : public ModuleBase
     int quantAmount[2] = { 10, 4 };
     gibgob::AcidOptions acid;
     gibgob::TrackSettings arpBackup;
+    gibgob::impro::Options improOpts;
+    uint32_t improSeed = 1;
+    void improTake(bool fresh); // the take (selected notes) again, with a new seed or the same one
+    void improDrop();           // the take out
     uint8_t pickerMask[16] = { 0 };
 
     int track = 0;

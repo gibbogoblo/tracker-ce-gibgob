@@ -18,6 +18,7 @@ for f in $CORE/libs/lxr/*.c $CORE/libs/lxr/Soundengine/DSPAudio/*.c; do
 done
 g++ $FLAGS engine_test.cpp $CORE/source/gibgob/MelodicTrack.cpp $CORE/source/gibgob/Automation.cpp $CORE/source/gibgob/Song.cpp $CORE/source/gibgob/ChordFeel.cpp -o build/engine_test
 g++ $FLAGS chord_test.cpp -o build/chord_test
+g++ $FLAGS impro_test.cpp $CORE/source/gibgob/Impro.cpp -o build/impro_test
 g++ $FLAGS automation_test.cpp $CORE/source/gibgob/Automation.cpp -o build/automation_test
 g++ $FLAGS library_test.cpp $CORE/source/gibgob/Library.cpp -o build/library_test
 g++ $FLAGS screen_test.cpp $G/PianoRollControl.cpp $G/TableControl.cpp $G/ChordCanopy.cpp $G/DrumSeqControl.cpp $G/PerformControl.cpp $G/VisionControl.cpp $G/MainSeqControl.cpp $G/GameMenuControl.cpp $G/SynthEditControl.cpp $G/gibgobUi.cpp $CORE/source/gibgob/SynthLayout.cpp \
@@ -27,6 +28,7 @@ g++ $FLAGS -std=c++20 perform_test.cpp $CORE/source/gibgob/PerformFx.cpp -o buil
 g++ $FLAGS master_test.cpp $CORE/source/gibgob/MasterFx.cpp -o build/master_test
 g++ $FLAGS -O1 whistle_test.cpp $CORE/source/gibgob/Whistle.cpp -o build/whistle_test
 g++ $FLAGS -O1 -I $CORE/libs/Audio stretch_test.cpp -o build/stretch_test
+g++ $FLAGS -O1 -I $CORE/libs starter_test.cpp $CORE/source/gibgob/Starter.cpp $CORE/source/gibgob/Library.cpp $CORE/source/gibgob/perc/Perc.cpp $LXR -o build/starter_test
 g++ $FLAGS -O1 -I $CORE/libs perc_test.cpp $CORE/source/gibgob/perc/Perc.cpp $LXR -o build/perc_test
 ./build/engine_test
 ./build/chord_test
@@ -37,4 +39,6 @@ g++ $FLAGS -O1 -I $CORE/libs perc_test.cpp $CORE/source/gibgob/perc/Perc.cpp $LX
 ./build/master_test
 ./build/whistle_test
 ./build/perc_test
+./build/starter_test
+./build/impro_test
 ./build/stretch_test

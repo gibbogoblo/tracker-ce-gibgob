@@ -14,6 +14,10 @@
 #include "gibgob/MelodicTrack.h"
 #include "gibgob/Perform.h"
 #include "gibgob/PerformControl.h"
+#include "gibgob/Library.h"
+#include "gibgob/Starter.h"
+#include "TrackerImpl.h"
+#include "mtSliceManager.h"
 #include "gibgob/TrackKind.h"
 #include "gibgob/gibgobHelp.h"
 #include "gibgob/gibgobPages.h"
@@ -378,9 +382,288 @@ void cGibGobHome::welcomeChoose()
     newFileManager.setProjectStructChanged();
     view->welcome.active = false;
     setDefaultScreenFunct();
+    startStarter(view->welcome.choice);
     refresh();
 }
 
+
+// ---------------------------------------------------------------------------
+// genre starters (Starter.h): after the welcome window's tempo, tracks 1-4 get their sounds
+namespace
+{
+namespace lib = gibgob::library;
+namespace st = gibgob::starter;
+
+struct StarterJob
+{
+    int track;
+    char path[st::kPathMax];
+    bool slice; // the Think break: a Slice track, 8 even slices
+};
+constexpr int kStarterJobs = 4;
+__BSS(SRAM_OC) StarterJob s_jobs[kStarterJobs]; // (kept while the samples load)
+// the rest only while picking, borrowed from the free end of the sample memory (a new project's is empty)
+constexpr int kWalkNames = 512, kWalkStack = 96, kWalkNameMax = 120;
+struct StarterScratch
+{
+    st::Picker picker;
+    char readBuf[4096];
+    char lineBuf[320];
+    char walkNames[24 * 1024]; // the folder walk (no library index yet)
+    char* walkList[kWalkNames];
+    char walkStack[kWalkStack][st::kPathMax];
+};
+StarterScratch* X = nullptr;
+#define s_picker (X->picker)
+#define s_readBuf (X->readBuf)
+#define s_lineBuf (X->lineBuf)
+#define s_walkNames (X->walkNames)
+#define s_walkList (X->walkList)
+#define s_walkStack (X->walkStack)
+
+bool borrowScratch()
+{
+    const uint32_t used = mtProject.used_memory + 64 * 1024;
+    if (used + sizeof(StarterScratch) + 64 >= EDIT_BUFF_OFFSET)
+        return false;
+    uintptr_t a = reinterpret_cast<uintptr_t>(reinterpret_cast<uint8_t*>(externalRamSampleMemory) + used);
+    a = (a + 7u) & ~(uintptr_t)7u;
+    X = reinterpret_cast<StarterScratch*>(a);
+    return true;
+}
+int s_jobCount = 0;
+int s_jobAt = 0;
+bool s_jobLoading = false;
+int s_jobsLoaded = 0;
+
+FileSystem* starterFs()
+{
+    return TrackerImpl::getInstance()->getPlatform()->getFileSystem();
+}
+
+void offerLine(const char* line)
+{
+    int g, c, k;
+    const char* path;
+    if (st::parseIndexLine(line, g, c, k, path))
+        s_picker.offer(path, g, c, k);
+}
+
+// the library's index: every sample it knows, with what was set on the Mini (false: there is none)
+bool offerIndex()
+{
+    FileSystem* fs = starterFs();
+    const char* kIndex = "/GibGob/library.idx";
+    if (fs == nullptr || !fs->exists(kIndex))
+        return false;
+    auto [ok, fh] = fs->openFile(kIndex, FileSystem::kRead);
+    if (!ok || fh == nullptr)
+        return false;
+    int l = 0, lines = 0;
+    for (;;)
+    {
+        const int32_t got = fs->readFile(s_readBuf, sizeof(s_readBuf), fh);
+        if (got <= 0)
+            break;
+        for (int32_t i = 0; i < got; i++)
+        {
+            const char ch = s_readBuf[i];
+            if (ch == '\n' || ch == '\r')
+            {
+                s_lineBuf[l] = 0;
+                if (l > 0)
+                {
+                    offerLine(s_lineBuf);
+                    lines++;
+                }
+                l = 0;
+            }
+            else if (l < (int)sizeof(s_lineBuf) - 1)
+                s_lineBuf[l++] = ch;
+        }
+    }
+    s_lineBuf[l] = 0;
+    if (l > 0)
+        offerLine(s_lineBuf);
+    fs->closeFile(fh);
+    return lines > 1; // more than its header
+}
+
+bool isWavName(const char* n)
+{
+    const size_t l = strlen(n);
+    return l > 4 && strcasecmp(n + l - 4, ".wav") == 0 && n[0] != '.';
+}
+
+// no index yet: the library's folders, walked (the genre and category guessed from the names)
+void offerFolders()
+{
+    FileSystem* fs = starterFs();
+    if (fs == nullptr)
+        return;
+    int stackN = 0;
+    for (int r = 0; r < lib::kRootCount && stackN < kWalkStack; r++)
+        if (fs->exists(lib::kRoots[r]))
+            snprintf(s_walkStack[stackN++], st::kPathMax, "%s", lib::kRoots[r]);
+    const int room = (int)sizeof(s_walkNames) - kWalkNames - 16; // (the lister writes a byte more a name)
+    int dirs = 0;
+    while (stackN > 0 && dirs < 400)
+    {
+        char dir[st::kPathMax];
+        snprintf(dir, sizeof(dir), "%s", s_walkStack[--stackN]);
+        dirs++;
+        int count = kWalkNames;
+        fs->listDirContents(dir, FileSystem::kFiles, [](const char* n) { return isWavName(n); }, s_walkNames, room,
+                            kWalkNameMax, count, s_walkList);
+        char path[st::kPathMax + kWalkNameMax];
+        for (int i = 0; i < count; i++)
+        {
+            snprintf(path, sizeof(path), "%s%s", dir, s_walkList[i]);
+            s_picker.offer(path, lib::Index::guessGenre(path), lib::Index::guessCategory(path),
+                           lib::Index::guessKind(path, lib::kLengthUnread));
+        }
+        count = kWalkNames;
+        fs->listDirContents(dir, FileSystem::kFolders, nullptr, s_walkNames, room, kWalkNameMax, count, s_walkList);
+        for (int i = 0; i < count && stackN < kWalkStack; i++)
+            if (strlen(dir) + strlen(s_walkList[i]) < (size_t)st::kPathMax)
+                snprintf(s_walkStack[stackN++], st::kPathMax, "%s%s", dir, s_walkList[i]);
+    }
+}
+
+void addJob(int track, const char* path, bool slice)
+{
+    if (path == nullptr || s_jobCount >= kStarterJobs)
+        return;
+    StarterJob& j = s_jobs[s_jobCount++];
+    j.track = track;
+    j.slice = slice;
+    snprintf(j.path, sizeof(j.path), "%s", path);
+}
+
+// the next sample onto its track (false: it could not start)
+bool startJob()
+{
+    const StarterJob& j = s_jobs[s_jobAt];
+    char dir[kMaxFilePathLen + 1]{};
+    char name[kMaxFileNameLen + 1]{};
+    const char* slash = strrchr(j.path, '/');
+    const char* file = slash != nullptr ? slash + 1 : j.path;
+    if (slash != nullptr && slash > j.path)
+        snprintf(dir, sizeof(dir), "%.*s", (int)(slash - j.path), j.path);
+    snprintf(name, sizeof(name), "%s", file);
+    if (char* dot = strrchr(name, '.'))
+        *dot = 0;
+    newFileManager.flushWorkspaceSave();
+    return newFileManager.importSampleToProject(dir, name, (uint8_t)j.track);
+}
+
+// a sample has loaded: the track plays it (a Think break as 8 even slices)
+void jobDone()
+{
+    const StarterJob& j = s_jobs[s_jobAt];
+    strInstrument& in = mtProject.instrument[j.track];
+    in.startPoint = 0;
+    in.loopPoint1 = 1;
+    in.loopPoint2 = MAX_16BIT - 1;
+    in.endPoint = MAX_16BIT;
+    Sequencer::strPattern* p = current();
+    stopTrack(j.track);
+    setSound(p, j.track, (uint8_t)j.track);
+    if (j.slice)
+    {
+        in.sliceNumber = 8;
+        in.selectedSlice = 0;
+        for (int k = 0; k < 8; k++)
+            in.slices[k] = (uint16_t)((uint32_t)MAX_16BIT * (uint32_t)k / 8u);
+        setTrackKind(p, j.track, TrackKind::Slice);
+    }
+    else
+        setTrackKind(p, j.track, TrackKind::Drum);
+    newFileManager.setInstrumentStructChanged((uint8_t)j.track);
+    newFileManager.setActualPatternStructChanged();
+    newFileManager.setProjectStructChanged();
+    s_jobsLoaded++;
+}
+} // namespace
+
+bool cGibGobHome::starterBusy() const
+{
+    return s_jobLoading;
+}
+
+void cGibGobHome::startStarter(int choice)
+{
+    s_jobCount = 0;
+    s_jobAt = 0;
+    s_jobsLoaded = 0;
+    const uint32_t seed = (uint32_t)s_clock * 2654435761u ^ (uint32_t)mtProject.values.globalTempo;
+    Sequencer::strPattern* p = current();
+    static const st::Role kRoles[4] = { st::kKick, st::kSnare, st::kClap, st::kHat };
+    if (choice == st::kGarage)
+    {
+        // four BONOBONGO tracks: a kick, snare, clap and hat from the kits
+        uint32_t rng = seed ? seed : 1u;
+        for (int t = 0; t < 4; t++)
+        {
+            setTrackKind(p, t, TrackKind::Bongo);
+            perc::Sound snd;
+            st::bongoSound(kRoles[t], rng, snd);
+            perc::setSound(t, snd);
+        }
+        perc::markChanged();
+        newFileManager.setActualPatternStructChanged();
+        return;
+    }
+    if (!borrowScratch())
+        return;
+    mtPopups.show(0, choice == st::kJungle ? "Finding a Think break..." : "Picking hip hop drums...", 1);
+    s_picker.begin(choice == st::kJungle ? lib::kGenreJungle : lib::kGenreHiphop, seed);
+    if (!offerIndex())
+        offerFolders();
+    if (choice == st::kJungle)
+        addJob(0, s_picker.pick(st::kThink), true);
+    else
+        for (int t = 0; t < 4; t++)
+            addJob(t, s_picker.pick(kRoles[t]), false);
+    X = nullptr; // the samples load over it
+    if (s_jobCount == 0)
+    {
+        mtPopups.show(0, choice == st::kJungle ? "No Think break found in the library" : "No drum samples found", 2);
+        return;
+    }
+    if (sequencer.getSeqState() != Sequencer::SEQ_STATE_STOP)
+        sequencer.stop(); // sample memory moves around while loading
+    if (startJob())
+    {
+        s_jobLoading = true;
+        ip->blockAllInputs(); // nothing may touch sample memory while it loads
+    }
+}
+
+// the loads, one after another (from update)
+bool cGibGobHome::starterPoll()
+{
+    if (!s_jobLoading)
+        return false;
+    const uint8_t status = newFileManager.getStatus();
+    if (status != fmImportSamplesEnd && status != fmImportSamplesError)
+        return false;
+    newFileManager.clearStatus();
+    if (status == fmImportSamplesEnd)
+        jobDone();
+    while (++s_jobAt < s_jobCount)
+        if (startJob())
+            return true;
+    s_jobLoading = false;
+    ip->unblockAllInputs();
+    char msg[48];
+    if (s_jobCount == 1)
+        snprintf(msg, sizeof(msg), s_jobsLoaded ? "Think break on track 1: 8 slices" : "Could not load the break");
+    else
+        snprintf(msg, sizeof(msg), "%d drum samples on tracks 1-4", s_jobsLoaded);
+    mtPopups.show(0, msg, s_jobsLoaded ? 1 : 2);
+    return true;
+}
 // ---------------------------------------------------------------------------
 bool cGibGobHome::stepTrack() const
 {
@@ -408,6 +691,10 @@ int cGibGobHome::stepNotes(int t, int step, int* out, int maxOut)
 void cGibGobHome::update()
 {
     perform::uiTick();
+    if (starterPoll())
+        refresh();
+    if (starterBusy())
+        return;
     bool changed = recPoll();
     if (takeWhistleRequest())
     {

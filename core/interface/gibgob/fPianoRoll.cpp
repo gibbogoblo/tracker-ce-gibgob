@@ -9,6 +9,7 @@
 #include "core/songTimer.h"
 #include "fileManager.h"
 #include "gibgob/MelodicTrack.h"
+#include "gibgob/Impro.h"
 #include "gibgob/Whistle.h"
 #include "gibgob/WhistleRec.h"
 #include "gibgob/gibgobChords.h"
@@ -499,7 +500,7 @@ void cPianoRoll::refreshView()
     if (view.shift)
     {
         // what the coloured buttons do with Shift
-        static const char* const kShiftNames[4] = { "Edit", "Acid", "Arp", padsMode() ? "" : "Chord" };
+        static const char* const kShiftNames[4] = { "Edit", "Acid", "Arp", padsMode() ? "" : "Impro" };
         for (int i = 0; i < 4; i++)
         {
             snprintf(view.params[i].label, sizeof(view.params[i].label), "%s", kShiftNames[i]);
@@ -1711,7 +1712,19 @@ enum ArpRow
     kArpRowCount
 };
 
+enum ImproRow
+{
+    kImproStyle = 0,
+    kImproDensity,
+    kImproRange,
+    kImproOctave,
+    kImproTake,
+    kImproRowCount
+};
+
 static int s_menuRow = 0;
+
+static uint32_t newSeed();
 
 void cPianoRoll::openMenu(Menu m)
 {
@@ -1727,6 +1740,14 @@ void cPianoRoll::openMenu(Menu m)
     if (m == Menu::Quantize)
     {
         s_menuRow = -1; // on the column titles
+    }
+    else if (m == Menu::Impro)
+    {
+        // the first take right away (the chords stay; the take is the selected notes)
+        beginEdit(kEditTool);
+        clearSelection();
+        improSeed = newSeed();
+        improTake(false);
     }
     else if (m == Menu::Arp)
     {
@@ -1750,6 +1771,17 @@ void cPianoRoll::closeMenu(bool apply)
     view.menu.active = false;
     view.picker.active = false;
 
+    if (m == Menu::Impro)
+    {
+        if (apply)
+        {
+            clearSelection(); // kept: notes like the others now
+            markChanged();
+            mtPopups.show(0, "Impro kept", 1);
+        }
+        else
+            improDrop();
+    }
     if (m == Menu::Arp)
     {
         if (apply)
@@ -1878,6 +1910,33 @@ void cPianoRoll::refreshMenu()
         else
             snprintf(m.hint, sizeof(m.hint), "Up/Down: setting   +/-: change");
     }
+    else if (menu == Menu::Impro)
+    {
+        m.cols = 1;
+        m.rows = kImproRowCount;
+        snprintf(m.title, sizeof(m.title), "Impro  -  track %d", track + 1);
+        static const char* const kLabels[kImproRowCount] = { "Style", "Notes", "Range", "Octave", "New take" };
+        for (int r = 0; r < kImproRowCount; r++)
+        {
+            snprintf(m.row[r].label, sizeof(m.row[r].label), "%s", kLabels[r]);
+            m.row[r].isAction = (r == kImproTake);
+            m.row[r].value[0] = 0;
+        }
+        snprintf(m.row[kImproStyle].value, 20, "%s", impro::kStyleNames[improOpts.style % impro::kStyleCount]);
+        snprintf(m.row[kImproDensity].value, 20, "%d", improOpts.density);
+        snprintf(m.row[kImproRange].value, 20, "%d oct", improOpts.range);
+        snprintf(m.row[kImproOctave].value, 20, "%+d", improOpts.octave);
+        snprintf(m.row[kImproTake].value, 20, "Middle");
+        m.cursor = clampInt(s_menuRow, 0, kImproRowCount - 1);
+        m.accent = color::kFx2Btn;
+        snprintf(m.hint, sizeof(m.hint), "Plays live. Middle: new take  7: Keep  8: Back");
+        view.bar.text[5] = "Take";
+        view.bar.fill[5] = color::kFx2Btn;
+        view.bar.highlighted[5] = true;
+        view.bar.text[6] = "Keep";
+        view.bar.fill[6] = color::kNoteBtn;
+        view.bar.highlighted[6] = true;
+    }
     else if (menu == Menu::Arp)
     {
         TrackSettings s = getSettings(current(), track);
@@ -1934,6 +1993,7 @@ void cPianoRoll::menuMove(int dCol, int dRow)
             break;
         case Menu::Acid: s_menuRow = clampInt(s_menuRow + dRow, 0, kAcidRowCount - 1); break;
         case Menu::Arp: s_menuRow = clampInt(s_menuRow + dRow, 0, kArpRowCount - 1); break;
+        case Menu::Impro: s_menuRow = clampInt(s_menuRow + dRow, 0, kImproRowCount - 1); break;
         case Menu::Picker:
         {
             PickerView& pk = view.picker;
@@ -1966,6 +2026,19 @@ void cPianoRoll::menuChange(int delta, bool big)
             case kAcidEnvelope: acid.envelope = (uint8_t)clampInt(acid.envelope + delta * step, 0, 10); break;
             default: break;
         }
+    }
+    else if (menu == Menu::Impro)
+    {
+        impro::Options& o = improOpts;
+        switch (s_menuRow)
+        {
+            case kImproStyle: o.style = (uint8_t)((o.style + delta + impro::kStyleCount) % impro::kStyleCount); break;
+            case kImproDensity: o.density = (uint8_t)clampInt(o.density + delta * (big ? 3 : 1), 1, 10); break;
+            case kImproRange: o.range = (uint8_t)clampInt(o.range + delta, 1, 3); break;
+            case kImproOctave: o.octave = (int8_t)clampInt(o.octave + delta, -2, 2); break;
+            default: return;
+        }
+        improTake(false); // the same take, played the new way
     }
     else if (menu == Menu::Arp)
     {
@@ -2035,6 +2108,11 @@ void cPianoRoll::menuMiddle()
             mtPopups.show(0, "Acid line generated", 1);
             refreshView();
         }
+        return;
+    }
+    if (menu == Menu::Impro)
+    {
+        improTake(true); // Middle on any row: a new take
         return;
     }
     if (menu == Menu::Arp && s_menuRow == kArpRowGoApe)
@@ -2150,8 +2228,73 @@ void cPianoRoll::menuTopButton(int button)
                 closeMenu(true);
             }
             break;
+        case Menu::Impro:
+            if (button == 5)
+                improTake(true);
+            else if (button == 6)
+                closeMenu(true);
+            break;
         default: break; // Acid applies from its own row, never from a top button
     }
+}
+
+
+// ---------------------------------------------------------------------------
+// Impro (Shift + FX2): a line over the track's chords. The take is the selected notes: a new take
+// or a changed setting takes them out and writes the next. Its buffers: the free end of the sample
+// memory (nothing loads while the menu is open).
+void cPianoRoll::improDrop()
+{
+    Sequencer::strPattern* p = current();
+    for (int i = noteCount(p, track) - 1; i >= 0; i--)
+        if (getNote(p, track, i).flags & kNoteFlagSelected)
+            removeNote(p, track, i);
+}
+
+void cPianoRoll::improTake(bool fresh)
+{
+    constexpr int kHarmonyMax = 256, kOutMax = 256;
+    const uint32_t used = mtProject.used_memory + 64 * 1024;
+    if (used + (kHarmonyMax + kOutMax) * sizeof(Note) + 64 >= EDIT_BUFF_OFFSET)
+    {
+        mtPopups.show(0, "Impro: the sample memory is full", 2);
+        return;
+    }
+    uintptr_t a = reinterpret_cast<uintptr_t>(reinterpret_cast<uint8_t*>(externalRamSampleMemory) + used);
+    a = (a + 7u) & ~(uintptr_t)7u;
+    Note* harmony = reinterpret_cast<Note*>(a);
+    Note* line = harmony + kHarmonyMax;
+
+    if (fresh)
+        improSeed = newSeed();
+    Sequencer::strPattern* p = current();
+    stopTrack(track);
+    improDrop();
+    // the chords: this track's notes, or (none) the other melodic tracks'
+    int hn = 0;
+    for (int i = 0, n = noteCount(p, track); i < n && hn < kHarmonyMax; i++)
+        harmony[hn++] = getNote(p, track, i);
+    if (hn == 0)
+        for (int t = 0; t < 8; t++)
+            if (t != track && isMelodic(p, t))
+                for (int i = 0, n = noteCount(p, t); i < n && hn < kHarmonyMax; i++)
+                    harmony[hn++] = getNote(p, t, i);
+    const int room = kMaxNotes - noteCount(p, track);
+    const int n = impro::improvise(harmony, hn, trackSteps(p, track), improOpts, improSeed, line,
+                                   room < kOutMax ? room : kOutMax);
+    int added = 0;
+    for (int i = 0; i < n; i++)
+    {
+        Note x = line[i];
+        x.flags |= kNoteFlagSelected;
+        if (addNote(p, track, x) < 0)
+            break;
+        added++;
+    }
+    markChanged();
+    if (added == 0)
+        mtPopups.show(0, "Impro: no room for more notes on this track", 2);
+    refreshView();
 }
 
 // ---------------------------------------------------------------------------
@@ -2469,7 +2612,7 @@ static void functParamButton(uint8_t button, uint8_t state)
         else if (button == physFx1Button())
             PR->openMenu(cPianoRoll::Menu::Arp);
         else if (button == physFx2Button() && !PR->padsMode())
-            PR->openChordPage();
+            PR->openMenu(cPianoRoll::Menu::Impro);
         return;
     }
     if (button == interfaceButtonNote)

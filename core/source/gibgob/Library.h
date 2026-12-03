@@ -35,6 +35,7 @@ enum Category : uint8_t
     kCatKeys,
     kCatVocals,
     kCatFx,
+    kCatDrums, // drum loops and breaks
     kCatCount
 };
 
