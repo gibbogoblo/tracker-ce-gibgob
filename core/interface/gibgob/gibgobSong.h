@@ -12,6 +12,8 @@
 class cGibGobSong : public ModuleBase
 {
   public:
+    static constexpr uint32_t kOptLaunch = 0x200; // start(): the clip launch view
+
     virtual void update();
     virtual void start(uint32_t options); // options: homeOptions(track) (the track to go back to)
     virtual void stop();
@@ -35,6 +37,17 @@ class cGibGobSong : public ModuleBase
     void goBack();
     void topButton(int button, bool pressed);
     void releaseAll();
+
+    // clip launch (Shift + button 1 on the main sequencer): 8 clips under the top buttons
+    bool launchMode = false;
+    gibgob::song::Launch launch{};
+    void refreshLaunch();
+    void updateLaunch();
+    void launchClip(int clip);
+    void launchChangePattern(int delta);
+    void launchToggleMode();
+    void launchClear();
+    int lastLaunchSig = -1;
 
     int cursor = 0; // the selected clip (0 .. kMaxClips - 1)
     int backTrack = 0;

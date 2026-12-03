@@ -1,0 +1,81 @@
+# LILITRON factory presets: the robot girl on each syllable, then the cat (BAB-MODE).
+# LILITRON has only these two parameters, so 16 presets cover every sound it makes.
+== Lili tah
+note = 72
+Syllable = tah
+BAB-MODE = Off
+
+== Lili dee
+note = 72
+Syllable = dee
+BAB-MODE = Off
+
+== Lili umm
+note = 72
+Syllable = umm
+BAB-MODE = Off
+
+== Lili lee
+note = 72
+Syllable = lee
+BAB-MODE = Off
+
+== Lili aah
+note = 72
+Syllable = aah
+BAB-MODE = Off
+
+== Lili bah
+note = 72
+Syllable = bah
+BAB-MODE = Off
+
+== Lili so
+note = 72
+Syllable = so
+BAB-MODE = Off
+
+== Lili lah
+note = 72
+Syllable = lah
+BAB-MODE = Off
+
+== Cat tah
+note = 72
+Syllable = tah
+BAB-MODE = On
+
+== Cat dee
+note = 72
+Syllable = dee
+BAB-MODE = On
+
+== Cat umm
+note = 72
+Syllable = umm
+BAB-MODE = On
+
+== Cat lee
+note = 72
+Syllable = lee
+BAB-MODE = On
+
+== Cat aah
+note = 72
+Syllable = aah
+BAB-MODE = On
+
+== Cat bah
+note = 72
+Syllable = bah
+BAB-MODE = On
+
+== Cat so
+note = 72
+Syllable = so
+BAB-MODE = On
+
+== Cat lah
+note = 72
+Syllable = lah
+BAB-MODE = On

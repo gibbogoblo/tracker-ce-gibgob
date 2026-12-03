@@ -184,6 +184,22 @@ void cellRect(int cell, int& x1, int& y1, int& x2, int& y2)
     x2 = x1 + kVisionTileW - 1;
     y2 = y1 + kVisionTileH - 1;
 }
+// the clip launch layout: 8 columns, each over its top button
+constexpr int kColGap = 6;
+constexpr int kColW = (kScreenW - 2 * kVisionMargin - 7 * kColGap) / 8;
+
+void tileRect(const VisionView& v, int t, int& x1, int& y1, int& x2, int& y2)
+{
+    if (!v.columns)
+    {
+        cellRect(visionCellOfTrack(t), x1, y1, x2, y2);
+        return;
+    }
+    x1 = kVisionMargin + t * (kColW + kColGap);
+    y1 = kVisionTop;
+    x2 = x1 + kColW - 1;
+    y2 = kVisionBottom - 1;
+}
 } // namespace
 
 VisionControl::VisionControl(strControlProperties* properties)
@@ -229,14 +245,14 @@ void VisionControl::update()
     for (int t = 0; t < 8; t++)
     {
         int x1, y1, x2, y2;
-        cellRect(visionCellOfTrack(t), x1, y1, x2, y2);
+        tileRect(*view, t, x1, y1, x2, y2);
         draw::rect(x1, y1, x2, y2);
     }
     for (int t = 0; t < 8; t++)
     {
         const VisionTile& tile = view->tiles[t];
         int x1, y1, x2, y2;
-        cellRect(visionCellOfTrack(t), x1, y1, x2, y2);
+        tileRect(*view, t, x1, y1, x2, y2);
         draw::color(tile.muted ? 0x3C3C42 : tile.color);
         draw::rect(x1, y1, x2, y1 + kHeaderH - 1);
     }
@@ -251,6 +267,7 @@ void VisionControl::update()
     draw::text((4 + kPatBoxW) / 2, kInfoY + kInfoH / 2, fBold, OPT_CENTERX | OPT_CENTERY, view->patText);
 
     // the picture (or where it goes)
+    if (!view->columns)
     {
         int x1, y1, x2, y2;
         cellRect(4, x1, y1, x2, y2);
@@ -270,12 +287,12 @@ void VisionControl::update()
     }
 
     // bar lines
-    for (int t = 0; t < 8; t++)
+    for (int t = 0; t < 8 && !view->columns; t++)
     {
         int x1, y1, x2, y2;
-        cellRect(visionCellOfTrack(t), x1, y1, x2, y2);
-        const int ax = x1 + 6, aw = kVisionTileW - 12;
-        const int ay = y1 + kHeaderH + 5, ah = kVisionTileH - kHeaderH - 11;
+        tileRect(*view, t, x1, y1, x2, y2);
+        const int ax = x1 + 6, aw = (x2 - x1 + 1) - 12;
+        const int ay = y1 + kHeaderH + 5, ah = (y2 - y1 + 1) - kHeaderH - 11;
         draw::color(kBarLine);
         for (int b = 1; b < 4; b++)
         {
@@ -289,9 +306,9 @@ void VisionControl::update()
     {
         const VisionTile& tile = view->tiles[t];
         int x1, y1, x2, y2;
-        cellRect(visionCellOfTrack(t), x1, y1, x2, y2);
-        const int ax = x1 + 6, aw = kVisionTileW - 12;
-        const int ay = y1 + kHeaderH + 5, ah = kVisionTileH - kHeaderH - 11;
+        tileRect(*view, t, x1, y1, x2, y2);
+        const int ax = x1 + 6, aw = (x2 - x1 + 1) - 12;
+        const int ay = y1 + kHeaderH + 5, ah = (y2 - y1 + 1) - kHeaderH - 11;
         draw::color(tile.muted ? kMutedGrey : tile.color);
         for (int i = 0; i < tile.count; i++)
         {
@@ -314,10 +331,18 @@ void VisionControl::update()
     {
         const VisionTile& tile = view->tiles[t];
         int x1, y1, x2, y2;
-        cellRect(visionCellOfTrack(t), x1, y1, x2, y2);
-        const int ax = x1 + 6, aw = kVisionTileW - 12;
-        const int ay = y1 + kHeaderH + 5, ah = kVisionTileH - kHeaderH - 11;
-        if (tile.playX >= 0)
+        tileRect(*view, t, x1, y1, x2, y2);
+        const int ax = x1 + 6, aw = (x2 - x1 + 1) - 12;
+        const int ay = y1 + kHeaderH + 5, ah = (y2 - y1 + 1) - kHeaderH - 11;
+        if (tile.playX >= 0 && view->columns)
+        {
+            // the clip launch columns: how far through the pattern, a bar along the bottom
+            draw::color(kBarLine);
+            draw::rect(ax, y2 - 14, ax + aw - 1, y2 - 7);
+            draw::color(color::kPlayhead);
+            draw::rect(ax, y2 - 14, ax + tile.playX * (aw - 1) / (kVisionScreenSteps * 4), y2 - 7);
+        }
+        else if (tile.playX >= 0)
         {
             int x = ax + tile.playX * aw / (kVisionScreenSteps * 4);
             draw::color(color::kPlayhead);
@@ -342,9 +367,14 @@ void VisionControl::update()
         if (!tile.big[0])
             continue;
         int x1, y1, x2, y2;
-        cellRect(visionCellOfTrack(t), x1, y1, x2, y2);
+        tileRect(*view, t, x1, y1, x2, y2);
         draw::color(tile.empty ? kMutedGrey : (tile.muted ? color::kTextDim : color::kText));
         draw::text((x1 + x2) / 2, (y1 + kHeaderH + y2) / 2 - 8, 31, OPT_CENTER, tile.big);
+        if (tile.state[0])
+        {
+            draw::color(tile.flash ? color::kPlayhead : color::kSelect);
+            draw::text((x1 + x2) / 2, y2 - 34, fBold, OPT_CENTER, tile.state);
+        }
     }
 
     // text last: names, lengths, mute / solo tags
@@ -352,10 +382,17 @@ void VisionControl::update()
     {
         const VisionTile& tile = view->tiles[t];
         int x1, y1, x2, y2;
-        cellRect(visionCellOfTrack(t), x1, y1, x2, y2);
+        tileRect(*view, t, x1, y1, x2, y2);
         draw::color(tile.muted ? color::kTextDim : color::kTextDark);
         draw::text(x1 + 7, y1 + kHeaderH / 2, fBold, OPT_CENTERY, tile.name);
-        draw::text(x2 - 7, y1 + kHeaderH / 2, fRegular, OPT_CENTERY | OPT_RIGHTX, tile.info);
+        if (view->columns)
+        {
+            // (a column is narrow: the info under the pattern's number)
+            draw::color(tile.empty ? kMutedGrey : color::kTextDim);
+            draw::text((x1 + x2) / 2, (y1 + kHeaderH + y2) / 2 + 34, fRegular, OPT_CENTER, tile.info);
+        }
+        else
+            draw::text(x2 - 7, y1 + kHeaderH / 2, fRegular, OPT_CENTERY | OPT_RIGHTX, tile.info);
     }
     for (int t = 0; t < 8; t++)
     {
@@ -363,7 +400,7 @@ void VisionControl::update()
         if (!tile.muted && !tile.soloed)
             continue;
         int x1, y1, x2, y2;
-        cellRect(visionCellOfTrack(t), x1, y1, x2, y2);
+        tileRect(*view, t, x1, y1, x2, y2);
         draw::color(tile.soloed ? color::kBox : color::kTextDim);
         draw::rect(x2 - 52, y2 - 20, x2 - 6, y2 - 5);
         draw::color(color::kTextDark);
@@ -373,7 +410,7 @@ void VisionControl::update()
     {
         // the clip being set, over the picture
         int x1, y1, x2, y2;
-        cellRect(4, x1, y1, x2, y2);
+        cellRect(4, x1, y1, x2, y2); // (the same box over the columns' middle)
         draw::color(view->pickColor);
         draw::rect(x1 - 4, y1 - 4, x2 + 4, y2 + 4);
         draw::color(color::kPanel);
@@ -386,7 +423,7 @@ void VisionControl::update()
         draw::text((x1 + x2) / 2, y2 - 34, fRegular, OPT_CENTER, view->pickInfo);
         draw::text((x1 + x2) / 2, y2 - 14, fRegular, OPT_CENTER, "Middle: OK   Delete: cancel");
     }
-    else if (!view->pictureLoaded && view->pictureHint != nullptr)
+    else if (!view->columns && !view->pictureLoaded && view->pictureHint != nullptr)
     {
         int x1, y1, x2, y2;
         cellRect(4, x1, y1, x2, y2);

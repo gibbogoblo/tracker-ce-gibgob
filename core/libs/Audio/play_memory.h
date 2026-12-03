@@ -242,6 +242,9 @@ class AudioPlayMemory : public AudioStream
     void playGranular(uint8_t instrIdx, int8_t note);
     void playWavetable(uint8_t instrIdx, int8_t note);
     void playStretch(uint8_t instrIdx, int8_t note); // GibGob OS (play_memory_stretch.cpp)
+    void startSliceJungle(); // a beat slice through the jungle stretch (the slice FX lane's Stretch)
+    audio_block_t* updateSliceJungle();
+    float sliceJungleSpeed = 0.0f; // > 0: this slice plays stretched (play_memory_stretch.cpp)
     // UPDATE OBSLUGA OGÓLNA
 
     // UPDATE Z PODZIALEM NA TRYBY

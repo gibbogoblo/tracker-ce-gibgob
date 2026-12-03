@@ -505,7 +505,7 @@ void patchItemText(int item, char* label, int llen, char* value, int vlen, int8_
             char name[20];
             polystrncpy(name, gsynth()->getInstrumentTypeName(idx).c_str(), sizeof(name));
             if (s_pendingEngine >= 0 && s_pendingEngine != engineIdx())
-                snprintf(value, vlen, ">%.9s?", name);
+                snprintf(value, vlen, ">%.13s?", name);
             else
                 polystrncpy(value, name, vlen);
             break;

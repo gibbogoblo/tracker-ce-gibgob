@@ -24,6 +24,10 @@ bool shiftActive();         // Shift functions are on (the toggle)
 // Presses right after a toggle are ignored (the button can double-click).
 // Returns true if the toggle changed.
 bool shiftButton(uint8_t state);
+// Shift held down right now (a Shift + button combo); shiftUsed(): the combo happened, so letting
+// Shift go doesn't toggle it
+bool shiftHeld();
+void shiftUsed();
 
 // Rec toggle; also turns the live-record metronome on and off
 void setRecArmed(bool on);

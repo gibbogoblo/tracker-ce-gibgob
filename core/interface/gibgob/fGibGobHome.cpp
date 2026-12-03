@@ -587,11 +587,18 @@ void cGibGobHome::refresh()
     char nameBuf[12];
     trackDisplayName(sel, nameBuf, sizeof(nameBuf));
     // (the length is the Note box's value: no step count here, it ran into the boxes)
-    if (onName || pages <= 1)
-        snprintf(v.title, sizeof(v.title), "Pat %d   %d %s", mtProject.values.actualPattern, sel + 1, nameBuf);
+    // a pattern queued (Shift + Left / Right while playing): "Pat 1>2"
+    char patBuf[12];
+    const int queued = sequencer.sequencialSwitch_GetNext();
+    if (queued > 0 && queued != mtProject.values.actualPattern)
+        snprintf(patBuf, sizeof(patBuf), "%d>%d", mtProject.values.actualPattern, queued);
     else
-        snprintf(v.title, sizeof(v.title), "Pat %d   %d %s   page %d/%d", mtProject.values.actualPattern, sel + 1,
-                 nameBuf, page() + 1, pages);
+        snprintf(patBuf, sizeof(patBuf), "%d", mtProject.values.actualPattern);
+    if (onName || pages <= 1)
+        snprintf(v.title, sizeof(v.title), "Pat %s   %d %s", patBuf, sel + 1, nameBuf);
+    else
+        snprintf(v.title, sizeof(v.title), "Pat %s   %d %s   page %d/%d", patBuf, sel + 1, nameBuf, page() + 1,
+                 pages);
     snprintf(v.mode, sizeof(v.mode), "%s", recModeText());
     v.modeColor = color::kRec;
     for (int k = 0; k < 4; k++)
@@ -862,6 +869,13 @@ void cGibGobHome::openSong()
 {
     mtInterface.deactivateModule(this);
     mtInterface.activateModule(&gibgobSong, homeOptions(sel));
+}
+
+void cGibGobHome::openClipLaunch()
+{
+    patternHeld = false;
+    mtInterface.deactivateModule(this);
+    mtInterface.activateModule(&gibgobSong, homeOptions(sel) | cGibGobSong::kOptLaunch);
 }
 
 void cGibGobHome::toggleStep(int step)
@@ -1494,12 +1508,20 @@ void cGibGobHome::pastePage()
     refresh();
 }
 
+// the next / previous pattern: playing, it comes in when the one playing ends (pressed again: the
+// one after that); stopped, right away
 void cGibGobHome::changePattern(int delta)
 {
     patternUsed = true;
     if (sequencer.getSeqState() != Sequencer::SEQ_STATE_STOP)
     {
-        mtPopups.show(0, "Stop playback to change pattern", 1);
+        sequencer.instantSwitchCancel();
+        sequencer.sequencialSwitch_changeNextPattern((int8_t)delta);
+        if (sequencer.sequencialSwitch_GetNext() == mtProject.values.actualPattern)
+            sequencer.sequencialSwitch_Reset(); // back to the one playing: nothing queued
+        else
+            sequencer.sequencialSwitch_SetReady();
+        refresh();
         return;
     }
     const int target = clampInt(mtProject.values.actualPattern + delta, PATTERN_INDEX_MIN, PATTERN_INDEX_MAX);
@@ -1724,14 +1746,30 @@ static void functDown(uint8_t s)
     if (pressOrRepeat(s))
         GH->selectTrack(1);
 }
+// Shift (held, or on) + Left / Right: the previous / next pattern
+static bool patternStep(uint8_t s, int dir)
+{
+    if (!shiftHeld() && !shiftActive())
+        return false;
+    if (s == buttonPress)
+    {
+        shiftUsed();
+        GH->changePattern(dir);
+    }
+    return true;
+}
 static void functLeft(uint8_t s)
 {
-    if (!twisting(s, -2) && pressOrRepeat(s))
+    if (twisting(s, -2) || patternStep(s, -1))
+        return;
+    if (pressOrRepeat(s))
         GH->moveCursor(-1);
 }
 static void functRight(uint8_t s)
 {
-    if (!twisting(s, 2) && pressOrRepeat(s))
+    if (twisting(s, 2) || patternStep(s, 1))
+        return;
+    if (pressOrRepeat(s))
         GH->moveCursor(1);
 }
 
@@ -1937,9 +1975,15 @@ static void functMenu(uint8_t state)
         mtMenuPopup.hideModulePopup(GH);
 }
 
-// button 1: a tap opens the song; held, small +/- change the pattern
+// button 1: a tap opens the song; held, small +/- change the pattern; Shift + 1: clip launch
 static void functPattern(uint8_t state)
 {
+    if (state == buttonPress && (shiftHeld() || shiftActive()))
+    {
+        shiftUsed();
+        GH->openClipLaunch();
+        return;
+    }
     if (state == buttonPress)
     {
         GH->patternHeld = true;

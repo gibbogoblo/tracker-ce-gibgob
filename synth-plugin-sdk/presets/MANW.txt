@@ -1,0 +1,339 @@
+# MANDRILL W factory presets (wild wavetable). Sync Bass is the 0.60 preview patch.
+== Sync Bass
+note = 36
+Bank = Sync
+Position = 0.1
+Scan env = 0.8
+Scan decay = 0.18
+Swarm = 0.25
+B amount = 0
+Cutoff = 2500
+Flt env = 0.5
+Flt decay = 0.2
+Grit = 0.5
+Drive = 0.35
+Rev mix = 0.08
+Sustain = 0.5
+
+== Vox Pad
+note = 60
+seconds = 3
+Bank = Vox
+Position = 0.3
+Scan env = 0
+Drift dest = Position
+Drift = 0.5
+Drift rate = 0.3
+Swarm = 0.8
+B amount = 0.35
+B pitch = 12
+B position = 0.7
+Attack = 0.4
+Release = 1.5
+Sustain = 0.9
+Cutoff = 5000
+Flt env = 0
+Reverb = Shimmer
+Rev mix = 0.35
+Rev decay = 0.8
+
+== Glass Bells
+note = 72
+Bank = Glass
+Position = 0.5
+Warp mode = Squeeze
+Warp = 0.3
+Scan env = -0.5
+Scan decay = 0.6
+B mode = PM
+B amount = 0.45
+B pitch = 19
+B fine = 0
+Swarm = 0.4
+Sustain = 0
+Decay = 1.2
+Release = 1
+Cutoff = 12000
+Flt env = 0
+Delay = Ping-pong
+Delay mix = 0.3
+Reverb = Plate
+Rev mix = 0.3
+Volume = 1.1
+
+== Metal Growl
+note = 38
+Bank = Metal
+Position = 0.6
+Warp mode = Feedback
+Warp = 0.4
+Step dest = Warp
+Step amount = 0.6
+Step rate = 1/16
+B mode = Ring
+B amount = 0.4
+B pitch = 7
+B fine = 13
+Filter = Band pass
+Cutoff = 1500
+Resonance = 0.6
+Grit = 0.7
+Flt env = 0.4
+Drive type = Rectify
+Drive = 0.4
+Sustain = 0.8
+
+== Fractal Arp
+note = 60
+Bank = Fractal
+Position = 0.4
+Warp mode = Bend
+Warp = 0.3
+LFO dest = Position
+LFO amount = 0.45
+LFO rate = 0.4
+Crush = 0.35
+Swarm = 0.5
+Sustain = 0.3
+Decay = 0.25
+Delay = Tape
+Delay mix = 0.3
+
+== Chaos Lead
+note = 72
+Bank = Chaos
+Position = 0.5
+Warp mode = Sync
+Warp = 0.35
+Drift dest = Warp
+Drift = 0.4
+Drift rate = 2
+Swarm = 0.3
+B amount = 0.2
+Cutoff = 7000
+Delay = Ping-pong
+Delay time = 1/8D
+Delay mix = 0.25
+Reverb = Plate
+Rev mix = 0.2
+
+== Supersaw Swarm
+note = 60
+Bank = Classic
+Position = 0.5
+Warp = 0
+Scan env = 0
+Swarm = 1
+B amount = 0.3
+B pitch = -12
+B fine = 0
+Cutoff = 6000
+Flt env = 0.15
+Attack = 0.01
+Sustain = 0.85
+Reverb = Plate
+Rev mix = 0.25
+
+== Talking Bass
+note = 36
+Bank = Vox
+Position = 0.2
+Step dest = Position
+Step amount = 0.7
+Step rate = 1/16
+Steps = 4
+Filter = Band pass
+Cutoff = 1200
+Resonance = 0.4
+Drive = 0.5
+Swarm = 0.1
+B amount = 0
+Sustain = 0.9
+
+== Sync Scream
+note = 60
+Bank = Sync
+Position = 0.6
+Warp mode = Sync
+Warp = 0.6
+Scan env = 0.9
+Scan decay = 0.12
+Swarm = 0.4
+Drive = 0.4
+Cutoff = 9000
+Resonance = 0.3
+
+== Metal FM
+note = 48
+Bank = Metal
+Position = 0.3
+B mode = PM
+B pitch = 7
+B fine = 0
+B amount = 0.7
+Drive type = Fold
+Drive = 0.4
+Decay = 0.8
+Sustain = 0.4
+Swarm = 0.2
+
+== Broken Chip
+note = 72
+Bank = Bit
+Position = 0.5
+Crush = 0.7
+Step dest = Pitch
+Step amount = 0.25
+Steps = 4
+Drive type = Rectify
+Drive = 0.3
+Swarm = 0
+B amount = 0
+Decay = 0.2
+Sustain = 0.5
+
+== Glass Pad
+note = 60
+seconds = 3
+Bank = Glass
+Position = 0.3
+Attack = 1
+Release = 2
+Sustain = 0.9
+Swarm = 0.85
+Drift dest = Position
+Drift = 0.4
+Drift rate = 0.2
+Cutoff = 8000
+Flt env = 0
+Reverb = Plate
+Rev mix = 0.4
+Rev decay = 0.85
+
+== Formant Sweep
+note = 48
+seconds = 3
+Bank = Vox
+Position = 0
+Scan env = 1
+Scan decay = 2.5
+Warp mode = Squeeze
+Warp = 0.2
+Swarm = 0.5
+Sustain = 0.9
+Release = 1
+
+== Notch Drone
+note = 36
+seconds = 3
+Bank = Fractal
+Position = 0.7
+Filter = Notch
+Cutoff = 800
+Resonance = 0.6
+LFO dest = Cutoff
+LFO amount = 0.6
+LFO rate = 0.15
+Swarm = 0.9
+Attack = 1.5
+Release = 2.5
+Sustain = 1
+Reverb = Dark
+Rev mix = 0.4
+
+== Ring Bells
+note = 72
+Bank = Glass
+Position = 0.3
+B mode = Ring
+B pitch = 12
+B fine = 0
+B amount = 0.5
+Sustain = 0
+Decay = 1.5
+Release = 1.2
+Delay = Ping-pong
+Delay time = 1/8D
+Delay mix = 0.3
+Reverb = Shimmer
+Rev mix = 0.3
+Volume = 1.4
+
+== Feedback Grind
+note = 36
+Bank = Classic
+Position = 0.6
+Warp mode = Feedback
+Warp = 0.6
+Cutoff = 1800
+Resonance = 0.5
+Grit = 0.8
+Drive = 0.5
+LFO dest = Warp
+LFO amount = 0.4
+LFO sync = 1/8
+Sustain = 1
+
+== Squeeze Pluck
+note = 60
+Bank = Classic
+Position = 0.8
+Warp mode = Squeeze
+Warp = 0.6
+Scan env = -0.6
+Scan decay = 0.2
+Decay = 0.3
+Sustain = 0
+Release = 0.3
+Flt env = 0.6
+Flt decay = 0.15
+Cutoff = 3000
+Delay = Ping-pong
+Delay time = 1/16D
+Delay mix = 0.25
+
+== Chaos Texture
+note = 60
+seconds = 3
+Bank = Chaos
+Position = 0.5
+Drift dest = Position
+Drift = 1
+Drift rate = 4
+Crush = 0.25
+Swarm = 0.7
+Filter = High pass
+Cutoff = 400
+Attack = 0.5
+Release = 2
+Sustain = 1
+Reverb = Shimmer
+Rev mix = 0.45
+
+== Wobble Table
+note = 36
+Bank = Metal
+Position = 0.4
+LFO dest = Position
+LFO amount = 0.8
+LFO sync = 1/8T
+LFO trig = Retrig
+Cutoff = 1200
+Resonance = 0.4
+Drive = 0.4
+Swarm = 0.2
+Sustain = 1
+
+== Bit Keys
+note = 60
+Bank = Bit
+Position = 0.25
+Swarm = 0.3
+Crush = 0.2
+Decay = 0.5
+Sustain = 0.3
+Release = 0.3
+Flt env = 0.3
+Cutoff = 5000
+Reverb = Plate
+Rev mix = 0.2

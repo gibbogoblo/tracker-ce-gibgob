@@ -361,6 +361,9 @@ class Sequencer
         uint16_t sequencialSwitch_pattern = 0;
         bool sequencialSwitch_isArmed = 0;
         bool sequencialSwitch_loaded = 0;
+        // GibGob OS clip launch: this pattern takes over on the next step (once loaded)
+        volatile uint8_t instantSwitch_pattern = 0;
+        volatile bool instantSwitch_restart = 0; // from its start (else the playheads go on)
         // Set by stop() in the audio callback, carried out by update().
         bool reloadPatternAfterStop = 0;
         int activePatternIdx = -1;
@@ -742,6 +745,11 @@ class Sequencer
     bool copyCurrentPatternToBuff(uint8_t* srcBuff);
 
     void switchRamPatternsNow();
+    // GibGob OS clip launch: while playing, `pattern` takes over on the next step (loaded first);
+    // restart: from its start, else the playheads go on where they are. Leaves song mode.
+    void instantSwitch(uint8_t pattern, bool restart);
+    uint8_t instantSwitchPending() const { return player.instantSwitch_pattern; }
+    void instantSwitchCancel() { player.instantSwitch_pattern = 0; }
     void switchPerformanceTrackNow(uint8_t trackToSwitch);
     void setTrackToLoadOnSwitch(uint8_t track, uint8_t sourcePattern);
     void setTrackToLoadNow(uint8_t track, uint8_t sourcePattern);
@@ -1040,6 +1048,7 @@ class Sequencer
     void stop(StopContext context);
     void reloadPatternAfterStop();
     void stopForMissingNextPattern();
+    void applyInstantSwitch();
 
     strPattern* currentPattern;
     strPattern* bufferPattern;

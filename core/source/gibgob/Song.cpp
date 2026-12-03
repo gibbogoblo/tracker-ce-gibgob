@@ -127,5 +127,38 @@ bool setClips(const Clip* c, int n)
     return true;
 }
 
+// ---------------------------------------------------------------------------
+namespace
+{
+constexpr uint8_t kLaunchMagic = 0x6C;
+constexpr int kLaunchInstr = 8; // MIDI instruments 8 (patterns 1 .. 7) and 9 (pattern 8, mode, magic)
+} // namespace
+
+Launch launch()
+{
+    const auto& v = mtProject.values;
+    Launch l;
+    if (v.midiInstrument[kLaunchInstr + 1].reserved[2] != kLaunchMagic)
+    {
+        for (int i = 0; i < kLaunchClips; i++)
+            l.pattern[i] = (uint8_t)(i + 1);
+        l.restart = true;
+        return l;
+    }
+    for (int i = 0; i < kLaunchClips; i++)
+        l.pattern[i] = v.midiInstrument[kLaunchInstr + i / 7].reserved[i % 7];
+    l.restart = v.midiInstrument[kLaunchInstr + 1].reserved[1] == 0;
+    return l;
+}
+
+void setLaunch(const Launch& l)
+{
+    auto& v = mtProject.values;
+    for (int i = 0; i < kLaunchClips; i++)
+        v.midiInstrument[kLaunchInstr + i / 7].reserved[i % 7] = l.pattern[i];
+    v.midiInstrument[kLaunchInstr + 1].reserved[1] = l.restart ? 0 : 1;
+    v.midiInstrument[kLaunchInstr + 1].reserved[2] = kLaunchMagic;
+}
+
 } // namespace song
 } // namespace gibgob

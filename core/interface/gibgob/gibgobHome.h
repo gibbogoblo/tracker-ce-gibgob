@@ -56,6 +56,7 @@ class cGibGobHome : public ModuleBase
     void openPianoRoll();
     void openTrackPage();
     void openSong();
+    void openClipLaunch(); // Shift + button 1
     void toggleStep(int step);
     void deleteStep();
     void clearTrack();

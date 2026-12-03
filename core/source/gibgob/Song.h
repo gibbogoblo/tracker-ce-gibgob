@@ -40,6 +40,19 @@ int clipStart(const Clip* clips, int n, int clip);
 int clips(Clip* out, int maxOut);
 bool setClips(const Clip* clips, int n);
 
+// ---- clip launch (Shift + button 1): 8 clips, one under each top button ----
+// A clip there is a pattern; pressing its button while playing switches to it on the next step.
+// Kept in MIDI instruments 8 and 9's spare bytes.
+constexpr int kLaunchClips = 8;
+struct Launch
+{
+    uint8_t pattern[kLaunchClips]; // 0 = empty
+    bool restart;                  // a switch starts the clip from its beginning (else it goes on)
+};
+// the project's (a project without them: patterns 1 .. 8, restart)
+Launch launch();
+void setLaunch(const Launch& l);
+
 } // namespace song
 } // namespace gibgob
 

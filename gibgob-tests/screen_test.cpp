@@ -26,7 +26,7 @@ using namespace gibgob;
 
 FileManagerStub newFileManager;
 ModuleBase instrumentEditor;
-Sequencer sequencer; strMtProject mtProject; playerEngine instrumentPlayer[8]; Interface mtInterface;
+Sequencer sequencer; strMtProject mtProject; playerEngine instrumentPlayer[8]; float g_testJungleSpeed[8]; Interface mtInterface;
 strFont fonts[5] = { {26}, {27}, {28}, {29}, {30} };
 char notesTable[128][5];
 extern const char mtNotes[128][5];
@@ -475,6 +475,45 @@ int main()
             words = 0; svc.update();
             printf("%-34s %4d words\n", "help: song (own screen)", words);
             if (words > kLimit || draw::skipped()) { printf("  help too big\n"); fails++; }
+            // clip launch: the 8 columns (one playing, one next, one empty), Shift too
+            VisionView lv = sv;
+            lv.help.active = false; lv.pick = false; lv.columns = true;
+            for (int t = 0; t < 8; t++)
+            {
+                VisionTile& tile = lv.tiles[t];
+                tile = VisionTile();
+                snprintf(tile.name, sizeof(tile.name), "Clip %d", t + 1);
+                snprintf(tile.info, sizeof(tile.info), "%s", t == 5 ? "empty" : "pattern");
+                snprintf(tile.big, sizeof(tile.big), "%s", t == 5 ? "-" : "255");
+                tile.empty = t == 5;
+                tile.color = t == 5 ? 0x3C3C46 : 0x5F53B8;
+                tile.flash = t == 1; tile.playX = t == 1 ? 255 : -1;
+                snprintf(tile.state, sizeof(tile.state), "%s", t == 1 ? "PLAYING" : (t == 3 ? "NEXT" : ""));
+            }
+            snprintf(lv.patText, sizeof(lv.patText), "Clips");
+            snprintf(lv.title, sizeof(lv.title), "Pat 255 > 254");
+            prop.data = &lv;
+            VisionControl lvc(&prop);
+            render(lvc, "clip launch", kLimit);
+            if (const char* out = getenv("LAUNCH_SVG"))
+            {
+                for (int i = 0; i < 8; i++) { static char bt[8][12]; snprintf(bt[i], 12, i == 5 ? "" : "Pat %d", 250 + i); lv.bar.text[i] = bt[i]; lv.bar.fill[i] = lv.tiles[i].color; lv.bar.highlighted[i] = i == 1 || i == 3; }
+                static const char* const kL[4] = { "Clip", "Pat", "Mode", "BPM" }; static const char* const kV[4] = { "2", "251", "Restart", "172" };
+                for (int i = 0; i < 4; i++) { snprintf(lv.params[i].label, 10, "%s", kL[i]); snprintf(lv.params[i].value, 10, "%s", kV[i]); }
+                lv.cursor = 1; lv.shift = false; snprintf(lv.mode, sizeof(lv.mode), "PLAYING");
+                g_svg = fopen(out, "w");
+                fprintf(g_svg, "<svg xmlns='http://www.w3.org/2000/svg' width='800' height='480'>\n");
+                words = 0; lvc.update();
+                fprintf(g_svg, "</svg>\n");
+                fclose(g_svg); g_svg = nullptr;
+            }
+            lv.shift = true;
+            render(lvc, "clip launch, shift", kLimit, true);
+            lv.shift = false;
+            lv.help.active = true; lv.help.lines = kHelpLaunch; lv.help.count = (int)(sizeof(kHelpLaunch) / sizeof(kHelpLaunch[0])); lv.help.title = "Clip launch - shortcuts";
+            words = 0; lvc.update();
+            printf("%-34s %4d words\n", "help: clip launch", words);
+            if (words > kLimit || draw::skipped()) { printf("  help too big\n"); fails++; }
             prop.data = &vv;
         }
         vv.welcome.active = true; vv.welcome.choice = 2;
@@ -564,7 +603,7 @@ int main()
             Note n{}; n.start = (uint16_t)(st * 48); n.length = 48; n.pitch = (uint8_t)(kFirstSliceNote + (k * 5) % 12); n.velocity = 100;
             addNote(&sp, 0, n); k++;
         }
-        const struct { int s, l, f; } fx[] = { { 12, 4, kSfxRoll }, { 20, 2, kSfxReverse }, { 24, 8, kSfxFilter }, { 28, 4, kSfxSpeed }, { 6, 2, kSfxGate } };
+        const struct { int s, l, f; } fx[] = { { 12, 4, kSfxRoll }, { 20, 2, kSfxReverse }, { 24, 8, kSfxFilter }, { 28, 4, kSfxStretch }, { 6, 2, kSfxGate } };
         for (auto& f : fx)
         {
             Note n{}; n.start = (uint16_t)(f.s * 48); n.length = (uint16_t)(f.l * 48); n.pitch = (uint8_t)pitchOfSliceFx(f.f); n.velocity = 60;

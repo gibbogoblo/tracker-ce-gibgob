@@ -53,6 +53,17 @@ bool topRowBounce(int button, uint8_t state)
     return false;
 }
 
+// Shift held down (for a Shift + button combo); using it so keeps its release from toggling
+static bool s_shiftUsed = false;
+bool shiftHeld()
+{
+    return s_shiftDown;
+}
+void shiftUsed()
+{
+    s_shiftUsed = true;
+}
+
 bool shiftButton(uint8_t state)
 {
     constexpr uint32_t kTapMs = 400;      // longer = held for something else
@@ -64,13 +75,14 @@ bool shiftButton(uint8_t state)
         if (now - s_lastToggleAt < kDebounceMs)
             return false; // bounce of the last press
         s_shiftDown = true;
+        s_shiftUsed = false;
         s_shiftPressedAt = now;
         return false;
     }
     if (state == buttonRelease && s_shiftDown)
     {
         s_shiftDown = false;
-        if (now - s_shiftPressedAt < kTapMs)
+        if (now - s_shiftPressedAt < kTapMs && !s_shiftUsed)
         {
             g_shiftLatched = !g_shiftLatched;
             s_lastToggleAt = now;

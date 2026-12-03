@@ -1,0 +1,222 @@
+# MANDRILL X factory presets (aggressive metal)
+== Scream Zap
+note = 48
+Sweep = 4
+Snap = 0.08
+Shape = 0.7
+Filter = Band pass
+Cutoff = 1500
+Scream = 0.8
+Resonance = 0.8
+
+== Rattle Snare
+note = 50
+Pipe = 0.9
+Rattle = 0.8
+Stiffness = 0.8
+Pipe ratio = 2
+Noise = 0.6
+Drive type = Fold
+Drive = 0.5
+Amp decay = 0.4
+
+== Spring Boing
+note = 40
+Pipe = 1
+Stiffness = 1
+Pipe decay = 3
+Rattle = 0.1
+
+== Shred Mash
+note = 48
+Step dest = Sync
+Step amount = 0.6
+Shred = 0.7
+Bitmash = 0.5
+Drive type = Rectify
+Drive = 0.5
+
+== Neuro Growl
+note = 36
+Sync = 1.1
+Xmod = 0.85
+Filter = Low pass
+Cutoff = 900
+Scream = 0.6
+Follow dest = Cutoff
+Follow = 0.5
+Step dest = Shape
+Step amount = 0.5
+Pipe = 0.2
+
+== Sync Lead
+note = 72
+Sync = 3.5
+Sweep = 1
+Snap = 0.3
+Shape = 0.5
+Pipe = 0
+Cutoff = 7000
+Scream = 0.2
+Delay = Ping-pong
+Delay time = 1/8D
+Delay mix = 0.25
+
+== Metal Kick
+note = 36
+Sync = 1
+Sweep = 3
+Snap = 0.03
+Pitch snap = 36
+Pipe = 0.4
+Pipe decay = 0.3
+Amp decay = 0.5
+Drive = 0.5
+Noise = 0.1
+
+== Industrial Hat
+note = 84
+Noise = 1
+Pipe = 0.5
+Rattle = 0.9
+Pipe ratio = 4
+Filter = High pass
+Cutoff = 6000
+Amp decay = 0.12
+Release = 0.05
+
+== Pipe Organ Hell
+note = 48
+Pipe = 0.9
+Pipe decay = 4
+Stiffness = 0.1
+Strike = 0.2
+Rattle = 0.4
+Drive = 0.4
+Reverb = Dark
+Rev mix = 0.35
+
+== Bitcrush Bass
+note = 36
+Sync = 1.5
+Shape = 0.8
+Pipe = 0.1
+Bitmash = 0.6
+Cutoff = 2000
+Drive type = Clip
+Drive = 0.6
+
+== Laser Burst
+note = 72
+Sync = 8
+Sweep = 5
+Snap = 0.15
+Pitch snap = 24
+Pipe = 0
+Amp decay = 0.4
+Delay = Ping-pong
+Delay time = 1/16
+Delay mix = 0.35
+
+== Rusty Gate
+note = 48
+Pipe = 0.8
+Stiffness = 0.6
+Rattle = 0.5
+Damp = 0.8
+Pipe decay = 1.5
+Step dest = Pipe pitch
+Step amount = 0.3
+Steps = 3
+
+== Chainsaw
+note = 48
+Sync = 2.8
+Shape = 1
+Xmod = 0.5
+Noise = 0.3
+Pipe = 0.2
+Drive type = Fold
+Drive = 0.8
+LFO dest = Sync
+LFO amount = 0.3
+LFO rate = 9
+
+== Clang Pluck
+note = 60
+Pipe = 0.9
+Stiffness = 0.7
+Pipe decay = 0.8
+Damp = 0.3
+Amp decay = 1.5
+Reverb = Plate
+Rev mix = 0.2
+
+== Broken Robot
+note = 48
+Step dest = Pitch
+Step amount = 0.5
+Step rate = 1/16
+Steps = 5
+Bitmash = 0.4
+Shred = 0.3
+Filter = Band pass
+Cutoff = 2000
+Resonance = 0.7
+
+== Siren
+note = 72
+Sync = 2
+Pipe = 0
+LFO dest = Sync
+LFO amount = 0.8
+LFO rate = 0.8
+LFO shape = Triangle
+Scream = 0.5
+Reverb = Plate
+Rev mix = 0.25
+
+== Tremor Bass
+note = 36
+Sync = 1.2
+Xmod = 0.6
+Pipe = 0.3
+Cutoff = 600
+Scream = 0.7
+LFO dest = Cutoff
+LFO amount = 0.6
+LFO sync = 1/8T
+LFO trig = Retrig
+
+== Glitch Perc
+note = 60
+Sweep = 3
+Snap = 0.02
+Shred = 0.9
+Shred size = 0.006
+Amp decay = 0.3
+Bitmash = 0.3
+
+== Rectified Lead
+note = 72
+Sync = 1.7
+Shape = 0.6
+Pipe = 0.1
+Cutoff = 5000
+Drive type = Rectify
+Drive = 0.6
+Tone = 0.5
+Delay = Tape
+Delay mix = 0.25
+
+== Thunder Sheet
+note = 36
+Noise = 0.9
+Pipe = 1
+Stiffness = 0.9
+Rattle = 0.7
+Pipe decay = 5
+Damp = 0.2
+Amp decay = 4
+Reverb = Dark
+Rev mix = 0.4

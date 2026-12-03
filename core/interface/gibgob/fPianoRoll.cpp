@@ -255,8 +255,11 @@ void cPianoRoll::refreshView()
     view.track = track;
     view.shift = shiftActive();
     view.patternTicks = trackSteps(p, track) * kTicksPerStep;
-    view.gridTicks = kTicksPerStep;
-    view.stepsVisible = clampInt(16 + zoom, 4, 64);
+    // 0.61: the notes' grid is a half step (1/32), two squares per step; the automation lane keeps
+    // whole steps (its points sit on steps)
+    const int perStep = autoMode ? 1 : 2;
+    view.gridTicks = kTicksPerStep / perStep;
+    view.stepsVisible = clampInt(16 + zoom, 4, 64) * perStep;
     view.rowsVisible = clampInt(12 + zoom, 4, 36);
 
     // cursor inside the pattern, on the grid
@@ -369,9 +372,13 @@ void cPianoRoll::refreshView()
         vel = n.velocity;
         chn = n.chance();
         len = n.length;
-        nud = n.start - ((n.start + kTicksPerStep / 2) / kTicksPerStep) * kTicksPerStep;
+        nud = n.start - ((n.start + view.gridTicks / 2) / view.gridTicks) * view.gridTicks;
     }
 
+    // the cursor's step: "5", or "5+" on its second half (the grid is half steps)
+    char stepText[8];
+    snprintf(stepText, sizeof(stepText), "%d%s", view.cursorTick / kTicksPerStep + 1,
+             (view.cursorTick % kTicksPerStep) ? "+" : "");
     const bool fxRow = pads && isSliceFxPitch(pitch);
     char fxSet[16] = { 0 };
     if (fxRow)
@@ -379,17 +386,17 @@ void cPianoRoll::refreshView()
         // an FX lane row: the effect and its setting (the note's velocity)
         const int f = sliceFxOfPitch(pitch);
         sliceFxSettingText(f, idx >= 0 ? vel : sliceFxSetting(track, f), fxSet, sizeof(fxSet));
-        snprintf(view.title, sizeof(view.title), "%s %s  Step %d  Len %d.%02d", kSliceFxNames[f], fxSet,
-                 view.cursorTick / kTicksPerStep + 1, len / kTicksPerStep, (len % kTicksPerStep) * 100 / kTicksPerStep);
+        snprintf(view.title, sizeof(view.title), "%s %s  Step %s  Len %d.%02d", kSliceFxNames[f], fxSet,
+                 stepText, len / kTicksPerStep, (len % kTicksPerStep) * 100 / kTicksPerStep);
     }
     else if (pads)
-        snprintf(view.title, sizeof(view.title), "Slice %d  Step %d  Len %d.%02d", pitch - kFirstSliceNote + 1,
-                 view.cursorTick / kTicksPerStep + 1, len / kTicksPerStep,
+        snprintf(view.title, sizeof(view.title), "Slice %d  Step %s  Len %d.%02d", pitch - kFirstSliceNote + 1,
+                 stepText, len / kTicksPerStep,
                  (len % kTicksPerStep) * 100 / kTicksPerStep);
     else
-        snprintf(view.title, sizeof(view.title), "%s %s  Step %d  Len %d.%02d", mtNotes[pitch],
+        snprintf(view.title, sizeof(view.title), "%s %s  Step %s  Len %d.%02d", mtNotes[pitch],
                  sing ? kSyllableNames[syl] : (chordSlot >= 0 ? chordType(ghostChord.type).label : "Note"),
-                 view.cursorTick / kTicksPerStep + 1,
+                 stepText,
                  len / kTicksPerStep, (len % kTicksPerStep) * 100 / kTicksPerStep);
 
     // a top button held: its note, its row lit (Up/Down / +/- retune it)
@@ -976,7 +983,7 @@ void cPianoRoll::pressDown()
 
 void cPianoRoll::pressLeft()
 {
-    int d = -view.gridTicks * (shiftActive() ? 4 : 1);
+    int d = shiftActive() ? -4 * kTicksPerStep : -view.gridTicks; // Shift: a beat
     if (mode == Mode::Move)
         moveSelection(d, 0);
     else
@@ -985,7 +992,7 @@ void cPianoRoll::pressLeft()
 
 void cPianoRoll::pressRight()
 {
-    int d = view.gridTicks * (shiftActive() ? 4 : 1);
+    int d = shiftActive() ? 4 * kTicksPerStep : view.gridTicks; // Shift: a beat
     if (mode == Mode::Move)
         moveSelection(d, 0);
     else
@@ -1234,7 +1241,7 @@ void cPianoRoll::changeParam(int delta)
             case kParamProb: chance = clampInt(chance + delta * 5, 0, 100); break;
             case kParamVelocity: velocity = clampInt(velocity + delta, 1, 127); break;
             case kParamNudge:
-                nudge = clampInt(nudge + delta, -(kTicksPerStep / 2), kTicksPerStep / 2 - 1);
+                nudge = clampInt(nudge + delta, -(view.gridTicks / 2), view.gridTicks / 2 - 1);
                 break;
             case kParamInversion:
             {

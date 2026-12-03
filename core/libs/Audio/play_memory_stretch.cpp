@@ -31,6 +31,57 @@ inline float stretchSpeed(uint32_t frames, uint32_t steps)
 }
 } // namespace
 
+// the slice FX lane's Stretch, per voice (set by the sequencer just before the voice's note)
+static volatile float s_voiceJungle[8];
+
+void setVoiceJungleSpeed(int voice, float speed)
+{
+    if (voice >= 0 && voice < 8)
+        s_voiceJungle[voice] = speed;
+}
+
+// a beat slice, stretched the classic sampler way: the slice's time goes by at the speed asked while
+// the pitch stays (the cycle is a 1/64 note at the tempo, 15..60 ms: the gritty 90s jungle sound)
+AUDIO_CORE_FLASH void AudioPlayMemory::startSliceJungle()
+{
+    sliceJungleSpeed = 0.0f;
+    if (voiceIndex < 0 || voiceIndex >= 8)
+        return;
+    const float speed = s_voiceJungle[voiceIndex];
+    if (!(speed > 0.0f) || currentIsStreamed || reverseDirectionFlag || currentStartAddress == nullptr ||
+        pointsInSamples.end <= pointsInSamples.start + 64)
+        return;
+    const float bpm = mtProject.values.globalTempo > 20.0f ? mtProject.values.globalTempo : 120.0f;
+    float ms = 15000.0f / bpm / 4.0f;
+    ms = ms < 15.0f ? 15.0f : (ms > 60.0f ? 60.0f : ms);
+    coreOf(voiceIndex, channel).startJungle((const int16_t*)currentStartAddress, pointsInSamples.start,
+                                            pointsInSamples.end, (uint32_t)(ms * 44.1f));
+    sliceJungleSpeed = speed;
+}
+
+AUDIO_CORE_RAM audio_block_t* AudioPlayMemory::updateSliceJungle()
+{
+    audio_block_t* block = allocate();
+    if (!block)
+        return nullptr;
+    if (!playing)
+    {
+        release(block);
+        return nullptr;
+    }
+    // the pitch as the slice would have it (tune, the lane's Pitch, glides) and the time on its own
+    if (constrainsInSamples.pitchSmoothing && pitchSmoothingControlCounter <= constrainsInSamples.pitchSmoothing)
+    {
+        const uint32_t left = constrainsInSamples.pitchSmoothing - pitchSmoothingControlCounter;
+        const uint32_t n = left < AUDIO_BLOCK_SAMPLES ? left : AUDIO_BLOCK_SAMPLES;
+        pitchControl += pitchSmoothingControl * (float)n;
+        pitchSmoothingControlCounter += n;
+    }
+    if (!coreOf(voiceIndex, channel).render(block->data, AUDIO_BLOCK_SAMPLES, sliceJungleSpeed, pitchControl))
+        playing = 0;
+    return block;
+}
+
 AUDIO_CORE_FLASH void AudioPlayMemory::playStretch(uint8_t instrIdx, int8_t note)
 {
     AudioNoInterrupts();

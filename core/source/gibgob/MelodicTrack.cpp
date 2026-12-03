@@ -14,6 +14,8 @@
 #if __has_include("cr_section_macros.h")
 #include "cr_section_macros.h"
 #endif
+
+static float s_nextJungle = 0.0f; // the next sample note's Stretch (startNote hands it to the voice)
 #ifndef __NOINIT
 #define __NOINIT(x)
 #endif
@@ -815,6 +817,8 @@ void startNote(int track,
     {
         int v = allocVoice(track, slot->serial, legatoVoice);
         slot->voice = (int8_t)v;
+        setVoiceJungleSpeed(v, s_nextJungle);
+        s_nextJungle = 0.0f;
         uint8_t fxType[2], fxValue[2];
         if (stepFx != nullptr)
         {
@@ -1106,13 +1110,21 @@ const char* const kStepFxNames[kStepFxCount] = { "Off",     "Delay",  "Reverb", 
                                                  "Start",   "Vibrato", "Wobble", "Tremolo" };
 
 const char* const kSliceFxNames[kSliceFxCount] = { "Roll", "Reverse", "Pitch", "Filter",
-                                                   "Speed", "Gate",    "Crush", "Fade" };
+                                                   "Stretch", "Gate",    "Crush", "Fade" };
 static const uint8_t kSliceRollTicks[5] = { 48, 32, 24, 16, 12 }; // 1/16, 1/16T, 1/32, 1/32T, 1/64
 static const char* const kSliceRollNames[5] = { "1/16", "1/16T", "1/32", "1/32T", "1/64" };
 
 static int sliceRollIndex(int setting)
 {
     return clampInt(setting * 5 / 128, 0, 4);
+}
+// Stretch: the slice's time (pitch untouched), slower ... faster
+static const float kSliceStretch[8] = { 0.25f, 0.333f, 0.5f, 0.667f, 0.75f, 1.333f, 1.5f, 2.0f };
+static const char* const kSliceStretchNames[8] = { "x4 long", "x3 long", "x2 long", "x1.5 long",
+                                                    "x1.33 long", "x0.75", "x0.67", "x0.5" };
+static int sliceStretchIndex(int setting)
+{
+    return clampInt(setting * 8 / 128, 0, 7);
 }
 static int slicePitchSemis(int setting)
 {
@@ -1126,7 +1138,7 @@ uint8_t sliceFxDefault(int fx)
         case kSfxRoll: return 60;    // 1/32
         case kSfxPitch: return 64 + 32; // +6 (a tritone up: it shows it is working)
         case kSfxFilter: return 30;  // low-pass, darker
-        case kSfxSpeed: return 32;   // half speed
+        case kSfxStretch: return 40; // twice as long, same pitch
         case kSfxGate: return 40;    // about a third of a step
         case kSfxCrush: return 64;
         case kSfxFade: return 32;    // fade out
@@ -1148,7 +1160,7 @@ void sliceFxSettingText(int fx, int setting, char* out, int outLen)
             else
                 snprintf(out, (size_t)outLen, "HP %d", (setting - 64) * 100 / 63);
             break;
-        case kSfxSpeed: snprintf(out, (size_t)outLen, "%s", setting < 64 ? "half" : "double"); break;
+        case kSfxStretch: snprintf(out, (size_t)outLen, "%s", kSliceStretchNames[sliceStretchIndex(setting)]); break;
         case kSfxGate: snprintf(out, (size_t)outLen, "%d%%", setting * 100 / 127); break;
         case kSfxCrush: snprintf(out, (size_t)outLen, "%d", setting * 100 / 127); break;
         case kSfxFade: snprintf(out, (size_t)outLen, "%s", setting < 64 ? "out" : "in"); break;
@@ -1208,8 +1220,15 @@ static void sliceFxForHit(const SliceFxState& sx, uint8_t* fx, int& length, bool
     int semis = 0;
     if (sliceFxOn(sx, kSfxPitch, v, along, age))
         semis += slicePitchSemis(v);
-    if (sliceFxOn(sx, kSfxSpeed, v, along, age))
-        semis += v < 64 ? -12 : 12;
+    // Stretch: the classic jungle time stretch, the pitch stays (the voice does it; the slice plays on
+    // to its end, so a longer slice is not cut by the note)
+    s_nextJungle = 0.0f;
+    if (sliceFxOn(sx, kSfxStretch, v, along, age))
+    {
+        s_nextJungle = kSliceStretch[sliceStretchIndex(v)];
+        if (s_nextJungle < 1.0f)
+            oneShot = true;
+    }
     if (semis != 0)
     {
         // the tune effect: its middle is no change, the range is +-24 semitones
@@ -2702,6 +2721,7 @@ void auditionChordWith(int track, int forceInstrument, const uint8_t* pitches, i
                 serial = ++playState[track].serialCounter;
                 voice = allocVoice(track, serial, -1, true);
             }
+            setVoiceJungleSpeed(voice, 0.0f);
             instrumentPlayer[voice].noteOn(instrument, (int8_t)pitch, velocityToVolume(instrument, velocity), 0, 0, 0,
                                            0);
         }
@@ -2751,6 +2771,7 @@ void auditionAdd(int track, uint8_t pitch, uint8_t velocity)
             serial = ++playState[track].serialCounter;
             voice = allocVoice(track, serial, -1, true);
         }
+        setVoiceJungleSpeed(voice, 0.0f);
         instrumentPlayer[voice].noteOn(instrument, (int8_t)pitch, velocityToVolume(instrument, velocity), 0, 0, 0, 0);
     }
     else

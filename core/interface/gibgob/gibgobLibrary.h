@@ -32,6 +32,10 @@ class cGibGobLibrary : public ModuleBase
     void poolLoad();
     void poolStep(int delta);
     void poolDone(bool ok);
+    void fillPoolPane();
+    void poolFocus(bool on);
+    void poolDelete();
+    void poolDeleted(bool ok);
 
     void setDefaultScreenFunct();
     void refresh();

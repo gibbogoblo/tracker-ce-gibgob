@@ -262,6 +262,9 @@ AUDIO_CORE_RAM void Sequencer::tick_uStep(void)
         if (timerTicks % 12 == 1)
         {
             inc_uStepGlobal();
+            // GibGob OS clip launch: a new pattern on a step's first micro step
+            if (player.instantSwitch_pattern != 0 && player.track[0].uStep == 1)
+                applyInstantSwitch();
             gibgob::perform::clockTick(player.globalPos, player.uStep);
 
             // GibGob OS: metronome while live recording on the GibGob screens
@@ -1700,6 +1703,7 @@ void Sequencer::stop(StopContext context)
     player.onGlobalStep = nullCallback;
 
     sequencialSwitch_Reset();
+    player.instantSwitch_pattern = 0;
 
     for (int a = 0; a < kAllTracks; a++)
     {
@@ -3511,6 +3515,44 @@ AUDIO_CORE_RAM uint8_t Sequencer::getInstrumentMidiOffset(uint8_t instrument)
     }
 
     return 0;
+}
+
+void Sequencer::instantSwitch(uint8_t pattern, bool restart)
+{
+    if (pattern < PATTERN_INDEX_MIN || pattern > PATTERN_INDEX_MAX)
+        return;
+    sequencialSwitch_Reset();
+    player.songMode = 0; // (its own next pattern would take the buffer)
+    player.instantSwitch_restart = restart;
+    player.instantSwitch_pattern = pattern;
+    if (pattern != mtProject.values.actualPattern)
+        loadNextPattern(pattern); // the main loop loads it (saving the one playing first)
+}
+
+// on a step's first micro step, before any track plays it
+AUDIO_CORE_RAM void Sequencer::applyInstantSwitch()
+{
+    const uint8_t pattern = player.instantSwitch_pattern;
+    if (pattern != mtProject.values.actualPattern)
+    {
+        if (!newFileManager.isPatternPreloaded(pattern))
+            return; // not loaded yet: the next step
+        switchRamPatternsNow();
+    }
+    if (player.instantSwitch_restart)
+    {
+        reset_actual_pos();
+        for (int row = 0; row < kAllTracks; row++)
+            player.track[row].uStep = 1;
+    }
+    else
+    {
+        // the playheads go on (inside the new pattern's lengths)
+        for (int row = 0; row < kAllTracks; row++)
+            player.track[row].actual_pos =
+              player.track[row].actual_pos % (currentPattern->track[row].length + 1);
+    }
+    player.instantSwitch_pattern = 0;
 }
 
 void Sequencer::switchRamPatternsNow()

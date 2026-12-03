@@ -1,0 +1,205 @@
+# MANDRILL factory presets (weird metal)
+== Steel Bar
+note = 60
+
+== Tin Can
+note = 60
+Ratio = 3.5
+FM amount = 0.7
+Material = 1
+Decay = 0.3
+Damp = 0.7
+Click = 0.6
+
+== Gong Hit
+note = 48
+Ratio = 1.41
+FM amount = 0.4
+Material = 3
+Decay = 4
+Damp = 0.2
+Spin = 0.5
+Reverb = Dark
+Rev mix = 0.35
+
+== Bell Tower
+note = 72
+Ratio = 3.0
+FM amount = 0.35
+Material = 2
+Decay = 3
+Damp = 0.25
+Reverb = Plate
+Rev mix = 0.35
+
+== Alien Drip
+note = 72
+Ratio = 5.3
+Material = 4
+Drop = 24
+Drop time = 0.12
+Bounce = 0.6
+Decay = 0.6
+Delay = Ping-pong
+Delay mix = 0.3
+
+== Metal Kick
+note = 36
+Ratio = 1.5
+FM amount = 0.5
+FM decay = 0.03
+Drop = 36
+Drop time = 0.06
+Material = 0
+Decay = 0.4
+Damp = 0.8
+Click = 0.8
+
+== Clank Snare
+note = 50
+Ratio = 4.7
+FM amount = 0.8
+Feedback = 0.6
+Material = 1
+Decay = 0.25
+Damp = 0.6
+Fold = 0.3
+Click = 0.7
+
+== Ping Pong Ball
+note = 84
+Ratio = 2
+Bounce = 0.9
+Bounce time = 0.25
+Material = 0
+Decay = 0.15
+Damp = 0.8
+
+== Crushed Plate
+note = 60
+Ratio = 2.2
+Material = 1
+Crush = 0.6
+Decay = 0.8
+Fold = 0.2
+
+== Ring Mod Clang
+note = 60
+Ratio = 3.3
+Ring = 0.7
+Ring ratio = 2.7
+Material = 2
+Decay = 1.2
+
+== Chaos Kettle
+note = 60
+Ratio = 2.5
+Material = 3
+Chaos = 0.6
+Chaos dest = Pitch
+Chaos rate = 12
+Decay = 1.5
+
+== Mutant Perc
+note = 60
+Ratio = 4
+Mutate = 0.8
+Material = 4
+Decay = 0.5
+
+== Glass Marimba
+note = 72
+Ratio = 4
+FM amount = 0.25
+FM decay = 0.02
+Material = 0
+Stretch = 0.3
+Decay = 0.7
+Damp = 0.6
+Reverb = Plate
+Rev mix = 0.2
+
+== Spring Boing
+note = 48
+Ratio = 1.2
+Drop = -12
+Drop time = 0.3
+Bounce = 0.5
+Material = 1
+Stretch = 0.8
+Decay = 1.2
+
+== Folded Bass
+note = 36
+Ratio = 1
+FM amount = 0.4
+FM decay = 0.2
+Fold = 0.6
+Material = 0
+Decay = 1.2
+Damp = 0.5
+Filter = Low pass
+Cutoff = 1500
+
+== Sci-Fi Zap
+note = 60
+Ratio = 7
+Drop = 48
+Drop time = 0.25
+FM amount = 0.8
+Material = 4
+Decay = 0.4
+Delay = Ping-pong
+Delay time = 1/16
+Delay mix = 0.3
+
+== Temple Bowl
+note = 60
+Ratio = 2.76
+FM amount = 0.2
+Material = 2
+Spin = 0.8
+Decay = 6
+Damp = 0.1
+Reverb = Plate
+Rev mix = 0.35
+Rev decay = 0.8
+
+== Junk Hat
+note = 84
+Ratio = 9.3
+FM amount = 1
+Feedback = 0.8
+Material = 1
+Decay = 0.08
+Damp = 0.9
+Filter = High pass
+Cutoff = 5000
+
+== Robot Talk
+note = 48
+Ratio = 1.5
+Material = 4
+LFO dest = FM ratio
+LFO amount = 0.5
+LFO shape = S&H
+LFO sync = 1/16
+Decay = 2
+Filter = Band pass
+Cutoff = 1500
+Resonance = 0.6
+
+== Wind Chimes
+note = 84
+Ratio = 3.9
+FM amount = 0.3
+Material = 2
+Decay = 2.5
+Chaos = 0.4
+Chaos dest = Pitch
+Chaos rate = 3
+Delay = Ping-pong
+Delay time = 1/8D
+Delay mix = 0.35
+Reverb = Shimmer
+Rev mix = 0.35

@@ -27,12 +27,12 @@ static const char* const kHelpMain[] = {
     "Insert on name or notes: mute (hold: solo)",
     "Delete: hit   Shift+Delete: clear track",
     "Copy/Shift+Copy: step (on name: 16 steps)",
-    "Shift+Insert: duplicate",
-    "Shift+top row: CHIMP OUT FX",
+    "Shift+Insert: duplicate  Shift+top: FX",
     "Rec: REC > Q REC > off   Shift+Rec: undo",
     "Hold Rec 1 s on melodic: whistle",
     "Play: play / stop   Shift+Play: song",
-    "Button 1: song   Hold 1 + +/-: pattern",
+    "Button 1: song   Shift+1: clip launch",
+    "Shift+L/R or hold 1 + +/-: pattern",
     "Button 2: the track's sound",
 };
 
@@ -52,6 +52,22 @@ static const char* const kHelpSong[] = {
     "Button 1: back to the main sequencer",
     "Picture: /GibGob/Vision/1.jpg and 2.jpg",
     "  up to 254 x 109, baseline JPEG",
+};
+
+static const char* const kHelpLaunch[] = {
+    "Clip launch: a clip under each top button",
+    "Top row: switch to its pattern on the next",
+    "  step (stopped: right away)",
+    "Left/Right: pick a clip",
+    "Up/Down, +/-: its pattern (big: 8)",
+    "Middle: launch the picked clip",
+    "Insert: From Start / From Here",
+    "  Start: a clip plays from its beginning",
+    "  Here: the playheads go on where they are",
+    "Delete: empty the clip",
+    "Play: play / stop the pattern",
+    "Shift+top row: CHIMP OUT FX",
+    "Button 1: back to the main sequencer",
 };
 
 static const char* const kHelpPianoRoll[] = {
@@ -240,10 +256,11 @@ static const char* const kHelpPool[] = {
     "Top 1-8: All Hiphop Garage Jungle Vocal",
     "  Mine Favs Recent  (then: the categories)",
     "Shift: back to the genres",
-    "Up/Down or +/-: move (it plays)",
-    "Left/Right or big +/-: a page",
-    "Middle: load it into the slot in the title",
+    "Up/Down or +/-: move (it plays), big +/-: a page",
+    "Middle: load it into the lit slot (right)",
     "  then the next empty slot is the one",
+    "Right: into the pool's slots, Left: back",
+    "  there: Up/Down a slot, Delete: its sample out",
     "Hold FX1 + +/-: another slot (big: 8)",
     "FX1 tap: favourite on / off",
     "Hold Note / Instr + +/-: genre / category",

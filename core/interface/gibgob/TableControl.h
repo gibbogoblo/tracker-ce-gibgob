@@ -30,6 +30,19 @@ struct TrackCardView
     int cursor = 0;
 };
 
+// the Sample pool's column beside the library (0.61): the project's sample slots
+struct PoolPaneView
+{
+    static constexpr int kRows = 10;
+    int rows = 0;
+    int firstSlot = 0;
+    int targetSlot = 0; // where the next sample loads (the pool's cursor)
+    bool focus = false; // the D-pad is in the pool (else in the library)
+    char header[24] = { 0 };
+    char name[kRows][24];
+    bool filled[kRows] = { false };
+};
+
 struct TableView
 {
     static constexpr int kMaxRows = 12;
@@ -53,6 +66,8 @@ struct TableView
     HelpView help;
     const CanopyView* canopy = nullptr; // set: draw the Chord Canopy instead of the table
     const TrackCardView* card = nullptr; // set: draw the track settings tiles instead of the table
+    const PoolPaneView* pool = nullptr; // set: the table stops at tableRight, the pool beside it
+    int tableRight = 0;
     const ParamBox* params = nullptr;   // set: 4 coloured boxes in the info strip
     int8_t selectedParam = -1;
 };

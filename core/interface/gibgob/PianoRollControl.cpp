@@ -13,6 +13,7 @@ namespace
 constexpr uint32_t kRowBlack = 0x0B0E11;
 constexpr uint32_t kRowC = 0x18222B;
 constexpr uint32_t kGridStep = 0x20282F;
+constexpr uint32_t kGridHalf = 0x151A1F; // between a step's two halves
 constexpr uint32_t kGridBeat = 0x3A4752;
 constexpr uint32_t kOutside = 0x050607;
 constexpr uint32_t kKeyWhite = 0xC8CDD2;
@@ -469,8 +470,19 @@ void PianoRollControl::update()
 
     const bool overlayOpen = view->menu.active || view->picker.active;
 
-    // ---- grid lines ----
-    if (cellW >= 8 && !overlayOpen)
+    // ---- grid lines (0.61: the squares are half steps; the line between a step's halves is fainter) ----
+    const int stepW = (gridW * kTicksPerStep) / ticksVisible;
+    if (view->gridTicks < kTicksPerStep && cellW >= 6 && !overlayOpen)
+    {
+        draw::color(kGridHalf);
+        for (int s = firstTick / kTicksPerStep; s * kTicksPerStep <= lastTick; s++)
+        {
+            const int x = tickToX(s * kTicksPerStep + kTicksPerStep / 2);
+            if (x >= kGridX1 && x <= kGridX2)
+                draw::rect(x, gy1, x, gy2);
+        }
+    }
+    if (stepW >= 8 && !overlayOpen)
     {
         draw::color(kGridStep);
         for (int s = firstTick / kTicksPerStep; s * kTicksPerStep <= lastTick; s++)

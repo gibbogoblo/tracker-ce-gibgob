@@ -1,0 +1,193 @@
+# HOWLER factory presets (acid bass). Notes around C2-C3.
+== Classic Acid
+note = 36
+Cutoff = 500
+Resonance = 0.75
+Env mod = 0.55
+Decay = 0.35
+
+== Squelch
+note = 36
+Cutoff = 350
+Resonance = 0.92
+Env mod = 0.85
+Decay = 0.5
+Accent = 0.8
+
+== Rubber Bass
+note = 36
+Cutoff = 300
+Resonance = 0.4
+Env mod = 0.3
+Decay = 0.25
+Sub osc = 0.5
+Body = 0.8
+
+== Square Bleep
+note = 36
+Wave = 1
+Cutoff = 900
+Resonance = 0.6
+Env mod = 0.4
+Decay = 0.2
+
+== Acid Scream
+note = 36
+Cutoff = 700
+Resonance = 0.9
+Env mod = 0.7
+Drive type = Distortion
+Drive = 0.7
+Tone = 0.6
+
+== Fuzz Acid
+note = 36
+Cutoff = 450
+Resonance = 0.8
+Env mod = 0.6
+Drive type = Fuzz
+Drive = 0.6
+Tone = 0.5
+
+== Deep Sub 303
+note = 36
+Cutoff = 250
+Resonance = 0.3
+Env mod = 0.2
+Sub osc = 0.8
+Body = 0.9
+Decay = 0.6
+
+== Ladder Fat
+note = 36
+Filter = Ladder 24
+Cutoff = 600
+Resonance = 0.6
+Env mod = 0.5
+Drive = 0.3
+
+== Ladder Pluck
+note = 36
+Filter = Ladder 12
+Cutoff = 1200
+Resonance = 0.5
+Env mod = 0.6
+Decay = 0.15
+Amp decay = 0.4
+
+== Band Acid
+note = 36
+Filter = Band
+Cutoff = 900
+Resonance = 0.7
+Env mod = 0.6
+Decay = 0.3
+
+== Long Sweep
+note = 36
+Cutoff = 300
+Resonance = 0.85
+Env mod = 0.9
+Decay = 1.5
+Slide = 0.15
+
+== Dub Acid
+note = 36
+Cutoff = 400
+Resonance = 0.7
+Env mod = 0.5
+Delay = Tape
+Delay time = 1/8D
+Delay fdbk = 0.6
+Delay mix = 0.35
+
+== Echo Acid
+note = 36
+Cutoff = 600
+Resonance = 0.8
+Env mod = 0.6
+Delay = Ping-pong
+Delay time = 1/16D
+Delay mix = 0.3
+Reverb = Plate
+Rev mix = 0.15
+
+== LFO Wah
+note = 36
+Cutoff = 500
+Resonance = 0.8
+Env mod = 0.3
+LFO dest = Cutoff
+LFO amount = 0.6
+LFO sync = 1/4
+LFO shape = Triangle
+
+== Gated Acid
+note = 36
+Cutoff = 600
+Resonance = 0.75
+Env mod = 0.55
+LFO dest = Volume
+LFO amount = -0.9
+LFO sync = 1/16
+LFO shape = Square
+LFO trig = Retrig
+
+== Slide Lead
+note = 60
+Wave = 0.4
+Cutoff = 1500
+Resonance = 0.6
+Env mod = 0.4
+Slide = 0.12
+Tune = 12
+Delay = Ping-pong
+Delay mix = 0.25
+Volume = 1.2
+
+== Soft Pulse
+note = 36
+Wave = 0.7
+Cutoff = 700
+Resonance = 0.3
+Env mod = 0.25
+Decay = 0.5
+Attack = 0.01
+Volume = 1.2
+
+== Rave Hoover
+note = 36
+Wave = 0.2
+Cutoff = 1800
+Resonance = 0.5
+Env mod = 0.4
+Drive type = Distortion
+Drive = 0.5
+LFO dest = Pitch
+LFO amount = 0.1
+LFO rate = 6
+Reverb = Plate
+Rev mix = 0.2
+
+== Bitter Acid
+note = 36
+Cutoff = 800
+Resonance = 0.95
+Env mod = 0.75
+Decay = 0.2
+Accent = 1
+Acc decay = 0.15
+Drive = 0.4
+
+== Warm Bass
+note = 36
+Wave = 0.5
+Filter = Ladder 24
+Cutoff = 350
+Resonance = 0.2
+Env mod = 0.3
+Sub osc = 0.4
+Body = 0.7
+Decay = 0.4
+Amp decay = 2
+Release = 0.05

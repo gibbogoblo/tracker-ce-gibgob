@@ -72,6 +72,7 @@ class Synth
     void setInstrumentType(int part, polysynth::InstrumentTypeId typeId);
     const std::vector<polysynth::InstrumentTypeId>& getSynthTypes() const { return synthTypes; }
 
+    std::string getEngineDisplayName(int typeId); // GibGob OS: full name (MANDRILL W), not the code
     std::string getInstrumentTypeName(int typeIdx);
     int getInstrumentTypeIdx(int part);
     std::string getPatchName(int part);

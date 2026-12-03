@@ -40,6 +40,7 @@ struct VisionTile
     int playX = -1; // playhead in 1/4 steps, -1 = stopped
     char big[6] = { 0 }; // drawn large in the middle (a clip's pattern number, "+")
     bool empty = false;  // no clip here: drawn dim
+    char state[12] = { 0 }; // the clip launch columns: "PLAYING", "NEXT" ...
     int count = 0;
     Mark marks[kMaxMarks];
 };
@@ -54,6 +55,7 @@ struct VisionView
     VisionTile tiles[8];
     int cursor = 0; // track
     bool shift = false;
+    bool columns = false; // the clip launch layout: 8 columns under the 8 top buttons, no picture
 
     // the picture: two frames in the display chip's memory
     bool pictureLoaded = false;

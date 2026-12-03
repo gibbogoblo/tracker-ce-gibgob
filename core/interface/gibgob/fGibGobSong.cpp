@@ -118,14 +118,29 @@ void cGibGobSong::start(uint32_t options)
     perform::loadSaved();
     if (options & 0x100)
         backTrack = (int)(options & 7);
+    launchMode = (options & kOptLaunch) != 0;
+    view->columns = launchMode;
+    lastLaunchSig = -1;
+    if (launchMode)
+    {
+        launch = song::launch();
+        cursor = 0;
+        for (int i = 0; i < song::kLaunchClips; i++)
+            if (launch.pattern[i] == mtProject.values.actualPattern)
+            {
+                cursor = i;
+                break;
+            }
+    }
     clipCount = song::clips(clips, song::kMaxClips);
     cursor = clampInt(cursor, 0, clipCount < song::kMaxClips ? clipCount : song::kMaxClips - 1);
     picking = false;
     view->pick = false;
     view->help.active = false;
-    view->help.title = "Song - shortcuts";
-    view->help.lines = kHelpSong;
-    view->help.count = (int)(sizeof(kHelpSong) / sizeof(kHelpSong[0]));
+    view->help.title = launchMode ? "Clip launch - shortcuts" : "Song - shortcuts";
+    view->help.lines = launchMode ? kHelpLaunch : kHelpSong;
+    view->help.count = launchMode ? (int)(sizeof(kHelpLaunch) / sizeof(kHelpLaunch[0]))
+                                  : (int)(sizeof(kHelpSong) / sizeof(kHelpSong[0]));
     view->welcome.active = false;
     for (int i = 0; i < 8; i++)
         perfHeld[i] = false;
@@ -148,7 +163,7 @@ void cGibGobSong::start(uint32_t options)
 
     songTimer.show();
     titleBar->show();
-    titleBar->setTitle("GibGob OS - Song");
+    titleBar->setTitle(launchMode ? "GibGob OS - Clip launch" : "GibGob OS - Song");
 
     setDefaultScreenFunct();
     refresh();
@@ -214,6 +229,11 @@ void cGibGobSong::update()
             pictureDone(false); // the load failed
         }
     }
+    if (launchMode)
+    {
+        updateLaunch();
+        return;
+    }
     bool changed = false;
     const bool shiftNow = shiftActive();
     if (shiftNow != lastShift)
@@ -245,6 +265,11 @@ void cGibGobSong::update()
 
 void cGibGobSong::refresh()
 {
+    if (launchMode)
+    {
+        refreshLaunch();
+        return;
+    }
     VisionView& v = *view;
     v.shift = shiftActive();
     const int pageNo = cursor / kPerPage;
@@ -547,6 +572,21 @@ void cGibGobSong::copyClip()
 // Play: the song from the selected clip (playing: stop)
 void cGibGobSong::play()
 {
+    if (launchMode)
+    {
+        // the pattern (not the song)
+        if (sequencer.getSeqState() != Sequencer::SEQ_STATE_STOP || sequencer.isCountingIn())
+        {
+            releaseAll();
+            sequencer.stop();
+            setRecArmed(false);
+            perform::releaseAll();
+        }
+        else
+            playFromStop();
+        refresh();
+        return;
+    }
     if (sequencer.getSeqState() != Sequencer::SEQ_STATE_STOP || sequencer.isCountingIn())
     {
         releaseAll();
@@ -592,7 +632,9 @@ void cGibGobSong::topButton(int button, bool pressed)
         }
         return;
     }
-    if (!picking)
+    if (launchMode)
+        launchClip(button);
+    else if (!picking)
         selectClip((cursor / kPerPage) * kPerPage + button); // the page's clips
 }
 
@@ -604,6 +646,202 @@ void cGibGobSong::releaseAll()
             perfHeld[i] = false;
             perform::release(i);
         }
+}
+
+// ---------------------------------------------------------------------------
+// clip launch
+
+namespace
+{
+// stopped: the pattern right away (as the main sequencer's pattern change)
+void switchPatternNow(int target)
+{
+    if (target == mtProject.values.actualPattern)
+        return;
+    stopAll();
+    sequencer.sequencialSwitch_Reset();
+    newFileManager.saveWorkspacePatternNow(mtProject.values.actualPattern);
+    mtProject.values.actualPattern = (uint8_t)target;
+    newFileManager.loadWorkspacePatternNow(mtProject.values.actualPattern);
+    sequencer.switchRamPatternsNow();
+}
+
+// how far through the pattern playing (0 .. kTileUnits - 1; -1: stopped)
+int launchProgress()
+{
+    if (!sequencer.isPlay())
+        return -1;
+    const int ticks = trackSteps(current(), 0) * kTicksPerStep;
+    if (ticks <= 0)
+        return -1;
+    return clampInt((int)((int64_t)playheadTick(0) * kTileUnits / ticks), 0, kTileUnits - 1);
+}
+} // namespace
+
+void cGibGobSong::launchClip(int clip)
+{
+    cursor = clampInt(clip, 0, song::kLaunchClips - 1);
+    const int pattern = launch.pattern[cursor];
+    if (pattern < PATTERN_INDEX_MIN)
+    {
+        mtPopups.show(0, "Empty clip: Up/Down picks a pattern", 1);
+        refresh();
+        return;
+    }
+    if (sequencer.getSeqState() != Sequencer::SEQ_STATE_STOP && !sequencer.isCountingIn())
+        sequencer.instantSwitch((uint8_t)pattern, launch.restart); // on the next step
+    else
+        switchPatternNow(pattern);
+    refresh();
+}
+
+void cGibGobSong::launchChangePattern(int delta)
+{
+    int p = launch.pattern[cursor];
+    p = p < PATTERN_INDEX_MIN ? (delta > 0 ? PATTERN_INDEX_MIN - 1 : PATTERN_INDEX_MIN + 1) : p;
+    launch.pattern[cursor] = (uint8_t)clampInt(p + delta, PATTERN_INDEX_MIN, PATTERN_INDEX_MAX);
+    song::setLaunch(launch);
+    newFileManager.setProjectStructChanged();
+    refresh();
+}
+
+void cGibGobSong::launchToggleMode()
+{
+    launch.restart = !launch.restart;
+    song::setLaunch(launch);
+    newFileManager.setProjectStructChanged();
+    mtPopups.show(0, launch.restart ? "From Start: clips play from the top" : "From Here: the playheads go on", 1);
+    refresh();
+}
+
+void cGibGobSong::launchClear()
+{
+    launch.pattern[cursor] = 0;
+    song::setLaunch(launch);
+    newFileManager.setProjectStructChanged();
+    refresh();
+}
+
+void cGibGobSong::updateLaunch()
+{
+    // redraw when something moved: the pattern playing or queued, the progress, Shift, CHIMP OUT
+    uint8_t active = 0;
+    for (int i = 0; i < 8; i++)
+        if (perform::isHeld(i) || perform::engine().cellActive(i))
+            active |= (uint8_t)(1u << i);
+    const int sig = (launchProgress() + 1) | (mtProject.values.actualPattern << 9) |
+                    (sequencer.instantSwitchPending() << 17) | (shiftActive() ? 1 << 25 : 0) |
+                    ((int)(active & 0x1F) << 26);
+    if (sig != lastLaunchSig || active != lastPerfActive)
+        refresh();
+}
+
+void cGibGobSong::refreshLaunch()
+{
+    VisionView& v = *view;
+    v.shift = shiftActive();
+    lastShift = v.shift;
+    v.columns = true;
+    v.cursor = cursor;
+    v.pick = false;
+    const int playingPat = mtProject.values.actualPattern;
+    const int pending = sequencer.instantSwitchPending();
+    const bool playing = sequencer.isPlay();
+    const int progress = launchProgress();
+    uint8_t active = 0;
+    for (int i = 0; i < 8; i++)
+        if (perform::isHeld(i) || perform::engine().cellActive(i))
+            active |= (uint8_t)(1u << i);
+    lastLaunchSig = (progress + 1) | (playingPat << 9) | (pending << 17) | (v.shift ? 1 << 25 : 0) |
+                    ((int)(active & 0x1F) << 26);
+    lastPerfActive = active;
+
+    for (int i = 0; i < song::kLaunchClips; i++)
+    {
+        VisionTile& tile = v.tiles[i];
+        const int pat = launch.pattern[i];
+        tile.count = 0;
+        tile.muted = tile.soloed = false;
+        tile.playX = -1;
+        tile.flash = false;
+        tile.state[0] = 0;
+        snprintf(tile.name, sizeof(tile.name), "Clip %d", i + 1);
+        if (pat >= PATTERN_INDEX_MIN)
+        {
+            tile.empty = false;
+            tile.color = patternColor(pat);
+            snprintf(tile.big, sizeof(tile.big), "%d", pat);
+            snprintf(tile.info, sizeof(tile.info), "pattern");
+            if (pat == pending && pending != 0)
+                snprintf(tile.state, sizeof(tile.state), "NEXT");
+            else if (pat == playingPat && pending == 0)
+            {
+                tile.flash = playing;
+                snprintf(tile.state, sizeof(tile.state), "%s", playing ? "PLAYING" : "READY");
+                tile.playX = progress;
+            }
+        }
+        else
+        {
+            tile.empty = true;
+            tile.color = 0x3C3C46;
+            snprintf(tile.big, sizeof(tile.big), "-");
+            snprintf(tile.info, sizeof(tile.info), "empty");
+        }
+    }
+
+    snprintf(v.patText, sizeof(v.patText), "Clips");
+    // (short: the mode and the four boxes share the strip)
+    if (pending != 0)
+        snprintf(v.title, sizeof(v.title), "Pat %d > %d", playingPat, pending);
+    else
+        snprintf(v.title, sizeof(v.title), "Pat %d", playingPat);
+    snprintf(v.mode, sizeof(v.mode), "%s", playing ? "PLAYING" : "");
+    v.modeColor = color::kPlayhead;
+    ParamBox* pb = v.params;
+    for (int i = 0; i < 4; i++)
+        pb[i].label[0] = pb[i].value[0] = 0;
+    pb[0].color = color::kNoteBtn;
+    pb[1].color = color::kInstrBtn;
+    pb[2].color = color::kFx1Btn;
+    pb[3].color = color::kFx2Btn;
+    snprintf(pb[0].label, sizeof(pb[0].label), "Clip");
+    snprintf(pb[0].value, sizeof(pb[0].value), "%d", cursor + 1);
+    snprintf(pb[1].label, sizeof(pb[1].label), "Pat");
+    if (launch.pattern[cursor] >= PATTERN_INDEX_MIN)
+        snprintf(pb[1].value, sizeof(pb[1].value), "%d", launch.pattern[cursor]);
+    else
+        snprintf(pb[1].value, sizeof(pb[1].value), "-");
+    // the switch mode: from the clip's start (Restart) or from here (Continue)
+    snprintf(pb[2].label, sizeof(pb[2].label), "From");
+    snprintf(pb[2].value, sizeof(pb[2].value), "%s", launch.restart ? "Start" : "Here");
+    snprintf(pb[3].label, sizeof(pb[3].label), "BPM");
+    snprintf(pb[3].value, sizeof(pb[3].value), "%d", (int)(mtProject.values.globalTempo + 0.5f));
+    v.selectedParam = -1;
+
+    // the button bar: each clip's pattern under its button (Shift: the CHIMP OUT effects)
+    for (int i = 0; i < 8; i++)
+    {
+        const bool on = (active >> i) & 1;
+        if (v.shift)
+        {
+            const perform::Cell cell = perform::getLiveCell(i);
+            performBarLabel(cell.fx, cell.p, barText[i], sizeof(s_barText[i]));
+            v.bar.fill[i] = cell.fx == perform::kFxOff ? 0x3C3C42 : performFxColor(cell.fx);
+            v.bar.highlighted[i] = on;
+        }
+        else
+        {
+            if (launch.pattern[i] >= PATTERN_INDEX_MIN)
+                snprintf(barText[i], sizeof(s_barText[i]), "Pat %d", launch.pattern[i]);
+            else
+                barText[i][0] = 0;
+            v.bar.fill[i] = v.tiles[i].color;
+            v.bar.highlighted[i] = v.tiles[i].flash || v.tiles[i].state[0] == 'N';
+        }
+        v.bar.text[i] = barText[i];
+    }
+    display.refreshControl(control);
 }
 
 // ---------------------------------------------------------------------------
@@ -630,7 +868,9 @@ static void functUp(uint8_t s)
 {
     if (twisting(s, +1) || !pressOrRepeat(s))
         return;
-    if (GS->picking)
+    if (GS->launchMode)
+        GS->launchChangePattern(1);
+    else if (GS->picking)
         GS->pickChange(1, 0);
     else
         GS->moveCursor(0, -1);
@@ -639,7 +879,9 @@ static void functDown(uint8_t s)
 {
     if (twisting(s, -1) || !pressOrRepeat(s))
         return;
-    if (GS->picking)
+    if (GS->launchMode)
+        GS->launchChangePattern(-1);
+    else if (GS->picking)
         GS->pickChange(-1, 0);
     else
         GS->moveCursor(0, 1);
@@ -648,7 +890,9 @@ static void functLeft(uint8_t s)
 {
     if (twisting(s, -2) || !pressOrRepeat(s))
         return;
-    if (GS->picking)
+    if (GS->launchMode)
+        GS->selectClip(GS->cursor > 0 ? GS->cursor - 1 : 0);
+    else if (GS->picking)
         GS->pickChange(0, -1);
     else
         GS->moveCursor(-1, 0);
@@ -657,7 +901,9 @@ static void functRight(uint8_t s)
 {
     if (twisting(s, 2) || !pressOrRepeat(s))
         return;
-    if (GS->picking)
+    if (GS->launchMode)
+        GS->selectClip(GS->cursor < song::kLaunchClips - 1 ? GS->cursor + 1 : song::kLaunchClips - 1);
+    else if (GS->picking)
         GS->pickChange(0, 1);
     else
         GS->moveCursor(1, 0);
@@ -667,7 +913,9 @@ static void functMiddle(uint8_t state)
 {
     if (middleBlocked(state) || state != buttonPress)
         return;
-    if (GS->picking)
+    if (GS->launchMode)
+        GS->launchClip(GS->cursor);
+    else if (GS->picking)
         GS->pickConfirm();
     else
         GS->openPick();
@@ -675,7 +923,9 @@ static void functMiddle(uint8_t state)
 
 static void functInsert(uint8_t state)
 {
-    if (state == buttonPress && !GS->picking)
+    if (state == buttonPress && GS->launchMode)
+        GS->launchToggleMode();
+    else if (state == buttonPress && !GS->picking)
         GS->copyClip();
 }
 
@@ -683,7 +933,9 @@ static void functDelete(uint8_t state)
 {
     if (state != buttonPress)
         return;
-    if (GS->picking)
+    if (GS->launchMode)
+        GS->launchClear();
+    else if (GS->picking)
         GS->pickCancel();
     else
         GS->deleteClip();
@@ -716,7 +968,9 @@ static void functEncoder(int16_t value)
     }
     const bool big = value >= 10 || value <= -10;
     const int dir = value > 0 ? 1 : -1;
-    if (GS->picking)
+    if (GS->launchMode)
+        GS->launchChangePattern(dir * (big ? 8 : 1));
+    else if (GS->picking)
         GS->pickChange(dir * (big ? 8 : 1), 0); // the pattern (big: 8 at a time)
     else
         GS->changePage(dir); // the page
@@ -743,11 +997,20 @@ static void functMenu(uint8_t state)
         mtMenuPopup.hideModulePopup(GS);
 }
 
-// button 1: back to the main sequencer
+// button 1: back to the main sequencer; Shift + 1: between the song and clip launch
 static void functPattern(uint8_t state)
 {
-    if (state == buttonPress)
-        GS->goBack();
+    if (state != buttonPress)
+        return;
+    if (shiftHeld() || shiftActive())
+    {
+        shiftUsed();
+        const uint32_t opts = homeOptions(GS->backTrack) | (GS->launchMode ? 0 : cGibGobSong::kOptLaunch);
+        GS->releaseAll();
+        GS->start(opts); // (the same screen, the other view)
+        return;
+    }
+    GS->goBack();
 }
 
 static void functParams(uint8_t state)

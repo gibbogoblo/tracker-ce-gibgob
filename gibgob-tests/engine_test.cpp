@@ -15,6 +15,7 @@ namespace gibgob { bool g_recArmed = false; }
 Sequencer sequencer;
 strMtProject mtProject;
 playerEngine instrumentPlayer[8];
+float g_testJungleSpeed[8];
 
 static int failures = 0;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
@@ -118,6 +119,29 @@ static Note mk(int start, int len, int pitch, int vel = 100)
 
 int main()
 {
+    {
+        // clip launch: patterns 1 .. 8 and Restart in a project without them; kept as set, and the song's
+        // own bytes (MIDI instruments 2 .. 7) untouched
+        using namespace gibgob::song;
+        auto& v = mtProject.values;
+        for (int i = 0; i < 16; i++)
+            memset(v.midiInstrument[i].reserved, 0, 7);
+        Launch l = launch();
+        CHECK(l.restart && l.pattern[0] == 1 && l.pattern[7] == 8);
+        l.pattern[3] = 42;
+        l.pattern[7] = 0;
+        l.restart = false;
+        setLaunch(l);
+        const Launch b = launch();
+        CHECK(!b.restart && b.pattern[3] == 42 && b.pattern[7] == 0 && b.pattern[0] == 1);
+        bool songUntouched = true;
+        for (int i = 2; i < 8; i++)
+            for (int k = 0; k < 7; k++)
+                songUntouched = songUntouched && v.midiInstrument[i].reserved[k] == 0;
+        CHECK(songUntouched);
+        for (int i = 0; i < 16; i++)
+            memset(v.midiInstrument[i].reserved, 0, 7);
+    }
     {
         // the song: clips <-> the stock playlist (and where each clip starts)
         using namespace gibgob::song;
@@ -1029,19 +1053,21 @@ int main()
                 if (events[e].kind == 'S' && lastFx[0] == Sequencer::strFxConsts::FX_TYPE_REVERSE_PLAYBACK) reversed = true;
         }
         CHECK(!reversed);
-        // live (Shift + top held): Speed half while held, gone when let go
+        // live (Shift + top held): Stretch twice as long while held (the voice's jungle speed, no
+        // tune: the pitch stays), gone when let go
+        auto jungleMax = [] { float m = 0; for (float f : g_testJungleSpeed) m = f > m ? f : m; return m; };
         stopAll(); events.clear();
-        setLiveSliceFx(1, kSfxSpeed, true, 20);
+        setLiveSliceFx(1, kSfxStretch, true, 40);
         runTicks(0, 1);
-        CHECK(countKind('S') == 1 && lastFx[0] == Sequencer::strFxConsts::FX_TYPE_TUNE);
-        setLiveSliceFx(1, kSfxSpeed, false, 20);
+        CHECK(countKind('S') == 1 && lastFx[0] == 0 && jungleMax() == 0.5f);
+        setLiveSliceFx(1, kSfxStretch, false, 40);
         stopAll(); events.clear();
         runTicks(0, 1);
-        CHECK(countKind('S') == 1 && lastFx[0] == 0);
+        CHECK(countKind('S') == 1 && lastFx[0] == 0 && jungleMax() == 0.0f);
         // the settings' texts
         char txt[16];
         sliceFxSettingText(kSfxRoll, 60, txt, sizeof(txt)); CHECK(strcmp(txt, "1/32") == 0);
-        sliceFxSettingText(kSfxSpeed, 20, txt, sizeof(txt)); CHECK(strcmp(txt, "half") == 0);
+        sliceFxSettingText(kSfxStretch, 40, txt, sizeof(txt)); CHECK(strcmp(txt, "x2 long") == 0);
         sliceFxSettingText(kSfxFilter, 100, txt, sizeof(txt)); CHECK(strncmp(txt, "HP", 2) == 0);
         sliceFxSettingText(kSfxPitch, 127, txt, sizeof(txt)); CHECK(strcmp(txt, "+12") == 0);
         sliceFxSettingText(kSfxPitch, 1, txt, sizeof(txt)); CHECK(strcmp(txt, "-12") == 0);

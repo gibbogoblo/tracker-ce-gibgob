@@ -845,6 +845,9 @@ class playerEngine
 
 extern audioEngine engine;
 extern playerEngine instrumentPlayer[8];
+// GibGob OS: the slice FX lane's Stretch: the next beat slice voice `voice` plays goes through the
+// jungle stretch at `speed` (the slice's time, 1 = as recorded; 0 = off). Set before its noteOn
+void setVoiceJungleSpeed(int voice, float speed);
 extern uint8_t isBlockedInstrument[48];
 extern uint8_t isBlockedNoteOn[48];
 

@@ -1,0 +1,349 @@
+# GORILLAGRAIN factory presets (granular, on the card's GORILLA.wav unless you load another sample)
+== Frozen Cloud
+seconds = 3
+Position = 0.35
+Scan = 0
+Size = 220
+Density = 30
+Spray = 0.2
+Jitter = 0.1
+Spread = 0.8
+Attack = 0.8
+Release = 2.5
+Reverb = Shimmer
+Rev mix = 0.4
+
+== Slow Scan Pad
+seconds = 3
+Position = 0.1
+Scan = 0.05
+Size = 300
+Density = 25
+Spray = 0.08
+Spread = 0.7
+Filter type = LP 24
+Cutoff = 4000
+Attack = 1.2
+Release = 3
+LFO1 dest A = Cutoff
+LFO1 amt A = 0.2
+Reverb = Plate
+Rev mix = 0.35
+
+== Glitch Stutter
+Position = 0.5
+Scan = 1
+Size = 40
+Density = 60
+Spray = 0.4
+Jitter = 0.5
+Window = Pluck
+Spread = 0.5
+Attack = 0.005
+Sustain = 1
+Release = 0.2
+LFO1 shape = S&H
+LFO1 sync = 1/16
+LFO1 dest A = Position
+LFO1 amt A = 0.4
+Reverb = Off
+
+== Reverse Swell
+seconds = 3
+Position = 0.6
+Scan = -0.3
+Size = 400
+Density = 18
+Reverse = 1
+Window = Swell
+Spread = 0.6
+Attack = 1.5
+Release = 2
+Reverb = Dark
+Rev mix = 0.4
+
+== Sparkle Dust
+note = 72
+seconds = 3
+Position = 0.3
+Size = 60
+Density = 80
+Spray = 0.5
+Jitter = 0.3
+Sparkle = 0.8
+Spread = 1
+Filter type = High pass
+Cutoff = 800
+Attack = 0.6
+Release = 2
+Reverb = Shimmer
+Rev mix = 0.5
+Rev decay = 0.85
+
+== Grain Pluck
+Position = 0.2
+Scan = 0.5
+Size = 80
+Density = 40
+Window = Pluck
+Attack = 0.002
+Decay = 0.5
+Sustain = 0
+Release = 0.4
+Delay = Ping-pong
+Delay time = 1/8D
+Delay mix = 0.25
+Reverb = Plate
+Rev mix = 0.2
+
+== Octave Choir
+seconds = 3
+Position = 0.45
+Scan = 0.02
+Size = 180
+Density = 35
+Spray = 0.15
+Jitter = 0.05
+Sparkle = 0.35
+Spread = 0.9
+Attack = 0.9
+Release = 2
+Reverb = Shimmer
+Rev mix = 0.35
+
+== Dark Drone
+note = 36
+seconds = 3
+Position = 0.7
+Scan = 0.01
+Size = 600
+Density = 15
+Spray = 0.3
+Spread = 0.5
+Tune = -12
+Filter type = LP 24
+Cutoff = 900
+Resonance = 0.3
+Attack = 2
+Release = 3
+LFO2 dest A = Cutoff
+LFO2 amt A = 0.3
+Reverb = Dark
+Rev mix = 0.45
+Rev decay = 0.9
+
+== Tape Scrub
+Position = 0.4
+Scan = -1.5
+Size = 120
+Density = 30
+Jitter = 0.2
+Spread = 0.3
+Attack = 0.01
+Sustain = 1
+Release = 0.3
+LFO1 shape = Triangle
+LFO1 rate = 0.8
+LFO1 dest A = Scan
+LFO1 amt A = 0.6
+Delay = Tape
+Delay mix = 0.3
+Reverb = Off
+
+== Bit Swarm
+note = 72
+Position = 0.25
+Scan = 2
+Size = 15
+Density = 100
+Spray = 0.6
+Jitter = 0.8
+Window = Soft
+Spread = 1
+Attack = 0.01
+Release = 0.5
+Reverb = Plate
+Rev mix = 0.2
+
+== Wind Texture
+seconds = 3
+Position = 0.8
+Scan = 0.1
+Size = 90
+Density = 70
+Spray = 1
+Jitter = 0.6
+Spread = 1
+Filter type = Band pass
+Cutoff = 2500
+Resonance = 0.4
+Attack = 1
+Release = 2.5
+LFO1 rate = 0.2
+LFO1 dest A = Cutoff
+LFO1 amt A = 0.5
+Reverb = Dark
+Rev mix = 0.4
+
+== Rhythmic Gate
+Position = 0.3
+Scan = 0.25
+Size = 100
+Density = 40
+Spread = 0.6
+Attack = 0.005
+Sustain = 1
+Release = 0.2
+LFO1 shape = Square
+LFO1 sync = 1/16
+LFO1 trig = Retrig
+LFO1 dest A = Volume
+LFO1 amt A = -0.8
+Delay = Ping-pong
+Delay time = 1/16D
+Delay mix = 0.25
+Reverb = Off
+
+== Lo-Fi Keys
+Position = 0.15
+Scan = 1
+Size = 160
+Density = 22
+Spray = 0.05
+Filter type = LP 12
+Cutoff = 2200
+Key track = 0.5
+Attack = 0.005
+Decay = 0.8
+Sustain = 0.5
+Release = 0.6
+LFO1 shape = Sine
+LFO1 rate = 0.6
+LFO1 dest A = Pitch
+LFO1 amt A = 0.03
+Reverb = Plate
+Rev mix = 0.2
+
+== Shimmer Bells
+note = 72
+Position = 0.5
+Size = 50
+Density = 50
+Sparkle = 0.6
+Window = Pluck
+Attack = 0.002
+Decay = 1.5
+Sustain = 0
+Release = 1.5
+Delay = Ping-pong
+Delay time = 1/8D
+Delay mix = 0.3
+Reverb = Shimmer
+Rev mix = 0.4
+Volume = 1.3
+
+== Granular Bass
+note = 36
+Position = 0.2
+Scan = 1
+Size = 250
+Density = 40
+Spray = 0
+Jitter = 0
+Spread = 0.1
+Filter type = LP 24
+Cutoff = 600
+Resonance = 0.2
+Attack = 0.005
+Sustain = 1
+Release = 0.2
+Volume = 1.1
+Reverb = Off
+
+== Size Sweep
+seconds = 3
+Position = 0.4
+Scan = 0.2
+Size = 30
+Density = 30
+Spread = 0.7
+Attack = 0.3
+Release = 1.5
+Env2 attack = 2.5
+Env2 sustain = 1
+Env2 dest A = Size
+Env2 amt A = 0.8
+Reverb = Plate
+Rev mix = 0.3
+
+== Spectral Wash
+seconds = 3
+Position = 0.55
+Scan = 0
+Size = 800
+Density = 12
+Spray = 0.5
+Jitter = 0.2
+Spread = 1
+Filter type = High pass
+Cutoff = 300
+Attack = 2
+Release = 3
+Reverb = Shimmer
+Rev mix = 0.6
+Rev decay = 0.95
+
+== Random Chop
+Position = 0.5
+Scan = 0
+Size = 70
+Density = 30
+Window = Pluck
+Attack = 0.003
+Sustain = 1
+Release = 0.2
+LFO1 shape = S&H
+LFO1 sync = 1/8
+LFO1 dest A = Position
+LFO1 amt A = 0.8
+LFO2 shape = S&H
+LFO2 sync = 1/16
+LFO2 dest A = Pitch
+LFO2 amt A = 0.25
+Reverb = Off
+
+== Pitch Drift
+seconds = 3
+Position = 0.3
+Scan = 0.1
+Size = 200
+Density = 25
+Spread = 0.8
+Attack = 0.5
+Release = 2
+LFO1 shape = Smooth rnd
+LFO1 rate = 0.3
+LFO1 dest A = Pitch
+LFO1 amt A = 0.08
+Delay = Tape
+Delay time = 1/4D
+Delay mix = 0.3
+Reverb = Plate
+Rev mix = 0.3
+
+== Swell Strings
+seconds = 3
+Position = 0.25
+Scan = 0.04
+Size = 260
+Density = 45
+Spray = 0.1
+Jitter = 0.04
+Window = Swell
+Spread = 0.9
+Filter type = LP 12
+Cutoff = 5000
+Attack = 1
+Release = 1.8
+Reverb = Plate
+Rev mix = 0.35

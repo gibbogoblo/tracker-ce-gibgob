@@ -1,0 +1,390 @@
+# GIBBORGAN factory presets: drawbar registrations (0-8 shown as /8 here) plus settings
+== Full Gospel
+note = 60
+16' = 1.0000
+8' = 1.0000
+5 1/3' = 0.7500
+4' = 1.0000
+2 2/3' = 1.0000
+2' = 1.0000
+1' = 1.0000
+Percussion = 0.3
+Rotary = 0.6
+Speed = Fast
+Drive = 0.35
+Sustain = 1
+Decay = 1
+
+== Jazz Trio
+note = 60
+16' = 1.0000
+8' = 1.0000
+5 1/3' = 0.0000
+4' = 0.0000
+2 2/3' = 0.0000
+2' = 0.0000
+1' = 0.0000
+Percussion = 0.7
+Perc time = 0.3
+Perc harmonic = 3rd
+Key click = 0.5
+Rotary = 0.4
+Speed = Slow
+Sustain = 1
+Decay = 1
+
+== Smoky Ballad
+note = 60
+16' = 0.7500
+8' = 1.0000
+5 1/3' = 0.0000
+4' = 0.0000
+2 2/3' = 0.0000
+2' = 0.0000
+1' = 0.0000
+Percussion = 0
+Rotary = 0.5
+Speed = Slow
+Cutoff = 3000
+Drive = 0.15
+Reverb = Plate
+Rev mix = 0.3
+Sustain = 1
+Decay = 1
+
+== Rock Screamer
+note = 60
+16' = 1.0000
+8' = 1.0000
+5 1/3' = 1.0000
+4' = 1.0000
+2 2/3' = 0.0000
+2' = 0.0000
+1' = 0.0000
+Percussion = 0.2
+Drive = 0.8
+Rotary = 0.7
+Speed = Fast
+Cutoff = 9000
+Sustain = 1
+Decay = 1
+
+== Church Plenum
+note = 60
+16' = 1.0000
+8' = 0.7500
+5 1/3' = 1.0000
+4' = 1.0000
+2 2/3' = 1.0000
+2' = 0.7500
+1' = 1.0000
+Percussion = 0
+Key click = 0
+Attack = 0.08
+Release = 1.2
+Rotary = 0
+Speed = Stop
+Chorus = 0.4
+Reverb = Plate
+Rev mix = 0.45
+Rev decay = 0.9
+Sustain = 1
+Decay = 1
+
+== Flute Stop
+note = 60
+16' = 0.0000
+8' = 1.0000
+5 1/3' = 0.0000
+4' = 0.0000
+2 2/3' = 0.0000
+2' = 0.0000
+1' = 0.0000
+Percussion = 0
+Shape = 0.1
+Key click = 0.1
+Rotary = 0.3
+Vibrato = 0.25
+Reverb = Plate
+Rev mix = 0.3
+Sustain = 1
+Decay = 1
+
+== Reggae Bubble
+note = 60
+16' = 0.0000
+8' = 0.0000
+5 1/3' = 1.0000
+4' = 0.0000
+2 2/3' = 0.3750
+2' = 0.0000
+1' = 0.0000
+Percussion = 0.5
+Perc time = 0.15
+Release = 0.05
+Sustain = 0.3
+Decay = 0.25
+Rotary = 0.2
+Key click = 0.6
+
+== House Organ
+note = 60
+16' = 0.0000
+8' = 0.0000
+5 1/3' = 1.0000
+4' = 0.0000
+2 2/3' = 1.0000
+2' = 0.0000
+1' = 0.0000
+Percussion = 0.8
+Perc time = 0.2
+Perc harmonic = 2nd
+Key click = 0.7
+Decay = 0.3
+Sustain = 0.2
+Rotary = 0
+Speed = Stop
+Delay = Ping-pong
+Delay time = 1/8D
+Delay mix = 0.2
+
+== Theatre
+note = 60
+16' = 1.0000
+8' = 1.0000
+5 1/3' = 0.8750
+4' = 1.0000
+2 2/3' = 0.7500
+2' = 0.5000
+1' = 0.7500
+Percussion = 0
+Vibrato = 0.6
+Vib rate = 6.5
+Chorus = 0.5
+Rotary = 0.2
+Reverb = Plate
+Rev mix = 0.35
+Sustain = 1
+Decay = 1
+
+== Dark Pedal
+note = 36
+16' = 1.0000
+8' = 0.5000
+5 1/3' = 0.0000
+4' = 0.0000
+2 2/3' = 0.0000
+2' = 0.0000
+1' = 0.0000
+Percussion = 0
+Cutoff = 1200
+Rotary = 0.2
+Speed = Slow
+Drive = 0.3
+Sustain = 1
+Decay = 1
+
+== Bright Pops
+note = 60
+16' = 0.0000
+8' = 0.0000
+5 1/3' = 1.0000
+4' = 0.0000
+2 2/3' = 1.0000
+2' = 1.0000
+1' = 1.0000
+Percussion = 0.6
+Perc time = 0.2
+Key click = 0.4
+Cutoff = 12000
+Rotary = 0.5
+Speed = Fast
+Sustain = 1
+Decay = 1
+
+== Wobble Leslie
+note = 60
+16' = 1.0000
+8' = 1.0000
+5 1/3' = 0.0000
+4' = 1.0000
+2 2/3' = 0.0000
+2' = 0.0000
+1' = 0.0000
+Percussion = 0.2
+Rotary = 1
+Speed = Fast
+Fast rate = 7.5
+Drive = 0.4
+Sustain = 1
+Decay = 1
+
+== Rave Stab
+note = 60
+16' = 0.0000
+8' = 1.0000
+5 1/3' = 0.0000
+4' = 1.0000
+2 2/3' = 0.0000
+2' = 1.0000
+1' = 0.0000
+Percussion = 0.4
+Drive = 0.6
+Shape = 0.9
+Detune = 0.7
+Decay = 0.2
+Sustain = 0
+Release = 0.1
+Flt env = 0.7
+Flt decay = 0.15
+Cutoff = 1500
+Resonance = 0.4
+Rotary = 0
+Speed = Stop
+Reverb = Plate
+Rev mix = 0.25
+
+== Buzzy Reed
+note = 60
+16' = 0.0000
+8' = 1.0000
+5 1/3' = 0.0000
+4' = 1.0000
+2 2/3' = 0.5000
+2' = 0.0000
+1' = 0.0000
+Percussion = 0
+Shape = 1
+Detune = 0.5
+Cutoff = 2500
+Resonance = 0.35
+Drive = 0.5
+Rotary = 0.3
+Sustain = 1
+Decay = 1
+
+== Sci-Fi Organ
+note = 60
+16' = 1.0000
+8' = 0.0000
+5 1/3' = 1.0000
+4' = 0.0000
+2 2/3' = 1.0000
+2' = 0.0000
+1' = 1.0000
+Percussion = 0.3
+Detune = 0.8
+LFO1 dest = Pitch
+LFO1 amount = 0.15
+LFO1 rate = 7
+LFO1 shape = Square
+Rotary = 0.5
+Delay = Ping-pong
+Delay mix = 0.25
+Sustain = 1
+Decay = 1
+
+== Soft Pad
+note = 60
+16' = 0.5000
+8' = 0.7500
+5 1/3' = 0.5000
+4' = 0.5000
+2 2/3' = 0.2500
+2' = 0.0000
+1' = 0.0000
+Percussion = 0
+Attack = 0.6
+Release = 1.5
+Key click = 0
+Cutoff = 2500
+Chorus = 0.6
+Rotary = 0.4
+Speed = Slow
+Reverb = Shimmer
+Rev mix = 0.4
+Sustain = 1
+Decay = 1
+
+== Garage Combo
+note = 60
+16' = 0.0000
+8' = 1.0000
+5 1/3' = 0.8750
+4' = 0.7500
+2 2/3' = 0.0000
+2' = 0.0000
+1' = 0.0000
+Percussion = 0.3
+Shape = 0.8
+Vibrato = 0.5
+Vib rate = 7
+Cutoff = 7000
+Drive = 0.45
+Rotary = 0
+Speed = Stop
+Reverb = Plate
+Rev mix = 0.2
+Sustain = 1
+Decay = 1
+
+== Gated Chop
+note = 60
+16' = 1.0000
+8' = 1.0000
+5 1/3' = 1.0000
+4' = 1.0000
+2 2/3' = 1.0000
+2' = 1.0000
+1' = 1.0000
+Percussion = 0.2
+LFO1 dest = Volume
+LFO1 amount = -0.9
+LFO1 shape = Square
+LFO1 sync = 1/16
+LFO1 trig = Retrig
+Rotary = 0.3
+Sustain = 1
+Decay = 1
+
+== Sunday Swell
+note = 60
+16' = 1.0000
+8' = 1.0000
+5 1/3' = 0.0000
+4' = 0.0000
+2 2/3' = 0.0000
+2' = 0.5000
+1' = 0.5000
+Percussion = 0
+Attack = 1.5
+Release = 2
+Key click = 0
+Rotary = 0.5
+Speed = Slow
+LFO2 dest = Cutoff
+LFO2 amount = 0.3
+Reverb = Plate
+Rev mix = 0.45
+Rev decay = 0.85
+Sustain = 1
+Decay = 1
+
+== Percussive Bass
+note = 36
+16' = 1.0000
+8' = 1.0000
+5 1/3' = 0.0000
+4' = 0.0000
+2 2/3' = 0.0000
+2' = 0.0000
+1' = 0.0000
+Percussion = 0.8
+Perc time = 0.15
+Key click = 0.8
+Decay = 0.35
+Sustain = 0.4
+Release = 0.06
+Rotary = 0
+Speed = Stop
+Cutoff = 2000

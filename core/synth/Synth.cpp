@@ -17,6 +17,7 @@
 #include "PolySynth/SampleStore.h"
 #include "PolySynth/Synth.h"
 #include "PolySynth/config.h"
+#include "PolySynth/sdk/InstrumentTypeRegistry.h"
 
 #include "PolyUtil/ScopeExit.h"
 #include "PolyUtil/misc.h"
@@ -612,6 +613,25 @@ void Synth::setPatch(int part, std::shared_ptr<polysynth::Patch> patch, std::str
     //    updateCCDefaults(part);
 }
 
+// GibGob OS: what the person sees is the engine's full name (MANDRILL W), not its 4-letter code
+// (MANW). The code stays the name of the engine's folders (patches, samples).
+std::string Synth::getEngineDisplayName(int typeId)
+{
+    if (const auto* desc = polysynth::findRegisteredSynthEngine(typeId))
+    {
+        if (desc->displayName != nullptr && desc->displayName[0] != '\0')
+        {
+            std::string name = desc->displayName;
+            for (auto& c : name)
+            {
+                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            }
+            return name;
+        }
+    }
+    return synth->getInstrumentName(typeId);
+}
+
 std::string Synth::getInstrumentTypeName(int typeIdx)
 {
     if (synthTypes.empty())
@@ -619,7 +639,7 @@ std::string Synth::getInstrumentTypeName(int typeIdx)
         return "NONE";
     }
     int clamped = std::clamp<int>(typeIdx, 0, static_cast<int>(synthTypes.size()) - 1);
-    return synth->getInstrumentName(*synthTypes.at(clamped));
+    return getEngineDisplayName(*synthTypes.at(clamped));
 }
 
 int Synth::getInstrumentTypeIdx(int part)
@@ -673,7 +693,7 @@ std::string Synth::getSynthName(int part)
 {
     assert(part < kSynthParts);
     std::string synthName = parts[part].instrument->getVoiceCount() > 0
-                              ? synth->getInstrumentName(*parts[part].instrumentTypeId)
+                              ? getEngineDisplayName(*parts[part].instrumentTypeId)
                               : "Off";
     return fmt::format("Synth {} ({})", part + 1, synthName);
 }

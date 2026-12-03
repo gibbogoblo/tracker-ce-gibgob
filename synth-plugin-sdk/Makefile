@@ -406,7 +406,11 @@ morph-previews:
 	$(HOSTCXX) -O2 -std=c++20 -Wall $(SDK_DIR)/engines/morphangutan/preview.cpp -o $(BUILD_DIR)/morph_preview
 	$(BUILD_DIR)/morph_preview $(BUILD_DIR)/morph_previews
 
+# factory presets for every GibGob synth -> gibgob-synths/card/Patches/<code>/ (presets/<code>.txt)
+presets:
+	$(SDK_DIR)/tools/presets.sh
+
 clean:
 	rm -rf $(BUILD_DIR)
 
-.PHONY: all clean morph-test morph-previews morph-hwtest grain-test grain-plugin-test chill-test chill-plugin-test chill-previews organ-test organ-plugin-test howl-test howl-plugin-test mand-test mand-plugin-test manx-test manx-plugin-test manw-test manw-plugin-test
+.PHONY: all clean presets morph-test morph-previews morph-hwtest grain-test grain-plugin-test chill-test chill-plugin-test chill-previews organ-test organ-plugin-test howl-test howl-plugin-test mand-test mand-plugin-test manx-test manx-plugin-test manw-test manw-plugin-test

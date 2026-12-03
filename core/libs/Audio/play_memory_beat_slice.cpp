@@ -111,10 +111,13 @@ AUDIO_CORE_FLASH void AudioPlayMemory::playBeatSlice(uint8_t instrIdx, int8_t no
     }
 
     playing = 1;
+    startSliceJungle(); // the slice FX lane's Stretch (it checks it can: not streamed)
     AudioInterrupts();
 }
 
 AUDIO_CORE_RAM audio_block_t* AudioPlayMemory::updateBeatSlice()
 {
+    if (sliceJungleSpeed > 0.0f)
+        return updateSliceJungle();
     return updateSingleShot();
 }

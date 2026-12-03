@@ -1,0 +1,400 @@
+# MORPHANGUTAN factory presets (raw values; enums by name). See tools/presetgen.cpp.
+== Fat Saw Lead
+note = 72
+MAMA shape = 2
+BABY shape = 2
+BABY fine = 12
+BABY level = 0.7
+PAPA level = 0.3
+Cutoff = 4200
+Resonance = 0.2
+Env1 amt A = 0.3
+Glide = 0.06
+Glide mode = Legato
+Delay = Ping-pong
+Delay time = 1/8D
+Delay mix = 0.2
+Volume = 0.7
+
+== Sub Bass
+note = 36
+MAMA shape = 0.6
+BABY level = 0
+PAPA shape = 0
+PAPA octave = -1 oct
+PAPA level = 0.8
+Filter type = LP 24
+Cutoff = 700
+Resonance = 0.1
+Env1 amt A = 0.2
+Env1 decay = 0.2
+Attack = 0.002
+Decay = 0.3
+Sustain = 0.9
+Release = 0.12
+Drift = 0.05
+
+== Acid Square
+note = 48
+MAMA shape = 3
+BABY level = 0
+PAPA level = 0
+Filter type = LP 24
+Cutoff = 380
+Resonance = 0.78
+Drive = 0.45
+Env1 decay = 0.22
+Env1 sustain = 0
+Env1 amt A = 0.75
+Sustain = 0.6
+Glide = 0.05
+Glide mode = Legato
+
+== Warm Pad
+note = 60
+seconds = 3
+MAMA shape = 1.6
+BABY shape = 2
+BABY fine = 14
+BABY level = 0.65
+PAPA level = 0.25
+Drift = 0.35
+Cutoff = 1800
+Resonance = 0.15
+Attack = 1.2
+Decay = 1
+Sustain = 0.85
+Release = 2.2
+Env1 amt A = 0.1
+LFO2 dest A = Cutoff
+LFO2 amt A = 0.25
+LFO2 rate = 0.15
+Reverb = Plate
+Rev mix = 0.35
+Rev decay = 0.75
+
+== Brass Stab
+note = 60
+MAMA shape = 2
+BABY shape = 2
+BABY fine = -9
+BABY level = 0.8
+Cutoff = 900
+Resonance = 0.12
+Env1 attack = 0.04
+Env1 decay = 0.35
+Env1 sustain = 0.3
+Env1 amt A = 0.55
+Attack = 0.02
+Decay = 0.5
+Sustain = 0.7
+Release = 0.2
+
+== Hoover
+note = 60
+MAMA shape = 2
+BABY shape = 2
+BABY tune = 12
+BABY fine = -25
+BABY level = 0.7
+PAPA shape = 2
+PAPA level = 0.5
+Drift = 0.6
+Cutoff = 3000
+Resonance = 0.2
+Glide = 0.25
+Env2 attack = 0.001
+Env2 decay = 0.25
+Env2 sustain = 0
+Env2 dest A = Pitch
+Env2 amt A = -0.25
+LFO1 dest A = BABY pitch
+LFO1 amt A = 0.15
+LFO1 rate = 5
+Drive = 0.3
+
+== Pluck Bell
+note = 72
+MAMA shape = 0
+BABY shape = 1
+BABY tune = 19
+BABY fine = 0
+BABY level = 0.4
+PAPA level = 0
+Cutoff = 6000
+Env1 decay = 0.25
+Env1 amt A = 0.4
+Attack = 0
+Decay = 0.6
+Sustain = 0
+Release = 0.6
+Delay = Ping-pong
+Delay time = 1/8D
+Delay mix = 0.3
+Reverb = Plate
+Rev mix = 0.25
+
+== Detroit Chord
+note = 60
+MAMA shape = 2.3
+BABY shape = 2.5
+BABY tune = 7
+BABY fine = 5
+BABY level = 0.6
+PAPA level = 0
+Filter type = LP 12
+Cutoff = 1500
+Resonance = 0.35
+Env1 decay = 0.18
+Env1 sustain = 0
+Env1 amt A = 0.45
+Decay = 0.35
+Sustain = 0.25
+Release = 0.3
+Delay = Tape
+Delay time = 1/4D
+Delay mix = 0.3
+Delay fdbk = 0.5
+
+== Comb Pluck
+note = 60
+MAMA shape = 2
+BABY level = 0
+Noise = 0.5
+Filter type = Comb +
+Cutoff = 2000
+Resonance = 0.85
+Key track = 1
+Attack = 0
+Decay = 0.5
+Sustain = 0
+Release = 0.4
+Env1 amt A = 0.2
+
+== Metal Comb Pad
+note = 60
+seconds = 3
+MAMA shape = 1
+BABY shape = 3
+BABY tune = 7
+BABY level = 0.5
+Noise = 0.15
+Filter type = Comb -
+Cutoff = 800
+Resonance = 0.7
+Key track = 1
+Attack = 0.8
+Sustain = 0.8
+Release = 1.5
+LFO1 dest A = Cutoff
+LFO1 amt A = 0.3
+LFO1 rate = 0.2
+Reverb = Dark
+Rev mix = 0.35
+
+== Wobble Bass
+note = 36
+MAMA shape = 2
+BABY shape = 3
+BABY tune = -12
+BABY level = 0.7
+PAPA level = 0.5
+Filter type = LP 24
+Cutoff = 300
+Resonance = 0.5
+Drive = 0.5
+Env1 amt A = 0
+LFO1 dest A = Cutoff
+LFO1 amt A = 0.7
+LFO1 sync = 1/8T
+LFO1 shape = Sine
+LFO1 trig = Retrig
+Sustain = 1
+
+== Morph Sweep
+note = 48
+seconds = 3
+MAMA shape = 0
+BABY shape = 1
+BABY fine = 10
+Env2 attack = 2
+Env2 decay = 2
+Env2 sustain = 1
+Env2 dest A = MAMA morph
+Env2 amt A = 0.9
+Env2 dest B = BABY morph
+Env2 amt B = 0.7
+Cutoff = 3500
+Attack = 0.3
+Sustain = 0.9
+Release = 1
+
+== Chip Arp
+note = 72
+MAMA shape = 3
+BABY level = 0
+PAPA level = 0
+Filter type = LP 12
+Cutoff = 12000
+Resonance = 0
+Env1 amt A = 0
+Attack = 0
+Decay = 0.15
+Sustain = 0.4
+Release = 0.05
+Drift = 0
+LFO1 dest A = MAMA morph
+LFO1 amt A = 0.4
+LFO1 sync = 1/16
+LFO1 shape = Square
+Delay = Digital
+Delay time = 1/16
+Delay mix = 0.2
+Volume = 1.3
+
+== Noise Sweep FX
+note = 60
+seconds = 3
+MAMA level = 0
+BABY level = 0
+PAPA level = 0
+Noise = 1
+Filter type = Band pass
+Cutoff = 300
+Resonance = 0.7
+Env2 attack = 2.5
+Env2 sustain = 1
+Env2 dest A = Cutoff
+Env2 amt A = 0.9
+Env1 amt A = 0
+Attack = 0.5
+Sustain = 1
+Release = 1.5
+Reverb = Shimmer
+Rev mix = 0.4
+
+== Strings
+note = 60
+seconds = 3
+MAMA shape = 2
+BABY shape = 2
+BABY fine = 18
+BABY level = 0.8
+PAPA shape = 2
+PAPA octave = 0 oct
+PAPA level = 0.4
+Drift = 0.3
+Filter type = LP 12
+Cutoff = 3500
+Resonance = 0.05
+Env1 amt A = 0
+Attack = 0.6
+Sustain = 1
+Release = 1.2
+LFO1 dest A = Pitch
+LFO1 amt A = 0.04
+LFO1 rate = 5.5
+Reverb = Plate
+Rev mix = 0.3
+
+== Reese
+note = 36
+MAMA shape = 2
+BABY shape = 2
+BABY fine = 28
+BABY level = 0.9
+PAPA level = 0.6
+Filter type = LP 24
+Cutoff = 600
+Resonance = 0.2
+Drive = 0.35
+Env1 amt A = 0.05
+Sustain = 1
+Release = 0.15
+LFO2 dest A = Cutoff
+LFO2 amt A = 0.25
+LFO2 rate = 0.2
+
+== Sync Lead
+note = 72
+MAMA shape = 2.6
+BABY shape = 2
+BABY tune = 7
+BABY level = 0.6
+Env2 attack = 0
+Env2 decay = 0.4
+Env2 sustain = 0.2
+Env2 dest A = BABY pitch
+Env2 amt A = 0.5
+Cutoff = 5000
+Glide = 0.08
+Glide mode = Legato
+Delay = Ping-pong
+Delay time = 1/8
+Delay mix = 0.2
+
+== Organ Keys
+note = 60
+MAMA shape = 0
+BABY shape = 0
+BABY tune = 12
+BABY fine = 0
+BABY level = 0.6
+PAPA shape = 0
+PAPA octave = 0 oct
+PAPA level = 0.7
+Drift = 0
+Filter type = LP 12
+Cutoff = 8000
+Env1 amt A = 0
+Attack = 0.005
+Sustain = 1
+Release = 0.08
+LFO1 dest A = Volume
+LFO1 amt A = 0.15
+LFO1 rate = 6
+Volume = 0.55
+
+== Dub Stab
+note = 60
+MAMA shape = 2.4
+BABY shape = 2.4
+BABY tune = 3
+BABY level = 0.6
+Filter type = Band pass
+Cutoff = 1200
+Resonance = 0.4
+Env1 decay = 0.12
+Env1 amt A = 0.3
+Decay = 0.25
+Sustain = 0
+Release = 0.2
+Delay = Tape
+Delay time = 1/4D
+Delay fdbk = 0.65
+Delay mix = 0.4
+Reverb = Dark
+Rev mix = 0.25
+Volume = 1.1
+
+== Drift Lead
+note = 72
+MAMA shape = 1.3
+BABY shape = 1.8
+BABY fine = 9
+BABY level = 0.55
+Drift = 0.7
+Cutoff = 2800
+Resonance = 0.3
+Attack = 0.03
+Sustain = 0.8
+Glide = 0.12
+Glide mode = Legato
+LFO1 dest A = Pitch
+LFO1 amt A = 0.05
+LFO1 rate = 5
+Delay = Tape
+Delay time = 1/4
+Delay mix = 0.25
+Reverb = Plate
+Rev mix = 0.2

@@ -92,6 +92,37 @@ static void drawTrackCard(const TrackCardView& c, const TableView& v, int fRegul
     drawBottomBar(v.bar, fBold);
 }
 
+// the Sample pool's slots, beside the library: the slot the next sample loads into is lit (filled
+// in the accent while the D-pad is in the pool, an outline while it is in the library)
+static void drawPoolPane(const PoolPaneView& p, int x1, int top, int rowH, int fRegular, int fBold)
+{
+    const int x2 = kScreenW - 9;
+    draw::color(p.focus ? color::kSelect : color::kTextDim);
+    draw::text(x1 + 4, kTop + kHeaderH / 2, p.focus ? fBold : fRegular, OPT_CENTERY, p.header);
+    for (int r = 0; r < p.rows; r++)
+    {
+        const int slot = p.firstSlot + r;
+        const int y1 = top + r * rowH, y2 = y1 + rowH - 3, cy = y1 + (rowH - 3) / 2;
+        const bool target = slot == p.targetSlot;
+        if (target && p.focus)
+            draw::color(color::kSelect);
+        else
+            draw::color(target ? kRowBgCursor : kRowBg);
+        draw::rect(x1, y1, x2, y2);
+        if (target && !p.focus)
+        {
+            draw::color(color::kSelect);
+            draw::rect(x1, y1, x1 + 3, y2);
+        }
+        char num[12];
+        snprintf(num, sizeof(num), "%02d", slot + 1);
+        draw::color(target && p.focus ? color::kTextDark : color::kTextDim);
+        draw::text(x1 + 10, cy, fRegular, OPT_CENTERY, num);
+        draw::color(target && p.focus ? color::kTextDark : (p.filled[r] ? color::kText : color::kTextDim));
+        draw::text(x1 + 44, cy, target ? fBold : fRegular, OPT_CENTERY, p.name[r]);
+    }
+}
+
 TableControl::TableControl(strControlProperties* properties)
   : cDisplayControl(controlIdGibGobTable, 1)
 {
@@ -149,7 +180,8 @@ void TableControl::update()
     if (rowH > 38)
         rowH = 38;
 
-    auto colRight = [&](int c) { return (c + 1 < view->cols ? view->colX[c + 1] : kScreenW - 12) - 8; };
+    const int right = (view->pool != nullptr && view->tableRight > 0) ? view->tableRight : kScreenW - 9;
+    auto colRight = [&](int c) { return (c + 1 < view->cols ? view->colX[c + 1] : right - 3) - 8; };
 
     draw::begin(kDrawBudget);
 
@@ -177,7 +209,7 @@ void TableControl::update()
     {
         int y1 = top + r * rowH;
         draw::color(r == view->cursorRow ? kRowBgCursor : kRowBg);
-        draw::rect(8, y1, kScreenW - 9, y1 + rowH - 3);
+        draw::rect(8, y1, right, y1 + rowH - 3);
     }
 
     // cursor cell
@@ -213,6 +245,9 @@ void TableControl::update()
             draw::text(view->colX[c], cy, cur ? fBold : fRegular, OPT_CENTERY, view->cell[r][c]);
         }
     }
+
+    if (view->pool != nullptr)
+        drawPoolPane(*view->pool, right + 10, top, rowH, fRegular, fBold);
 
     drawBottomBar(view->bar, fBold);
 

@@ -310,7 +310,7 @@ enum SliceFx : uint8_t
     kSfxReverse,  // slices backwards
     kSfxPitch,    // -12 .. +12 semitones
     kSfxFilter,   // low-pass (setting < 64) or high-pass, cutoff
-    kSfxSpeed,    // half speed (< 64) or double speed
+    kSfxStretch,  // jungle time stretch: the slice slower / faster, its pitch stays
     kSfxGate,     // slices cut short: how much of a step they last
     kSfxCrush,    // bit crush
     kSfxFade,     // fade out (< 64) or in, over the FX note
