@@ -17,10 +17,16 @@ static void functEndFileTransferMode();
 extern void changeVolume(int16_t value);
 
 static const char* noSdText = "Please insert SD card to continue";
-static const char* usbStorageModeText = "USB Storage Mode";
+static const char* usbStorageModeText = "Card reader mode";
 static const char* usbStorageModeDisclaimer = {
-    "Do not unplug anything while using this mode as it might damage file system on the SD "
-    "card. Before exiting this mode, safely eject the Disk in your computer OS."
+    "The computer now sees the SD card as a disk. Do not unplug the cable while files are "
+    "copying. When done, eject the disk on the computer first, then press Middle or "
+    "button 8 to exit."
+};
+static const char* cardReaderPromptText = "Card reader mode?";
+static const char* cardReaderPromptInfo = {
+    "A computer is connected. Open the SD card on the computer to copy samples or firmware "
+    "updates? Playback stops while the card is shared.   Middle: yes    Delete: no"
 };
 
 //==================================================================================================
@@ -181,8 +187,9 @@ void Interface::activateFileTransferModeScreen()
     uint8_t state = 0;
     interfaceEnvents(eventToggleActiveModule, 0, 0, &state);
 
-    ip->blockAllInputsExcept(interfaceButton7);
+    ip->blockAllInputsExcept(interfaceButton7, interfaceButtonMiniMiddle);
     ip->setButtonObj(interfaceButton7, buttonPress, functEndFileTransferMode);
+    ip->setButtonObj(interfaceButtonMiniMiddle, buttonPress, functEndFileTransferMode);
 
     showDisplayFileTransferMode();
 
@@ -258,6 +265,50 @@ void Interface::showDisplayFileTransferMode()
     fileTransferLabelControl = display.createControl<cLabel>(&prop);
 
     display.refreshControl(fileTransferLabelControl);
+}
+
+static void functCardReaderYes()
+{
+    mtInterface.answerCardReaderPrompt(true);
+}
+
+static void functCardReaderNo()
+{
+    mtInterface.answerCardReaderPrompt(false);
+}
+
+void Interface::showDisplayCardReaderPrompt()
+{
+    uint8_t state = 0;
+    interfaceEnvents(eventToggleActiveModule, 0, 0, &state);
+
+    ip->blockAllInputsExcept(interfaceButtonMiniMiddle, interfaceButtonDelete);
+    ip->setButtonObj(interfaceButtonMiniMiddle, buttonPress, functCardReaderYes);
+    ip->setButtonObj(interfaceButtonDelete, buttonPress, functCardReaderNo);
+
+    strControlProperties prop;
+    prop.x = 400;
+    prop.y = 200;
+    prop.w = 240;
+    prop.h = 25;
+    prop.colors = display.getTheme().noSdInfoTextColors;
+    prop.style = (controlStyleCenterY | controlStyleCenterX | controlStyleShow);
+    prop.text = cardReaderPromptText;
+    noSdTextControl = display.createControl<cSimpleText>(&prop);
+    display.refreshControl(noSdTextControl);
+
+    prop.style = controlStyleFont1 | controlStyleShow;
+    prop.colors = display.getTheme().configItemEditorTextLabelColors;
+    prop.value = 3;
+    prop.x = 100;
+    prop.y = 260;
+    prop.w = 600;
+    prop.h = 100;
+    prop.text = cardReaderPromptInfo;
+    descriptionTextBox = display.createControl<cTextBox>(&prop);
+    display.refreshControl(descriptionTextBox);
+
+    specialScreenMode = cardReaderPromptScreenMode;
 }
 
 void Interface::hideDisplayNoSdCard()

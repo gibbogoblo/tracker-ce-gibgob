@@ -161,6 +161,7 @@ void Interface::update()
     {
         gibgobSynthPoll(); // which synths sing syllables (LILITRON)
         gibgob::chordPoll((uint32_t)s_chordClock); // live chords: strum, arp, humanize
+        pollCardReaderPrompt();
     }
 
     if (onScreenModule != nullptr && onScreenModule->moduleRefresh)
@@ -356,6 +357,10 @@ void Interface::handleCardSlotAction(bool state)
             ip->unblockAllInputs();
             handleFileTransferMode(0);
         }
+        else if (specialScreenMode == cardReaderPromptScreenMode)
+        {
+            ip->unblockAllInputs();
+        }
 
         activateNoSdScreen();
     }
@@ -461,6 +466,84 @@ void Interface::handleFileTransferMode(uint8_t state)
     Usb* usb = mtInterface.getPlatform()->getUsb();
     usb->setClassState(Usb::ClassType::kStorage, state == 1 ? true : false);
     usb->reset();
+}
+
+// The host has to keep the device configured for a moment before the
+// question is asked, and unplugged for a moment before it is asked again:
+// entering and leaving card reader mode re-enumerates the device, which
+// briefly looks like an unplug.
+static constexpr uint32_t kCardReaderAttachMs = 1000;
+static constexpr uint32_t kCardReaderDetachMs = 2000;
+static elapsedMillis s_cardReaderClock;
+static bool s_cardReaderAsked = false;
+static bool s_cardReaderAttached = false;
+
+void Interface::pollCardReaderPrompt()
+{
+    Usb* usb = getPlatform()->getUsb();
+    bool attached = usb != nullptr && usb->isAttached();
+
+    if (attached != s_cardReaderAttached)
+    {
+        s_cardReaderAttached = attached;
+        s_cardReaderClock = 0;
+    }
+
+    // In or around card reader mode the link flaps on purpose.
+    if (specialScreenMode == usbStorageScreenMode)
+    {
+        s_cardReaderAsked = true;
+        s_cardReaderClock = 0;
+        return;
+    }
+
+    if (!attached)
+    {
+        if (s_cardReaderAsked && s_cardReaderClock > kCardReaderDetachMs)
+        {
+            s_cardReaderAsked = false;
+        }
+        if (specialScreenMode == cardReaderPromptScreenMode)
+        {
+            answerCardReaderPrompt(false); // unplugged while asking
+        }
+        return;
+    }
+
+    if (s_cardReaderAsked || s_cardReaderClock < kCardReaderAttachMs)
+    {
+        return;
+    }
+    if (specialScreenMode != specialScreenModeDisabled || !fileSystem->isSdCardInserted())
+    {
+        return;
+    }
+
+    s_cardReaderAsked = true;
+    showDisplayCardReaderPrompt();
+}
+
+void Interface::answerCardReaderPrompt(bool yes)
+{
+    if (specialScreenMode != cardReaderPromptScreenMode)
+    {
+        return;
+    }
+
+    ip->unblockAllInputs();
+    hideDisplayFileTransfer();
+    specialScreenMode = specialScreenModeDisabled;
+
+    if (yes)
+    {
+        handleFileTransferMode(1);
+        if (specialScreenMode == usbStorageScreenMode)
+        {
+            return;
+        }
+    }
+
+    activateInterface();
 }
 
 bool Interface::setFileTransferMode(bool enable)

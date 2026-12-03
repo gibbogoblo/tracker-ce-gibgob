@@ -66,6 +66,9 @@ class Interface
     void handleFileTransferMode(uint8_t state);
     // Enters or leaves USB storage mode without the UI; returns the resulting state.
     bool setFileTransferMode(bool enable);
+    // Card reader prompt: asked once each time a computer connects over USB.
+    void pollCardReaderPrompt();
+    void answerCardReaderPrompt(bool yes);
 
     void refreshInterfaceControlsColors();
 
@@ -90,6 +93,7 @@ class Interface
     void hideDisplayNoSdCard();
 
     void showDisplayFileTransferMode();
+    void showDisplayCardReaderPrompt();
     void hideDisplayFileTransfer();
 
     void showDisplayShutdown();
@@ -128,6 +132,7 @@ class Interface
         specialScreenModeDisabled = 0,
         noSdCardScreenMode,
         usbStorageScreenMode,
+        cardReaderPromptScreenMode,
     };
 
     void processOperatingMode();
