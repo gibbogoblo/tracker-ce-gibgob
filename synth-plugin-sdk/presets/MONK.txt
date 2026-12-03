@@ -1,0 +1,281 @@
+# MONKEE P factory presets (warm dreamy electric piano)
+== Dream Keys
+Bloom = 0.35
+Tape = 0.35
+Ensemble = 0.5
+Reverb = Plate
+Rev mix = 0.32
+
+== Moonlight Suitcase
+Tine = 0.9
+Bark = 0.25
+Warmth = 0.65
+Brightness = 3600
+LFO1 dest = Pan
+LFO1 amount = 0.6
+LFO1 rate = 4.2
+Bloom = 0.15
+Ensemble = 0.25
+Reverb = Plate
+Rev mix = 0.25
+
+== Lagoon Shimmer
+Bloom = 0.6
+Bloom time = 2.2
+Bloom pitch = 1
+Ping = 0.45
+Ensemble = 0.6
+Tape = 0.4
+Reverb = Shimmer
+Rev decay = 0.82
+Rev mix = 0.4
+Delay = Tape
+Delay time = 1/8D
+Delay mix = 0.18
+
+== Velvet Lofi
+Tape = 0.8
+Wow rate = 0.35
+Warmth = 0.85
+Brightness = 2400
+Bark = 0.15
+Drift = 0.5
+LFO2 dest = Pitch
+LFO2 amount = 0.12
+Ensemble = 0.3
+Reverb = Dark
+Rev mix = 0.28
+
+== Bark Soul
+Bark = 0.85
+Hardness = 0.75
+Vel bright = 0.8
+Brightness = 6500
+Warmth = 0.6
+Bloom = 0
+Ensemble = 0.15
+Tape = 0.2
+LFO1 dest = Tremolo
+LFO1 amount = 0.25
+LFO1 rate = 5
+Reverb = Plate
+Rev mix = 0.18
+
+== Glass Bells
+Ping = 0.85
+Harmonics = 0.55
+Tine = 0.6
+Tone bar = 0.3
+Hardness = 0.8
+Brightness = 9000
+Felt = 0.1
+Bloom = 0.3
+Bloom pitch = 1
+Reverb = Shimmer
+Rev mix = 0.35
+
+== Cloud Pad Piano
+Bloom = 0.9
+Bloom time = 3.5
+Bloom pitch = 0.5
+Decay = 0.8
+Release = 1.6
+Felt = 0.6
+Ping = 0.2
+Ensemble = 0.7
+Ens depth = 0.7
+Reverb = Shimmer
+Rev decay = 0.85
+Rev mix = 0.45
+
+== City Pop 84
+Ping = 0.55
+Harmonics = 0.5
+Bark = 0.35
+Brightness = 7000
+Ensemble = 0.7
+Ens rate = 0.9
+Width = 1
+Tape = 0.1
+Bloom = 0.1
+Delay = Ping-pong
+Delay time = 1/8D
+Delay mix = 0.15
+Reverb = Plate
+Rev mix = 0.25
+
+== Sleepy Felt
+Felt = 0.9
+Hardness = 0.2
+Ping = 0.1
+Bark = 0.1
+Warmth = 0.75
+Brightness = 1800
+Velocity = 0.5
+Bloom = 0.3
+Tape = 0.45
+Reverb = Dark
+Rev mix = 0.3
+
+== Underwater
+Brightness = 1200
+Warmth = 0.7
+LFO1 dest = Tone
+LFO1 shape = Sine
+LFO1 rate = 0.25
+LFO1 amount = 0.45
+LFO2 dest = Pitch
+LFO2 shape = Sine
+LFO2 rate = 0.6
+LFO2 amount = 0.1
+Bloom = 0.4
+Ensemble = 0.8
+Ens depth = 0.9
+Reverb = Dark
+Rev decay = 0.8
+Rev mix = 0.4
+
+== Tape Memory
+Tape = 1
+Wow rate = 0.6
+Drift = 0.6
+Warmth = 0.7
+Brightness = 3000
+LFO2 dest = Pitch
+LFO2 shape = Smooth rnd
+LFO2 rate = 0.8
+LFO2 amount = 0.18
+Ensemble = 0.2
+Delay = Tape
+Delay time = 1/4D
+Delay fdbk = 0.45
+Delay mix = 0.22
+Reverb = Plate
+Rev mix = 0.25
+
+== Neo Soul Stage
+Bark = 0.55
+Tine = 0.85
+Tone bar = 0.7
+Beat = 0.5
+Brightness = 5000
+LFO1 dest = Pan
+LFO1 amount = 0.45
+LFO1 sync = 1/8T
+Bloom = 0.1
+Ensemble = 0.2
+Reverb = Plate
+Rev mix = 0.2
+
+== Starlight Arp
+Ping = 0.6
+Decay = 0.3
+Release = 0.3
+Bloom = 0.25
+Bloom pitch = 1
+Delay = Ping-pong
+Delay time = 1/16D
+Delay fdbk = 0.55
+Delay mix = 0.3
+Reverb = Shimmer
+Rev mix = 0.35
+
+== Warm Ballad
+Tine = 0.9
+Tone bar = 0.65
+Beat = 0.25
+Harmonics = 0.4
+Warmth = 0.6
+Brightness = 3800
+Decay = 0.8
+Release = 0.8
+Bloom = 0.2
+Ensemble = 0.35
+Reverb = Plate
+Rev decay = 0.78
+Rev mix = 0.3
+
+== Wobble Trem
+LFO1 dest = Tremolo
+LFO1 shape = Triangle
+LFO1 sync = 1/8
+LFO1 amount = 0.7
+LFO2 dest = Pan
+LFO2 shape = Sine
+LFO2 sync = 1/4
+LFO2 amount = 0.5
+Bark = 0.4
+Bloom = 0.15
+Reverb = Plate
+Rev mix = 0.22
+
+== Hazy Morning
+Bloom = 0.5
+Bloom time = 1.8
+Bloom pitch = 0
+Tape = 0.55
+Warmth = 0.7
+Brightness = 2800
+Drift = 0.45
+Ensemble = 0.55
+Delay = Tape
+Delay time = 1/4
+Delay mix = 0.14
+Reverb = Dark
+Rev mix = 0.35
+
+== Bright Dyno
+Hardness = 0.9
+Ping = 0.7
+Harmonics = 0.6
+Bark = 0.6
+Brightness = 11000
+Vel bright = 0.9
+Warmth = 0.35
+Bloom = 0
+Ensemble = 0.4
+Tape = 0
+Reverb = Plate
+Rev mix = 0.15
+
+== Mallet Dream
+Felt = 0.05
+Hardness = 0.7
+Tine = 0.7
+Tone bar = 0.2
+Harmonics = 0.15
+Ping = 0.75
+Decay = 0.25
+Bloom = 0.35
+Bloom pitch = 1
+Ensemble = 0.5
+Reverb = Shimmer
+Rev mix = 0.38
+
+== Sunset Chords
+Bloom = 0.45
+Bloom time = 1.4
+Bark = 0.35
+Warmth = 0.6
+LFO1 dest = Pan
+LFO1 amount = 0.35
+LFO1 sync = 1/4T
+LFO2 dest = Bloom
+LFO2 shape = Sine
+LFO2 rate = 0.2
+LFO2 amount = 0.35
+Ensemble = 0.55
+Tape = 0.3
+Reverb = Plate
+Rev decay = 0.8
+Rev mix = 0.33
+
+== Dry Practice
+Bloom = 0
+Tape = 0
+Ensemble = 0
+LFO1 amount = 0
+LFO2 amount = 0
+Drift = 0.1
+Reverb = Off
+Delay = Off

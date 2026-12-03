@@ -25,7 +25,8 @@ GIBB:gibborgan.cpp:64:
 HOWL:howler.cpp:65:
 MAND:mandrill.cpp:66:
 MANX:mandrillx.cpp:67:
-MANW:mandrillw.cpp:68:"
+MANW:mandrillw.cpp:68:
+MONK:monkeep.cpp:69:"
 
 # the firmware's own protobuf code, once
 if [ ! -f "$BUILD/pb.a" ]; then

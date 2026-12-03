@@ -99,6 +99,11 @@ const Look kLooks[kLookCount] = {
     { 0x06041A, 0x110C2C, 0x8F5CFF, 0x19123A, 0x2A1460, 0x04031A, 0x231A4C, 0xF2E8FF, 0xA98BFF, 0x10062E, 0xFFFFFF,
       0xC4B8F0, 0x000000, 0x2A2250, 0x3DF5FF, 0x7A4DE0, 0xFF5A7A, 0xB8FF3D, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
       { 0x8F5CFF, 0x3DF5FF, 0xB8FF3D, 0xFF5A7A }, 0xE8E0FF },
+    // DREAM (MONKEE P): a warm night. Midnight lavender, a peach-pearl header fading to rose,
+    // lavender edges, a sea-glass cursor, moon gold for what is lit, soft peach-pink for what is held
+    { 0x0B0A24, 0x16143A, 0xB9A3FF, 0x1E1B4A, 0x3A2D6E, 0x090820, 0x2A2658, 0xFFE3C8, 0xF4A6B8, 0x231432, 0xFFFFFF,
+      0xC9C0F0, 0x05041A, 0x2C2858, 0x8FF5E6, 0x9C86F0, 0xFF9EB5, 0xFFE38A, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
+      { 0xB9A3FF, 0x8FF5E6, 0xFFB38A, 0xFF9EB5 }, 0xEDE6FF },
 };
 const Look* L = &kLooks[0];
 
@@ -235,6 +240,31 @@ void drawLookDecor(const SynthView& v)
         const int16_t heart[3] = { cx, cy, 4 };
         draw::color(0xFFF4D0);
         draw::dots(heart, 1);
+        return;
+    }
+    if (v.look == kLookDream)
+    {
+        // a lavender rule under the header, fading to peach; between the title and the boxes a
+        // crescent moon (a gold disc with the night bitten out of it), a few stars, a soft cloud
+        draw::color(0xB9A3FF);
+        draw::rect(0, 29, kScreenW / 2 - 1, 30);
+        draw::color(0xFFB38A);
+        draw::rect(kScreenW / 2, 29, kScreenW - 1, 30);
+        if (v.shift)
+            return;
+        const int16_t moon[3] = { 300, 47, 10 }, bite[3] = { 305, 43, 9 };
+        draw::color(0xFFE38A);
+        draw::dots(moon, 1);
+        draw::color(0x0B0A24);
+        draw::dots(bite, 1);
+        static const int16_t kStars[15] = { 268, 38, 2, 282, 55, 1, 322, 36, 2, 336, 52, 1, 252, 50, 1 };
+        draw::color(0xFFF4E0);
+        draw::dots(kStars, 5);
+        static const int16_t kCloud[12] = { 318, 58, 5, 326, 55, 6, 334, 58, 5, 326, 60, 5 };
+        draw::alpha(150);
+        draw::color(0xC9B8FF);
+        draw::dots(kCloud, 4);
+        draw::alpha(255);
         return;
     }
     if (v.look == kLookPrism)
@@ -419,6 +449,18 @@ void drawLookDecor(const SynthView& v)
 // on the header bar, under its text: the red look's racing stripes (white and black)
 void drawLookHeader(const SynthView& v)
 {
+    if (v.look == kLookDream)
+    {
+        // on the header: three little stars and a crescent
+        static const int16_t kTwinkle[9] = { 360, 14, 2, 374, 10, 1, 386, 16, 2 };
+        draw::color(0x231432);
+        draw::dots(kTwinkle, 3);
+        const int16_t moon[3] = { 404, 14, 7 }, bite[3] = { 407, 11, 6 };
+        draw::dots(moon, 1);
+        draw::color(0xFFE3C8);
+        draw::dots(bite, 1);
+        return;
+    }
     if (v.look == kLookPrism)
     {
         // a holographic strip on the header: four bars from violet to coral

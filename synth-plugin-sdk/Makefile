@@ -38,7 +38,7 @@ LDFLAGS       := -nostartfiles --specs=nano.specs \
                  -Wl,--wrap=malloc -Wl,--wrap=free -Wl,--wrap=calloc \
                  -Wl,--wrap=_malloc_r -Wl,--wrap=_free_r -Wl,--wrap=_calloc_r
 
-all: $(BUILD_DIR)/CHIP.psyn $(BUILD_DIR)/MRPH.psyn $(BUILD_DIR)/LILI.psyn $(BUILD_DIR)/GORILLA.psyn $(BUILD_DIR)/CHILL.psyn $(BUILD_DIR)/GIBB.psyn $(BUILD_DIR)/HOWL.psyn $(BUILD_DIR)/MAND.psyn $(BUILD_DIR)/MANX.psyn $(BUILD_DIR)/MANW.psyn
+all: $(BUILD_DIR)/CHIP.psyn $(BUILD_DIR)/MRPH.psyn $(BUILD_DIR)/LILI.psyn $(BUILD_DIR)/GORILLA.psyn $(BUILD_DIR)/CHILL.psyn $(BUILD_DIR)/GIBB.psyn $(BUILD_DIR)/HOWL.psyn $(BUILD_DIR)/MAND.psyn $(BUILD_DIR)/MANX.psyn $(BUILD_DIR)/MANW.psyn $(BUILD_DIR)/MONK.psyn
 
 $(BUILD_DIR)/CHIP.elf: $(SDK_DIR)/engines/chip.cpp $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
 	@mkdir -p $(BUILD_DIR)
@@ -377,6 +377,45 @@ MORPH_TEST_FLAGS_TD :=
 # TE: the real engine, stereo, no FX, beeps a code when it stays silent (see MORPH_DIAG)
 MORPH_TEST_FLAGS_TE := -DMORPH_NO_FX -DMORPH_DIAG
 MORPH_TEST_CH_TA := 1
+# ---- MONKEE P (GibGob OS): warm dreamy modal electric piano, the dream look ----
+$(BUILD_DIR)/MONK.elf: $(SDK_DIR)/engines/monkeep.cpp $(SDK_DIR)/engines/monkeep/monkeep_dsp.h $(SDK_DIR)/engines/morphangutan/morph_dsp.h $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -I$(SDK_DIR)/engines $< $(LDFLAGS) $(PSYN_EXTRA_LDFLAGS) -o $@
+
+$(BUILD_DIR)/MONK.psyn: $(BUILD_DIR)/MONK.elf $(SDK_DIR)/tools/psyn_builder.py
+	$(PYTHON) $(SDK_DIR)/tools/psyn_builder.py \
+		--elf $< \
+		--out $@ \
+		--code-name "MONK" \
+		--display-name "Monkee P" \
+		--patch-folder "MONK" \
+		--type-id-wave 69 \
+		--type-id-play-tracker 69 \
+		--default-voices 8 \
+		--max-voices 8 \
+		--output-channels 2 \
+		--renders-aux 0 \
+		--has-sample-slots 0 \
+		--supports-idle-sleep 1 \
+		--has-voice-tick-idle 0
+
+monk-test:
+	@mkdir -p $(BUILD_DIR)
+	$(HOSTCXX) -O2 -std=c++20 -Wall -I$(SDK_DIR)/engines $(SDK_DIR)/engines/monkeep/monkeep_test.cpp -o $(BUILD_DIR)/monk_test
+	$(BUILD_DIR)/monk_test
+
+monk-plugin-test:
+	@mkdir -p $(BUILD_DIR)
+	$(HOSTCXX) -std=c++20 -includecstdint -O3 -ffast-math -fno-exceptions -DPRODUCT=WAVE -DPRODUCT_WAVE \
+		-D__dso_handle=psyn_test_dso_handle -D__cxa_atexit=psyn_test_cxa_atexit $(GRAIN_HOST_INC) \
+		$(SDK_DIR)/engines/monkeep/plugin_harness.cpp -o $(BUILD_DIR)/monk_plugin_harness
+	GARBAGE=1 $(BUILD_DIR)/monk_plugin_harness
+
+monk-previews:
+	@mkdir -p $(BUILD_DIR)/monk_previews
+	$(HOSTCXX) -O2 -std=c++20 -Wall -include algorithm -I$(SDK_DIR)/engines $(SDK_DIR)/engines/monkeep/preview.cpp -o $(BUILD_DIR)/monk_preview
+	$(BUILD_DIR)/monk_preview $(BUILD_DIR)/monk_previews
+
 MORPH_TEST_CH_TB := 2
 MORPH_TEST_CH_TC := 1
 MORPH_TEST_CH_TD := 2
@@ -413,4 +452,4 @@ presets:
 clean:
 	rm -rf $(BUILD_DIR)
 
-.PHONY: all clean presets morph-test morph-previews morph-hwtest grain-test grain-plugin-test chill-test chill-plugin-test chill-previews organ-test organ-plugin-test howl-test howl-plugin-test mand-test mand-plugin-test manx-test manx-plugin-test manw-test manw-plugin-test
+.PHONY: all clean presets morph-test morph-previews morph-hwtest grain-test grain-plugin-test chill-test chill-plugin-test chill-previews organ-test organ-plugin-test howl-test howl-plugin-test mand-test mand-plugin-test manx-test manx-plugin-test manw-test manw-plugin-test monk-test monk-plugin-test monk-previews

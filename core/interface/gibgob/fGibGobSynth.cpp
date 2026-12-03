@@ -1006,8 +1006,11 @@ void cGibGobSynth::refresh()
                                              ? kLookChrome
                                              : (strcasecmp(s->model.theme, "Hazard") == 0
                                                     ? kLookHazard
-                                                    : (strcasecmp(s->model.theme, "Prism") == 0 ? kLookPrism
-                                                                                                : kLookY2k))))));
+                                                    : (strcasecmp(s->model.theme, "Prism") == 0
+                                                           ? kLookPrism
+                                                           : (strcasecmp(s->model.theme, "Dream") == 0
+                                                                  ? kLookDream
+                                                                  : kLookY2k)))))));
     if (pageHasSampleView(l))
     {
         // the sample's shape (only read again when the page is drawn anew)
