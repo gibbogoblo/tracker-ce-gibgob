@@ -18,6 +18,38 @@ void bindModuleSwitchButtons(InputProcessor* ip, void (*switchFunct)(uint8_t));
 extern bool g_shiftLatched; // Shift is a toggle on GibGob screens
 extern bool g_recArmed;     // Rec is a toggle: live recording while playing
 extern int g_recTrack;      // the track a live take is on (its end stops the take)
+// the end of a live take: fed the recording track's playhead on every poll, says when it wrapped
+// round (the track's end). A jump back before the take has moved on (the playhead set back to the
+// start when the count-in ends, or a stale position from the last run) is not the end.
+struct TakeEnd
+{
+    int last = -1;     // the playhead at the last poll (-1: no take running)
+    int progress = 0;  // ticks the take has moved forward
+    void reset() { last = -1; progress = 0; }
+    // tick: the playhead (-1: not recording / counting in). True: the take reached the track's end.
+    bool step(int tick)
+    {
+        if (tick < 0)
+        {
+            reset();
+            return false;
+        }
+        bool end = false;
+        if (last >= 0)
+        {
+            if (tick >= last)
+                progress += tick - last;
+            else if (progress >= 96 && last - tick > 8)
+                end = true; // wrapped after really playing: the end of the track
+            else if (last - tick > 8)
+                progress = 0; // set back to the start: the take starts here
+        }
+        last = tick;
+        if (end)
+            reset();
+        return end;
+    }
+};
 bool shiftActive();         // Shift functions are on (the toggle)
 
 // Feed every Shift button event here. A short press toggles Shift when it

@@ -323,8 +323,40 @@ static void testRecButton()
     if (takeWhistleRequest()) { printf("  rec: a stale whistle request came through\n"); fails++; }
 }
 
+// the end of a live take: only a real wrap of the track ends it
+static void testTakeEnd()
+{
+    const int len = 16 * 48;
+    auto playFrom = [&](TakeEnd& t, int from, int to, int stepTicks) {
+        for (int k = from; k < to; k += stepTicks)
+            if (t.step(k % len)) return k;
+        return -1;
+    };
+    {
+        // from stop: a stale playhead during / after the count-in, then the bar starts at 0
+        TakeEnd t;
+        if (t.step(-1) || t.step(700) || t.step(700)) { printf("FAIL take end: stale playhead ended it\n"); fails++; }
+        if (t.step(0)) { printf("FAIL take end: the start of the bar ended it\n"); fails++; }
+        const int at = playFrom(t, 24, 3 * len, 24);
+        if (at != len) { printf("FAIL take end: ended at %d, not at the track's end %d\n", at, len); fails++; }
+    }
+    {
+        // armed while playing: ends at the next wrap
+        TakeEnd t;
+        const int at = playFrom(t, 300, 3 * len, 24);
+        if (at < len || at >= len + 24) { printf("FAIL take end (armed mid-loop): ended at %d\n", at); fails++; }
+    }
+    {
+        // not recording: never ends; ending resets it
+        TakeEnd t;
+        for (int k = 0; k < 2000; k++)
+            if (t.step(-1)) { printf("FAIL take end while not recording\n"); fails++; break; }
+    }
+}
+
 int main()
 {
+    testTakeEnd();
     const int kLimit = 1500; // whole frame may hold about 2040; title bar and popups need the rest
     testMiddleCarryOver();
     testTopRowBounce();

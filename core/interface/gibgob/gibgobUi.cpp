@@ -228,17 +228,18 @@ bool recPoll()
         s_whistleAsked = false;
     // the take reached the end of its track: recording and the Shift toggle end by themselves
     // (a Rec press meant to stop it would land on a still-toggled Shift: Undo)
-    static int s_lastTick = -1;
+    static TakeEnd s_take;
     bool playing = sequencer.isPlay();
-    const int tick = (g_recArmed && playing && g_recTrack >= 0 && g_recTrack < 8) ? playheadTick(g_recTrack) : -1;
-    if (tick >= 0 && s_lastTick >= 0 && tick < s_lastTick - 8)
+    const int tick = (g_recArmed && playing && !sequencer.isCountingIn() && g_recTrack >= 0 && g_recTrack < 8)
+                       ? playheadTick(g_recTrack)
+                       : -1;
+    if (s_take.step(tick))
     {
         liveRecordOff(g_recTrack); // notes still held end at the loop point
         setRecArmed(false);
         g_shiftLatched = false;
         changed = true;
     }
-    s_lastTick = (g_recArmed && playing) ? tick : -1;
     // playback stopped while recording: live recording ends
     if (s_wasPlaying && !playing && !sequencer.isCountingIn() && g_recArmed)
     {
