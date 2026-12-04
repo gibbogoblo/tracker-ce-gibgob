@@ -67,6 +67,13 @@ enum Item : int16_t
     iBits,
     iVolume,
     iPan,
+    // the Slice page (slice samples: in place of Env)
+    iSliceSel,  // the selected slice
+    iSlicePos,  // its point
+    iSliceEdit, // + add a slice after it, - remove it
+    iSliceEven, // even slices: how many (Middle: do it)
+    iSliceAuto, // find them (Middle)
+    iSliceBank, // the 8 Shift + top row previews
     kItemCount
 };
 
@@ -112,6 +119,12 @@ struct Info
     uint8_t peaks[SynthGrainView::kBins] = { 0 };
     float marks[SynthGrainView::kMaxHeads] = { 0 }; // start, end (loop points)
     int markCount = 0;
+    // a slice sample: the slices on the picture, Shift + top row previews them
+    uint8_t sliceCount = 0;
+    uint16_t slices[SynthGrainView::kMaxSlices] = { 0 };
+    int sliceSel = -1;
+    int sliceBank = 0;
+    bool slicePreview = false; // Shift: the top row plays slices (tabs: their numbers)
     bool shift = false;
     bool comparing = false;
     const char* message = "";

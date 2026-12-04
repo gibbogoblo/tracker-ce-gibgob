@@ -817,6 +817,42 @@ void drawSampleView(const SynthView& v, int x1, int y1, int x2, int y2, const Fo
             draw::rect(x1 + 40 + k * 150, mid - 1, x1 + 80 + k * 150 - k * 4, mid);
         draw::alpha(255);
     }
+    // slices: a line at each, the previewed 8 numbered, the selected one lit
+    if (gv.slices > 0)
+    {
+        const int n = gv.slices < SynthGrainView::kMaxSlices ? gv.slices : SynthGrainView::kMaxSlices;
+        const int b0 = gv.sliceBank * 8;
+        for (int k = 0; k < n; k++)
+        {
+            const int px = x1 + 4 + (int)(gv.slice[k] / 65535.0f * (w - 9));
+            const bool sel = k == gv.sliceSel;
+            const bool inBank = k >= b0 && k < b0 + 8;
+            if (inBank && !sel)
+            {
+                // the previewed slice's stretch, softly
+                const int nx = k + 1 < n ? x1 + 4 + (int)(gv.slice[k + 1] / 65535.0f * (w - 9)) : x2 - 4;
+                draw::alpha(28);
+                draw::color(L->cyan);
+                draw::rect(px, y1 + 14, nx - 1, y2 - 4);
+                draw::alpha(255);
+            }
+            draw::color(sel ? L->lime : (inBank ? L->cyan : L->dim));
+            draw::rect(px - (sel ? 1 : 0), y1 + 14, px, y2 - 4);
+            const int gap = (k + 1 < n ? x1 + 4 + (int)(gv.slice[k + 1] / 65535.0f * (w - 9)) : x2 - 4) - px;
+            if (sel || (inBank && gap >= 18))
+            {
+                char t[4];
+                snprintf(t, sizeof(t), "%d", k + 1);
+                draw::text(px + 3, y1 + 8, f.small, OPT_CENTERY, t);
+            }
+        }
+        if (gv.sliceSel >= 0 && gv.sliceSel < n)
+        {
+            const int px = x1 + 4 + (int)(gv.slice[gv.sliceSel] / 65535.0f * (w - 9));
+            draw::color(L->lime);
+            draw::roundRect(px - 4, y2 - 10, px + 4, y2 - 2, 4);
+        }
+    }
     // playheads
     draw::color(j ? jungle::kMoon : L->lime);
     for (int k = 0; k < gv.heads && k < SynthGrainView::kMaxHeads; k++)

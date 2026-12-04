@@ -73,6 +73,12 @@ struct SynthGrainView
     uint8_t peaks[kBins]; // 0..255
     uint8_t heads;
     float head[kMaxHeads]; // 0..1
+    // a slice sample: its slice points (0..65535), the selected one and the 8 the top row previews
+    static constexpr int kMaxSlices = 48;
+    uint8_t slices;
+    uint16_t slice[kMaxSlices];
+    int8_t sliceSel;
+    uint8_t sliceBank; // the previews: slices bank*8 .. bank*8+7
     uint8_t grains;
     float pos[kMaxGrains];   // 0..1
     float level[kMaxGrains]; // 0..1

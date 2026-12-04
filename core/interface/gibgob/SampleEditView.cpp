@@ -39,7 +39,7 @@ const char* const kNames[kItemCount] = {
     "Resonance", "Envelope", "Attack",     "Decay",    "Sustain",  "Release",   "Amount",    "Target",
     "LFO",       "Shape",    "Rate",       "Trig",      "Amount",   "Target",   "Envelope",  "Attack",    "Decay",
     "Sustain",   "Release",  "Amount",     "Reverb",   "Delay",    "Drive",     "Bit depth", "Volume",
-    "Pan",
+    "Pan",       "Slice",    "Position",   "Add/remove", "Even",   "Auto slice", "Previews",
 };
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == kItemCount, "a name for every value");
 
@@ -61,7 +61,11 @@ bool isEnumItem(int id)
         case iLfoRate:
         case iLfoTrig:
         case iEnvTarget:
-        case iEnvOn: return true;
+        case iEnvOn:
+        case iSliceEdit:
+        case iSliceEven:
+        case iSliceAuto:
+        case iSliceBank: return true;
         default: return false;
     }
 }
@@ -105,12 +109,7 @@ void buildModel(SynthModel& m, int modeGroup, int stretchType)
         add(m, kPageOsc, "Sample", ids, n);
         const int16_t tune[3] = { iTune, iFine, iGlide };
         add(m, kPageOsc, "Tune", tune, 3);
-        if (modeGroup == kModeSlice)
-        {
-            const int16_t s[2] = { iSlices, iPlayThru };
-            add(m, kPageOsc, "Slices", s, 2);
-        }
-        else if (modeGroup == kModeStretch)
+        if (modeGroup == kModeStretch)
         {
             // Smooth: its grain; Werp: the segment and how it plays; Jungle: the cycle (the grain field)
             if (stretchType == 1)
@@ -145,6 +144,16 @@ void buildModel(SynthModel& m, int modeGroup, int stretchType)
         const int16_t l[6] = { iLfoTarget, iLfoOn, iLfoShape, iLfoRate, iLfoTrig, iLfoAmount };
         add(m, kPageLfo, "LFO", l, 6);
     }
+    if (modeGroup == kModeSlice)
+    {
+        // a slice sample: its slices in place of the envelope page (the picture across the top)
+        title(m, kPageEnv, "Slice");
+        const int16_t a[4] = { kItemSampleFirst, iSliceSel, iSlicePos, iSliceEdit };
+        add(m, kPageEnv, "Slices", a, 4);
+        const int16_t b[4] = { iSliceEven, iSliceAuto, iPlayThru, iSliceBank };
+        add(m, kPageEnv, "Make", b, 4);
+    }
+    else
     {
         title(m, kPageEnv, "Env");
         const int16_t e[7] = { iEnvAttack, iEnvDecay, iEnvSustain, iEnvRelease, iEnvTarget, iEnvOn, iEnvAmount };
@@ -203,6 +212,10 @@ void fillView(SynthView& v, const SynthModel& m, int page, int view, int cursor,
     v.grains.heads = (uint8_t)clampi(info.markCount, 0, SynthGrainView::kMaxHeads);
     for (int k = 0; k < v.grains.heads; k++)
         v.grains.head[k] = info.marks[k];
+    v.grains.slices = (uint8_t)clampi(info.sliceCount, 0, SynthGrainView::kMaxSlices);
+    memcpy(v.grains.slice, info.slices, sizeof(v.grains.slice));
+    v.grains.sliceSel = (int8_t)info.sliceSel;
+    v.grains.sliceBank = (uint8_t)clampi(info.sliceBank, 0, 5);
     for (int p = 0; p < l.panelCount; p++)
     {
         v.panelTitle[p][0] = 0;
@@ -313,9 +326,26 @@ void fillView(SynthView& v, const SynthModel& m, int page, int view, int cursor,
             snprintf(v.quick[k].value, sizeof(v.quick[k].value), "%.9s", v.cells[c].value);
     }
 
-    // the tabs: the page names, or with Shift the tools
+    // the tabs: the page names, or with Shift the tools (a slice sample: its 8 previewed slices)
+    static char s_sliceTabs[8][6];
     for (int i = 0; i < 8; i++)
     {
+        if (v.shift && info.slicePreview)
+        {
+            const int k = info.sliceBank * 8 + i;
+            if (k < info.sliceCount)
+                snprintf(s_sliceTabs[i], sizeof(s_sliceTabs[i]), "S%d", k + 1);
+            else
+                s_sliceTabs[i][0] = 0;
+            if (info.tabNames != nullptr)
+            {
+                const char* t = m.page[i].title;
+                upper(info.tabNames[i], sizeof(info.tabNames[i]), i > kPageMain && t[0] && strlen(t) <= 6 ? t : kPageNames[i]);
+            }
+            v.tabText[i] = s_sliceTabs[i];
+            v.tabOn[i] = k == info.sliceSel;
+            continue;
+        }
         const char* t = m.page[i].title;
         const bool own = i > kPageMain && t[0] && strlen(t) <= 6;
         if (info.tabNames != nullptr)

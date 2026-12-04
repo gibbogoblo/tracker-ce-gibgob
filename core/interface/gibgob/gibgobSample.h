@@ -5,8 +5,8 @@
 
 // GibGob OS sample overview: a sample track's sound on the synth editor's screen (SampleEditView.h).
 // Button 2 on a sample track (options: the track).
-//   top 1-8      : Main, Play, Filter, Amp, LFO, Env, FX, Sample
-//   Shift + top  : Init, Go Ape, -, -, Compare, Revert, -, Back
+//   top 1-8      : Main, Play, Filter, Amp, LFO, Env (slice samples: Slice), FX, Sample
+//   Shift + top  : Init, Go Ape, -, -, Compare, Revert, -, Back (a slice sample: plays 8 of its slices)
 //   colour btns  : jump to the 4 boxes at the top (again: back)
 //   Middle       : play the track (Main: the play mode under the cursor; Sample: the action)
 //   pads         : play the sample at the pad's note

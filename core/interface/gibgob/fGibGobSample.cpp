@@ -113,6 +113,18 @@ __BSS(SRAM_OC) char s_tabNames[8][10];
 __BSS(SRAM_OC) char s_kind[12];
 __BSS(SRAM_OC) char s_sampleName[32];
 __BSS(SRAM_OC) uint32_t s_rand;
+__BSS(SRAM_OC) int s_sliceBank;   // the 8 slices Shift + top row previews (bank * 8 ..)
+__BSS(SRAM_OC) int s_evenSlices;  // the Slice page's Even row (0: 16)
+__BSS(SRAM_OC) bool s_autoSlicing; // auto slice running (found in the background)
+__BSS(SRAM_OC) int s_previewHeld; // the top button previewing a slice (-1: none)
+void audition(uint8_t pitch, uint8_t velocity);
+bool loaded();
+int evenSlices()
+{
+    return s_evenSlices >= 2 ? s_evenSlices : 16;
+}
+// after the slices change: a streamed sample's slice cache follows
+void slicesChanged();
 __BSS(SRAM_OC) State* s;
 
 const char* const kLfoShapes[lfoShapeCount] = { "Ramp down", "Saw", "Triangle", "Square", "Random" };
@@ -611,6 +623,33 @@ void fillInfo()
     setText(info.item[iSlices], "Slices", i.sliceNumber * 100 / MAX_SLICE_NUMBER, false, "%d", i.sliceNumber);
     setText(info.item[iPlayThru], "At next slice", -1, false, "%s", i.slicePlayThru ? "Play on" : "Stop");
     {
+        // the Slice page
+        const int n = i.sliceNumber;
+        const int sel = n > 0 ? clampi(i.selectedSlice, 0, n - 1) : -1;
+        setText(info.item[iSliceSel], "Slice", n > 0 ? (sel + 1) * 100 / n : 0, false, n > 0 ? "%d / %d" : "none",
+                sel + 1, n);
+        if (sel >= 0)
+            setText(info.item[iSlicePos], "Position", pointFill(i.slices[sel]), false, "%.2f%%",
+                    i.slices[sel] * 100.0 / MAX_16BIT);
+        else
+            setText(info.item[iSlicePos], "Position", 0, false, "-");
+        setText(info.item[iSliceEdit], "Add / remove", -1, false, "+ add  - remove");
+        setText(info.item[iSliceEven], "Even slices", -1, false, "%d  (Middle)", evenSlices());
+        if (s_autoSlicing)
+            setText(info.item[iSliceAuto], "Auto slice", -1, false, "finding %d%%", sliceManager.getAutoSliceProgress());
+        else
+            setText(info.item[iSliceAuto], "Auto slice", -1, false, "Middle: find");
+        const int banks = n > 0 ? (n + 7) / 8 : 1;
+        s_sliceBank = clampi(s_sliceBank, 0, banks - 1);
+        const int last = s_sliceBank * 8 + 8 < n ? s_sliceBank * 8 + 8 : n;
+        setText(info.item[iSliceBank], "Shift previews", -1, false, "%d-%d", s_sliceBank * 8 + 1, last);
+        info.sliceCount = (uint8_t)clampi(n, 0, (int)MAX_SLICE_NUMBER);
+        for (int k = 0; k < info.sliceCount; k++)
+            info.slices[k] = i.slices[k];
+        info.sliceSel = sel;
+        info.sliceBank = s_sliceBank;
+    }
+    {
         const int steps = stretchSteps(instr());
         setText(info.item[iStretchSteps], "Length", -1, false, "%d steps", steps > 0 ? steps : guessStretchSteps(instr()));
     }
@@ -705,6 +744,9 @@ void fillInfo()
     info.load.value[0] = info.revert.value[0] = info.init.value[0] = info.goApe.value[0] = 0;
     info.comparing = s->comparing;
     info.shift = shiftActive();
+    info.slicePreview = info.modeGroup == kModeSlice && info.hasSample;
+    if (info.modeGroup != kModeSlice)
+        info.sliceCount = 0; // (no slices on other samples' pictures)
     info.message = s_message;
     info.tabNames = s_tabNames;
     info.lists = &s_lists;
@@ -794,6 +836,38 @@ void changeItem(int id, int value)
             break;
         }
         case iPlayThru: i.slicePlayThru = i.slicePlayThru ? 0 : 1; changed(); break;
+        case iSliceSel:
+            if (i.sliceNumber == 0)
+                return;
+            i.selectedSlice = (uint8_t)clampi(i.selectedSlice + dir * (big ? 8 : 1), 0, i.sliceNumber - 1);
+            s_sliceBank = i.selectedSlice / 8; // the previews follow
+            audition((uint8_t)(kFirstSliceNote + i.selectedSlice), 110);
+            break;
+        case iSlicePos:
+            if (i.sliceNumber == 0)
+                return;
+            stopAll();
+            sliceManager.adjustSlice(&i, dir * (big ? 655 : 33)); // 1% / 0.05%
+            slicesChanged();
+            changed();
+            break;
+        case iSliceEdit:
+            stopAll();
+            if (dir > 0)
+                sliceManager.addSlice(&i);
+            else if (i.sliceNumber > 1)
+                sliceManager.removeSlice(&i);
+            slicesChanged();
+            changed();
+            break;
+        case iSliceEven: s_evenSlices = clampi(evenSlices() + dir * (big ? 8 : 1), 2, MAX_SLICE_NUMBER); break;
+        case iSliceAuto: break;
+        case iSliceBank:
+        {
+            const int banks = i.sliceNumber > 0 ? (i.sliceNumber + 7) / 8 : 1;
+            s_sliceBank = (s_sliceBank + dir + banks) % banks;
+            break;
+        }
         case iStretchSteps:
         {
             int st = stretchSteps(instr());
@@ -1028,6 +1102,12 @@ void setMode(int k)
     GM->say(t);
 }
 
+void slicesChanged()
+{
+    if (mtProject.sampleMemory[instr()].isStreamed)
+        voiceStreamManager.refreshInstrumentSliceCache(instr());
+}
+
 void audition(uint8_t pitch, uint8_t velocity)
 {
     if (sequencer.isPlay())
@@ -1067,6 +1147,7 @@ void cGibGobSample::start(uint32_t options)
     track = (int)(options & 7);
     s_message[0] = 0;
     s_auditionOffAt = 0;
+    s_previewHeld = -1;
     s->comparing = false;
     s->modelGroup = -1;
     s->peaksFor = -1;
@@ -1130,6 +1211,24 @@ void cGibGobSample::update()
     {
         s_auditionOffAt = 0;
         auditionOff(track);
+    }
+    if (s_autoSlicing)
+    {
+        static elapsedMillis s_pollAge;
+        if (sliceManager.getAutoSliceState() == 0)
+        {
+            s_autoSlicing = false;
+            slicesChanged();
+            char t[40];
+            snprintf(t, sizeof(t), "Found %d slices", in().sliceNumber);
+            say(t);
+            refresh();
+        }
+        else if (s_pollAge > 150)
+        {
+            s_pollAge = 0;
+            refresh(); // the progress
+        }
     }
     if (s_message[0] && s_messageAge > 1600)
     {
@@ -1332,14 +1431,33 @@ void cGibGobSample::middle()
         tool(0);
     else if (id == kItemGoApe)
         tool(1);
-    else if (id == iSlices && loaded())
+    else if (id == iSliceEven && loaded())
+    {
+        stopAll();
+        sliceManager.equalSlice(&in(), (uint8_t)evenSlices());
+        slicesChanged();
+        changed();
+        char t[40];
+        snprintf(t, sizeof(t), "%d even slices", evenSlices());
+        say(t);
+    }
+    else if ((id == iSliceSel || id == iSlicePos) && loaded() && in().sliceNumber > 0)
+        audition((uint8_t)(kFirstSliceNote + in().selectedSlice), 110);
+    else if (id == iSliceEdit && loaded())
+    {
+        stopAll();
+        sliceManager.addSlice(&in());
+        slicesChanged();
+        changed();
+    }
+    else if ((id == iSlices || id == iSliceAuto) && loaded())
     {
         stopAll();
         sliceManager.autoSlice(&in()); // (found in the background)
-        if (mtProject.sampleMemory[instr()].isStreamed)
-            voiceStreamManager.refreshInstrumentSliceCache(instr());
+        s_autoSlicing = true;
+        slicesChanged();
         changed();
-        say("Finding the slices again");
+        say("Finding the slices");
     }
     else
         audition(base, 110);
@@ -1460,8 +1578,30 @@ static void functDelete(uint8_t state)
 static void functTopRow(uint8_t button, uint8_t state)
 {
     const int idx = button - interfaceButton0;
-    if (idx < 0 || idx >= 8 || state != buttonPress)
+    if (idx < 0 || idx >= 8)
         return;
+    // a slice sample, Shift on: the top row plays 8 of its slices (the Slice page's Previews picks which)
+    if (state == buttonRelease && s_previewHeld == idx)
+    {
+        s_previewHeld = -1;
+        auditionOff(GM->track);
+        return;
+    }
+    if (state != buttonPress)
+        return;
+    if (shiftActive() && loaded() && modeGroup(in().playMode) == kModeSlice)
+    {
+        strInstrument& i = in();
+        const int k = s_sliceBank * 8 + idx;
+        if (k >= i.sliceNumber)
+            return;
+        i.selectedSlice = (uint8_t)k; // picked: Position moves it
+        auditionOff(GM->track);
+        auditionOn(GM->track, (uint8_t)(kFirstSliceNote + k), 110);
+        s_previewHeld = idx;
+        GM->refresh();
+        return;
+    }
     if (shiftActive())
         GM->tool(idx);
     else

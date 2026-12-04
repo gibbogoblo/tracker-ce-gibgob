@@ -41,18 +41,25 @@ static int sampleTests(int limit)
             const int views = (page == kPageMain || page == kPagePatch) ? 1 : (model.page[page].viewCount ? model.page[page].viewCount : 1);
             if (page != kPageMain && page != kPagePatch && model.page[page].groupCount == 0)
             { printf("  sample: %s has nothing on page %d\n", kGroupNames[group], page); fails++; }
+            if (group == kModeSlice && page == kPageEnv && strcmp(model.page[page].title, "Slice") != 0)
+            { printf("  sample: a slice sample's page 6 is not Slice\n"); fails++; }
             for (int vw = 0; vw < views; vw++)
                 for (int shift = 0; shift < 2; shift++)
                     for (int has = 0; has < 2; has++)
                     {
                         view = SynthView();
                         info.shift = shift; info.modeGroup = group; info.modeIndex = group; info.hasSample = has;
+                        // a slice sample: 48 slices (the most), the second 8 previewed
+                        info.sliceCount = group == kModeSlice ? 48 : 0;
+                        for (int k = 0; k < 48; k++) info.slices[k] = (uint16_t)(k * 65535 / 48 + (k * 131) % 400);
+                        info.sliceSel = group == kModeSlice ? 10 : -1; info.sliceBank = 1;
+                        info.slicePreview = group == kModeSlice && has;
                         fillView(view, model, page, vw, 1, info);
                         for (int i = 0; i < view.layout.cellCount; i++)
                             if (!view.cells[i].label[0] || !strcmp(view.cells[i].label, "?"))
                             { printf("  sample: %s page %d box %d has no name\n", kGroupNames[group], page, i); fails++; }
                         // the envelopes are pictures with A D S R, the filter and LFO too
-                        if (page == kPageAmp || page == kPageEnv)
+                        if (page == kPageAmp || (page == kPageEnv && group != kModeSlice))
                         {
                             bool env = false;
                             for (int p = 0; p < view.layout.panelCount; p++) env = env || view.layout.panel[p].graph == kGraphEnv;
