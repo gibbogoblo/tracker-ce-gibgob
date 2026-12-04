@@ -33,6 +33,14 @@ class cGibGobSong : public ModuleBase
     void pickCancel();
     void deleteClip();
     void copyClip();
+    // Middle on a clip: a small menu (edit, clone to the next slot, offspring)
+    bool menuOpen = false;
+    int menuItem = 0;
+    void openMenu();
+    void menuMove(int delta);
+    void menuConfirm();
+    void menuCancel();
+    void cloneClip(int offspringAmount); // 0: an exact clone
     void play();
     void goBack();
     void topButton(int button, bool pressed);

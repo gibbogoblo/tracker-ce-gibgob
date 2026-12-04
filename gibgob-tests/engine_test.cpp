@@ -1,5 +1,6 @@
 #include "gibgob/MelodicTrack.h"
 #include "gibgob/Song.h"
+#include "gibgob/Offspring.h"
 #include "mtAudioEngine.h"
 #include "mtMidi.h"
 #include "interruptsControl.h"
@@ -1279,6 +1280,63 @@ int main()
         Note n = getNote(&pat, 0, 1);
         n.setChance(n.chance() - 5);
         CHECK(noteFill(n) == 0 && n.chance() == 95);
+    }
+
+    {
+        // Offspring: a variation, not a new pattern; downbeats and chords stay, same seed = same child
+        auto build = [&]() {
+            freshPattern(32);
+            for (int t = 0; t < 3; t++) setTrackSteps(&pat, t, 32);
+            for (int s = 0; s < 32; s += 2) addNote(&pat, 0, mk(s * 48, 48, 60, 100)); // drums: 8ths
+            const int mel[8] = { 60, 63, 67, 70, 72, 70, 67, 63 };
+            for (int k = 0; k < 8; k++) addNote(&pat, 1, mk(k * 4 * 48 + 2 * 48, 96, mel[k], 90)); // off-beat melody
+            for (int k = 0; k < 3; k++) addNote(&pat, 1, mk(0, 192, 48 + 4 * k, 80));                // a chord on 1
+            for (int s = 0; s < 32; s += 2) addNote(&pat, 2, mk(s * 48, 48, kFirstSliceNote + (s / 2) % 4, 100)); // slices
+        };
+        const TrackKind kinds[8] = { TrackKind::Drum, TrackKind::Melodic, TrackKind::Slice, TrackKind::Drum,
+                                     TrackKind::Drum, TrackKind::Drum, TrackKind::Drum, TrackKind::Drum };
+        build();
+        Sequencer::strPattern orig = pat;
+        offspring::make(&pat, kinds, 1234, 2);
+        Sequencer::strPattern childA = pat;
+        CHECK(memcmp(&orig, &childA, sizeof(pat)) != 0); // something changed
+        // drum downbeats all still there
+        bool beats = true;
+        for (int b = 0; b < 32; b += 4) beats = beats && findNoteAt(&pat, 0, b * 48, 60) >= 0;
+        CHECK(beats);
+        // the chord on 1 untouched
+        int chord = 0;
+        for (int i = 0; i < noteCount(&pat, 1); i++) { Note n = getNote(&pat, 1, i); if (n.start == 0 && n.length == 192) chord++; }
+        CHECK(chord == 3);
+        // melody pitches stay in the track's own notes (or an octave off them)
+        bool inKey = true;
+        for (int i = 0; i < noteCount(&pat, 1); i++)
+        {
+            const int pc = getNote(&pat, 1, i).pitch % 12;
+            inKey = inKey && (pc == 0 || pc == 3 || pc == 7 || pc == 10 || pc == 4 || pc == 8);
+        }
+        CHECK(inKey);
+        // slices stay slices the track already plays
+        bool slicesOk = true;
+        for (int i = 0; i < noteCount(&pat, 2); i++) { const int sl = getNote(&pat, 2, i).pitch - kFirstSliceNote; slicesOk = slicesOk && sl >= 0 && sl < 4; }
+        CHECK(slicesOk);
+        // most of the drum part is still the same (a variation)
+        int same = 0;
+        for (int s = 0; s < 32; s += 2) same += findNoteAt(&pat, 0, s * 48, 60) >= 0 && getNote(&pat, 0, findNoteAt(&pat, 0, s * 48, 60)).start == s * 48;
+        CHECK(same >= 11);
+        // empty tracks stay empty, every note inside the track
+        CHECK(noteCount(&pat, 5) == 0);
+        bool inside = true;
+        for (int t = 0; t < 3; t++)
+            for (int i = 0; i < noteCount(&pat, t); i++) inside = inside && getNote(&pat, t, i).start < 32 * 48;
+        CHECK(inside);
+        // the same seed gives the same child, another seed another one
+        build();
+        offspring::make(&pat, kinds, 1234, 2);
+        CHECK(memcmp(&pat, &childA, sizeof(pat)) == 0);
+        build();
+        offspring::make(&pat, kinds, 999, 2);
+        CHECK(memcmp(&pat, &childA, sizeof(pat)) != 0);
     }
 
     printf(failures ? "FAILED: %d\n" : "ALL ENGINE TESTS PASSED\n", failures);

@@ -16,7 +16,7 @@ for f in $CORE/libs/lxr/*.c $CORE/libs/lxr/Soundengine/DSPAudio/*.c; do
     gcc -std=gnu11 -Wall -g -O1 -fsanitize=address,undefined -fno-sanitize=shift -I $CORE/libs -c $f -o $o
     LXR="$LXR $o"
 done
-g++ $FLAGS engine_test.cpp $CORE/source/gibgob/MelodicTrack.cpp $CORE/source/gibgob/Automation.cpp $CORE/source/gibgob/Song.cpp $CORE/source/gibgob/ChordFeel.cpp -o build/engine_test
+g++ $FLAGS engine_test.cpp $CORE/source/gibgob/MelodicTrack.cpp $CORE/source/gibgob/Automation.cpp $CORE/source/gibgob/Song.cpp $CORE/source/gibgob/ChordFeel.cpp $CORE/source/gibgob/Offspring.cpp -o build/engine_test
 g++ $FLAGS chord_test.cpp -o build/chord_test
 g++ $FLAGS impro_test.cpp $CORE/source/gibgob/Impro.cpp -o build/impro_test
 g++ $FLAGS automation_test.cpp $CORE/source/gibgob/Automation.cpp -o build/automation_test

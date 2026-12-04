@@ -241,6 +241,28 @@ bool cFileManager::isPatternEmpty(uint8_t index)
     return false;
 }
 
+bool cFileManager::readWorkspacePatternTo(uint8_t index, Sequencer::strPattern* dest)
+{
+    char path[PATCH_SIZE]{ 0 };
+    snprintf(path, PATCH_SIZE, cWorkspacePatternFileFormat, index);
+    if (!fileSystem->exists(path))
+        return false;
+    return readPatternFile(path, dest);
+}
+
+bool cFileManager::writeWorkspacePatternFrom(uint8_t index, Sequencer::strPattern* src)
+{
+    char path[PATCH_SIZE]{ 0 };
+    snprintf(path, PATCH_SIZE, cWorkspacePatternFileFormat, index);
+    const bool ok = writePatternFile(path, src);
+    changesFlags.pattern[index] = 0;
+    mtProject.values.projectNotSavedFlag |= 1;
+    updateActualPatternBitmask();
+    changesFlags.project = 1;
+    report(ok ? " write pattern - success " : " write pattern - failed ", index);
+    return ok;
+}
+
 bool cFileManager::saveWorkspacePatternNow(uint8_t index)
 {
     char patternToSave[PATCH_SIZE]{ 0 };

@@ -8,7 +8,9 @@
 #include "core/interfacePopups.h"
 #include "core/songTimer.h"
 #include "fileManager.h"
+#include "gibgob/Automation.h"
 #include "gibgob/MelodicTrack.h"
+#include "gibgob/Offspring.h"
 #include "gibgob/Perform.h"
 #include "gibgob/PerformControl.h"
 #include "gibgob/gibgobHelp.h"
@@ -76,6 +78,11 @@ uint32_t patternColor(int pattern)
     return kColors[(pattern - 1) & 7];
 }
 
+constexpr int kMenuItems = 4;
+const char* const kMenuNames[kMenuItems] = { "Edit clip", "Clone to next slot", "Offspring", "Wild offspring" };
+const char* const kMenuInfo[kMenuItems] = { "its pattern and repeats", "the same pattern, a new number",
+                                            "a slight variation, new number", "a bolder variation, new number" };
+
 // the playlist place playing now (-1: the song isn't playing)
 int songPlace()
 {
@@ -135,6 +142,7 @@ void cGibGobSong::start(uint32_t options)
     clipCount = song::clips(clips, song::kMaxClips);
     cursor = clampInt(cursor, 0, clipCount < song::kMaxClips ? clipCount : song::kMaxClips - 1);
     picking = false;
+    menuOpen = false;
     view->pick = false;
     view->help.active = false;
     view->help.title = launchMode ? "Clip launch - shortcuts" : "Song - shortcuts";
@@ -364,8 +372,16 @@ void cGibGobSong::refresh()
     v.selectedParam = -1;
 
     // the clip being set
-    v.pick = picking;
-    if (picking)
+    v.pick = picking || menuOpen;
+    if (menuOpen && cursor < clipCount)
+    {
+        snprintf(v.pickTitle, sizeof(v.pickTitle), "Clip %d  Pat %d  %d/%d", cursor + 1, clips[cursor].pattern,
+                 menuItem + 1, kMenuItems);
+        snprintf(v.pickValue, sizeof(v.pickValue), "%s", kMenuNames[menuItem]);
+        snprintf(v.pickInfo, sizeof(v.pickInfo), "%s", kMenuInfo[menuItem]);
+        v.pickColor = patternColor(clips[cursor].pattern);
+    }
+    else if (picking)
     {
         snprintf(v.pickTitle, sizeof(v.pickTitle), "Clip %d", cursor + 1);
         snprintf(v.pickValue, sizeof(v.pickValue), "Pat %d  x%d", pickClip.pattern, pickClip.repeats);
@@ -520,6 +536,143 @@ void cGibGobSong::pickCancel()
 {
     picking = false;
     refresh();
+}
+
+// ---------------------------------------------------------------------------
+// the clip menu (Middle on a clip)
+
+namespace
+{
+uint32_t s_menuSeed = 0x1234567u;
+
+// a pattern buffer, borrowed from the free end of the sample memory
+Sequencer::strPattern* borrowPattern()
+{
+    const uint32_t used = mtProject.used_memory + 64 * 1024;
+    if (used + sizeof(Sequencer::strPattern) + 64 >= EDIT_BUFF_OFFSET)
+        return nullptr;
+    uintptr_t a = reinterpret_cast<uintptr_t>(reinterpret_cast<uint8_t*>(externalRamSampleMemory) + used);
+    a = (a + 7u) & ~(uintptr_t)7u;
+    return reinterpret_cast<Sequencer::strPattern*>(a);
+}
+} // namespace
+
+void cGibGobSong::openMenu()
+{
+    if (cursor >= clipCount)
+    {
+        openPick(); // an empty place: straight to picking its pattern
+        return;
+    }
+    menuOpen = true;
+    menuItem = 0;
+    refresh();
+}
+
+void cGibGobSong::menuMove(int delta)
+{
+    menuItem = (menuItem + delta + kMenuItems) % kMenuItems;
+    refresh();
+}
+
+void cGibGobSong::menuCancel()
+{
+    menuOpen = false;
+    refresh();
+}
+
+void cGibGobSong::menuConfirm()
+{
+    menuOpen = false;
+    switch (menuItem)
+    {
+    case 0: openPick(); return;
+    case 1: cloneClip(0); break;
+    case 2: cloneClip(2); break;
+    case 3: cloneClip(3); break;
+    }
+    refresh();
+}
+
+// the clip's pattern into the first unused pattern number, as a new clip right after it
+void cGibGobSong::cloneClip(int offspringAmount)
+{
+    if (cursor >= clipCount)
+        return;
+    if (clipCount >= song::kMaxClips)
+    {
+        mtPopups.show(0, "The song is full (64 clips)", 1);
+        return;
+    }
+    const int src = clips[cursor].pattern;
+    const int actual = mtProject.values.actualPattern;
+    // the first number after it that no clip uses and has nothing in it
+    int target = -1;
+    for (int k = 1; k <= PATTERN_INDEX_MAX - PATTERN_INDEX_MIN && target < 0; k++)
+    {
+        const int p = PATTERN_INDEX_MIN + (src - PATTERN_INDEX_MIN + k) % (PATTERN_INDEX_MAX - PATTERN_INDEX_MIN + 1);
+        if (p == actual || p == src || !newFileManager.isPatternEmpty((uint8_t)p))
+            continue;
+        bool inSong = false;
+        for (int c = 0; c < clipCount && !inSong; c++)
+            inSong = clips[c].pattern == p;
+        if (!inSong)
+            target = p;
+    }
+    if (target < 0)
+    {
+        mtPopups.show(0, "No empty pattern left", 1);
+        return;
+    }
+    Sequencer::strPattern* buf = borrowPattern();
+    if (buf == nullptr)
+    {
+        mtPopups.show(0, "Sample memory is full: no room to copy", 2);
+        return;
+    }
+    // the new clip first (it must fit the song)
+    song::Clip next[song::kMaxClips];
+    int n = 0;
+    for (int k = 0; k < clipCount; k++)
+    {
+        next[n++] = clips[k];
+        if (k == cursor)
+            next[n++] = song::Clip{ (uint8_t)target, clips[k].repeats };
+    }
+    if (!song::setClips(next, n))
+    {
+        mtPopups.show(0, "The song is full (254 passes)", 2);
+        return;
+    }
+    // the pattern: the one in memory (with its latest edits), else its file
+    if (src == actual)
+        memcpy(buf, sequencer.getActualPattern(), sizeof(Sequencer::strPattern));
+    else if (!newFileManager.readWorkspacePatternTo((uint8_t)src, buf))
+        sequencer.clearPattern(buf);
+    if (offspringAmount > 0)
+    {
+        TrackKind kinds[kTracks];
+        for (int t = 0; t < kTracks; t++)
+            kinds[t] = trackKind(buf, t);
+        s_menuSeed = s_menuSeed * 1664525u + 1013904223u + perform::currentClock().ticks * 2654435761u + (uint32_t)target;
+        offspring::make(buf, kinds, s_menuSeed, offspringAmount);
+    }
+    const bool ok = newFileManager.writeWorkspacePatternFrom((uint8_t)target, buf);
+    if (!ok)
+    {
+        song::setClips(clips, clipCount); // back as it was
+        mtPopups.show(0, "Could not write the pattern", 2);
+        return;
+    }
+    automation::copyPattern(src, target);
+    memcpy(clips, next, sizeof(s_clips));
+    clipCount = n;
+    cursor++;
+    newFileManager.setProjectStructChanged();
+    char text[48];
+    snprintf(text, sizeof(text), offspringAmount > 0 ? "Pattern %d: offspring of %d" : "Pattern %d: a clone of %d",
+             target, src);
+    mtPopups.show(0, text, 1);
 }
 
 // Delete: the clip goes, the ones after move up
@@ -870,6 +1023,8 @@ static void functUp(uint8_t s)
         return;
     if (GS->launchMode)
         GS->launchChangePattern(1);
+    else if (GS->menuOpen)
+        GS->menuMove(-1);
     else if (GS->picking)
         GS->pickChange(1, 0);
     else
@@ -881,6 +1036,8 @@ static void functDown(uint8_t s)
         return;
     if (GS->launchMode)
         GS->launchChangePattern(-1);
+    else if (GS->menuOpen)
+        GS->menuMove(1);
     else if (GS->picking)
         GS->pickChange(-1, 0);
     else
@@ -892,6 +1049,8 @@ static void functLeft(uint8_t s)
         return;
     if (GS->launchMode)
         GS->selectClip(GS->cursor > 0 ? GS->cursor - 1 : 0);
+    else if (GS->menuOpen)
+        return;
     else if (GS->picking)
         GS->pickChange(0, -1);
     else
@@ -903,6 +1062,8 @@ static void functRight(uint8_t s)
         return;
     if (GS->launchMode)
         GS->selectClip(GS->cursor < song::kLaunchClips - 1 ? GS->cursor + 1 : song::kLaunchClips - 1);
+    else if (GS->menuOpen)
+        return;
     else if (GS->picking)
         GS->pickChange(0, 1);
     else
@@ -915,17 +1076,19 @@ static void functMiddle(uint8_t state)
         return;
     if (GS->launchMode)
         GS->launchClip(GS->cursor);
+    else if (GS->menuOpen)
+        GS->menuConfirm();
     else if (GS->picking)
         GS->pickConfirm();
     else
-        GS->openPick();
+        GS->openMenu();
 }
 
 static void functInsert(uint8_t state)
 {
     if (state == buttonPress && GS->launchMode)
         GS->launchToggleMode();
-    else if (state == buttonPress && !GS->picking)
+    else if (state == buttonPress && !GS->picking && !GS->menuOpen)
         GS->copyClip();
 }
 
@@ -935,6 +1098,8 @@ static void functDelete(uint8_t state)
         return;
     if (GS->launchMode)
         GS->launchClear();
+    else if (GS->menuOpen)
+        GS->menuCancel();
     else if (GS->picking)
         GS->pickCancel();
     else
@@ -970,6 +1135,8 @@ static void functEncoder(int16_t value)
     const int dir = value > 0 ? 1 : -1;
     if (GS->launchMode)
         GS->launchChangePattern(dir * (big ? 8 : 1));
+    else if (GS->menuOpen)
+        GS->menuMove(dir > 0 ? -1 : 1);
     else if (GS->picking)
         GS->pickChange(dir * (big ? 8 : 1), 0); // the pattern (big: 8 at a time)
     else

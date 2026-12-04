@@ -302,6 +302,9 @@ class cFileManager
     bool isPatternPreloaded(uint8_t index);
     void forgetPreloadedPattern();
     bool isPatternEmpty(uint8_t index);
+    // GibGob song mode (clone / offspring): a pattern's workspace file into a buffer, a buffer as one
+    bool readWorkspacePatternTo(uint8_t index, Sequencer::strPattern* dest);
+    bool writeWorkspacePatternFrom(uint8_t index, Sequencer::strPattern* src);
 
     uint8_t getNextSongPattern();
     uint8_t getSongPattern(uint8_t pos);
