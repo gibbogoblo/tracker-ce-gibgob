@@ -33,9 +33,7 @@ static const char* const kHelpMain[] = {
     "Play: play / stop   Shift+Play: song",
     "Button 1: song   hold Shift+1: clip launch",
     "Shift+L/R or hold 1 + +/-: pattern",
-    "Button 2: the track's sound",
-    "Drum: hold Shift+Down: Shake the Tree",
-    "  (Middle keeps, hold Shift+Up: back)",
+    "Button 2: sound   hold Shift+Down: shake",
 };
 
 static const char* const kHelpSong[] = {
