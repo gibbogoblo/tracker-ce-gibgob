@@ -64,6 +64,7 @@ const float kHalfRate[] = { 0.5f, 2.0f / 3.0f, 0.75f };
 const char* const kBassFreq[] = { "80", "120", "160", "250", "400" };
 const float kBassHz[] = { 80.0f, 120.0f, 160.0f, 250.0f, 400.0f };
 const char* const kRiserLen[] = { "1 bar", "2 bars", "4 bars" };
+const char* const kDropSweep[] = { "Off", "HP up", "LP down" };
 const float kRiserLen16[] = { 16, 32, 64 };
 const char* const kScratchPattern[] = { "Baby",    "Chirp",   "Trans",   "Stab",     "Tears",   "Flare",
                                         "Flare 2", "Crab",    "Orbit",   "Scribble", "Drag",    "Hydro",
@@ -180,6 +181,10 @@ const FxInfo kInfo[kFxCount] = {
     { "Track cut", "TRKCUT", 0, {} }, // old "Melodic cut" buttons: the same effect
     { "Backspin", "BKSPIN", 2,
       { { "Length", N(kSpinLen), 1, kSpinLen, 0 }, { "Speed", N(kSpinSpeed), 0, kSpinSpeed, 0 } } },
+    { "Drop", "DROP", 3,
+      { { "Length", N(kRiserLen), 1, kRiserLen, 0 },
+        { "Sweep", N(kDropSweep), 1, kDropSweep, 0 },
+        { "Level", 10, 5, nullptr, 1 } } },
 };
 
 // Stutter patterns: for each 1/16 of the bar, which 1/16 it plays
@@ -271,6 +276,7 @@ enum Kind
     kKindBass,
     kKindRiser,
     kKindPump,
+    kKindDrop,
     kKindCount
 };
 int kindOf(int fx)
@@ -287,6 +293,7 @@ int kindOf(int fx)
         case kFxBassKill: return kKindBass;
         case kFxRiser: return kKindRiser;
         case kFxPump: return kKindPump;
+        case kFxDrop: return kKindDrop;
         default: return -1;
     }
 }
@@ -452,6 +459,10 @@ struct Engine::Impl
     float bassAmount = 1.0f;
     StereoSvf riserBp;
     float riserLen = 44100.0f, riserLevel = 0.5f;
+    // the drop: its own riser and sweep (so it stacks with Riser and Filter sweep)
+    StereoSvf dropBp, dropSweep;
+    float dropLen = 88200.0f, dropLevel = 0.18f;
+    int dropShape = 1; // 0 off, 1 HP up, 2 LP down
     int pumpLen16 = 4;
     float pumpDepth = 0.6f, pumpEnv = 1.0f;
 
@@ -598,6 +609,12 @@ void Engine::twist(int i, int dir)
                     c.p[1] = (uint8_t)(c.p[1] / 2); // half the cut: a dip, not a kill
                 break;
             case kFxRiser: c.p[1] = (uint8_t)(right ? in.params[1].count - 1 : 0); break; // loudest / quietest
+            case kFxDrop:
+                if (right)
+                    c.p[2] = (uint8_t)(in.params[2].count - 1); // loudest
+                else
+                    c.p[1] = 0; // no sweep
+                break;
             case kFxDrumCut:
             case kFxMelodicCut:
                 // Right: drums and melodic tracks (everything); Left: slice tracks only
@@ -641,6 +658,7 @@ void Engine::twist(int i, int dir)
             case kFxHalftime: c.p[0] = (uint8_t)clampP(0, c.p[0] + (up ? 1 : -1)); break;
             case kFxBassKill: c.p[0] = (uint8_t)clampP(0, c.p[0] + (up ? 2 : -2)); break; // an octave
             case kFxRiser: c.p[1] = (uint8_t)clampP(1, c.p[1] + (up ? 3 : -3)); break;
+            case kFxDrop: c.p[1] = (uint8_t)(up ? 1 : 2); break; // HP up / LP down
             case kFxScratch: break; // the engine scratches twice as fast / half as fast
             case kFxDrumCut:
             case kFxMelodicCut:
@@ -815,6 +833,11 @@ AUDIO_CORE_RAM void Engine::process(float* l, float* r, int n, const Clock& cloc
                 }
                 if (k == kKindRiser)
                     s.riserBp.reset();
+                if (k == kKindDrop)
+                {
+                    s.dropBp.reset();
+                    s.dropSweep.reset();
+                }
                 if (k == kKindReverb)
                     s.reverbTail = true;
             }
@@ -961,6 +984,12 @@ AUDIO_CORE_RAM void Engine::process(float* l, float* r, int n, const Clock& cloc
     {
         s.riserLen = kRiserLen16[own[kKindRiser]->p[0] < 3 ? own[kKindRiser]->p[0] : 1] * S;
         s.riserLevel = 0.03f * (float)(own[kKindRiser]->p[1] + 1);
+    }
+    if (own[kKindDrop])
+    {
+        s.dropLen = kRiserLen16[own[kKindDrop]->p[0] < 3 ? own[kKindDrop]->p[0] : 1] * S;
+        s.dropShape = own[kKindDrop]->p[1] < 3 ? own[kKindDrop]->p[1] : 1;
+        s.dropLevel = 0.03f * (float)(own[kKindDrop]->p[2] + 1);
     }
     if (own[kKindPump])
     {
@@ -1371,6 +1400,26 @@ AUDIO_CORE_RAM void Engine::process(float* l, float* r, int n, const Clock& cloc
                 s.sweep.reset();
         }
 
+        // ---------- drop: the sweep ----------
+        if (s.mix[kKindDrop] > 0.0f && s.dropShape != 0)
+        {
+            const float x = clampf((float)(s.now - s.pressedAt[kKindDrop]) / s.dropLen, 0.0f, 1.0f);
+            const bool hpSweep = s.dropShape == 1;
+            if ((s.ctrlCount & 15) == 2)
+            {
+                const float e = x * x; // slow at first, rushing at the end
+                const float hz = hpSweep ? 20.0f * morph::pow2(e * 8.6f) : 18000.0f * morph::pow2(-e * 6.2f);
+                s.dropSweep.setup(morph::prewarp(hz), 1.1f);
+            }
+            float lo, bp, hp;
+            s.dropSweep.f[0].process(outL, lo, bp, hp);
+            const float fl = hpSweep ? hp : lo;
+            s.dropSweep.f[1].process(outR, lo, bp, hp);
+            const float fr = hpSweep ? hp : lo;
+            outL = lerp(outL, fl, s.mix[kKindDrop]);
+            outR = lerp(outR, fr, s.mix[kKindDrop]);
+        }
+
         // ---------- comb ----------
         if (s.mix[kKindComb] > 0.0f)
         {
@@ -1492,6 +1541,20 @@ AUDIO_CORE_RAM void Engine::process(float* l, float* r, int n, const Clock& cloc
             s.riserBp.f[0].process(s.rng.bipolar(), lo, bp, hp);
             noiseL += bp * g;
             s.riserBp.f[1].process(s.rng.bipolar(), lo, bp, hp);
+            noiseR += bp * g;
+        }
+
+        // ---------- drop: the riser (noise up, plus a rising tone for the last part) ----------
+        if (s.mix[kKindDrop] > 0.0f)
+        {
+            const float x = clampf((float)(s.now - s.pressedAt[kKindDrop]) / s.dropLen, 0.0f, 1.0f);
+            if ((s.ctrlCount & 15) == 3)
+                s.dropBp.setup(morph::prewarp(150.0f * morph::pow2(x * 6.0f)), 0.45f + 0.4f * x);
+            float lo, bp, hp;
+            const float g = s.dropLevel * (0.1f + 0.9f * x * x) * s.mix[kKindDrop] * 0.8f;
+            s.dropBp.f[0].process(s.rng.bipolar(), lo, bp, hp);
+            noiseL += bp * g;
+            s.dropBp.f[1].process(s.rng.bipolar(), lo, bp, hp);
             noiseR += bp * g;
         }
 

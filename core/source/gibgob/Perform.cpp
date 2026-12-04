@@ -145,6 +145,11 @@ static void updateTrackCutFlags()
         if (!isHeld(i))
             continue;
         const Cell c = s_engine.liveCell(i);
+        if (c.fx == kFxDrop)
+        {
+            drums = true; // the drop: the drum tracks out until you let go
+            continue;
+        }
         if (c.fx != kFxDrumCut && c.fx != kFxMelodicCut)
             continue;
         drums |= (s_engine.cellFlags(i) & kTwistCutDrums) != 0;

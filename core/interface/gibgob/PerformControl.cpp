@@ -33,6 +33,7 @@ uint32_t performFxColor(int fx)
         case kFxDrumCut: return 0xB85548;
         case kFxMelodicCut: return 0xB85548;
         case kFxBackspin: return 0xC94FD6;
+        case kFxDrop: return 0xF2F2F2;
         default: return 0x3C3C42;
     }
 }

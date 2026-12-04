@@ -298,7 +298,7 @@ static void testNoClicks()
             run(pad, cells, { { 3, 16.3f, 42.55f } }, L, R);
             CHECK(finite(L) && finite(R), "%s v%d: bad values", in.name, v);
             // gate and cut are meant to chop: allow their (smoothed) edges
-            if (fx == kFxRiser)
+            if (fx == kFxRiser || fx == kFxDrop)
                 continue; // a noise sweep: rough by design (like Cut's noise)
             // effects that chop, or that add echoes on top (louder = faster moving)
             const float limit = (fx == kFxGate || fx == kFxCut || fx == kFxComb || fx == kFxTalkbox || fx == kFxPump)
@@ -546,6 +546,23 @@ static void testTwists()
         CHECK(during < 0.01, "backspin not silent after spinning down (%.4f)", during);
         CHECK(back < 0.01, "backspin: not back on the song after letting go (%.4f)", back);
         CHECK(after > 1.0, "backspin did not change the sound while spinning");
+    }
+    // drop: the riser and the sweep build over its length, then the song comes back
+    {
+        const Music m = makePad(bpm, 6);
+        Cell cells[8];
+        cells[0] = defaultCell(kFxDrop); // 2 bars, HP up
+        std::vector<float> L, R;
+        run(m, cells, { { 0, 16.0f, 48.0f } }, L, R);
+        auto rmsDiff = [&](float a16, float b16) {
+            double e = 0; int n = 0;
+            for (int i = (int)(a16 * S); i < (int)(b16 * S); i++, n++) e += (L[i] - m.l[i]) * (L[i] - m.l[i]);
+            return std::sqrt(e / (n ? n : 1));
+        };
+        const double early = rmsDiff(17.0f, 21.0f), late = rmsDiff(43.0f, 47.0f), back = rmsDiff(54.0f, 60.0f);
+        CHECK(finite(L) && finite(R), "drop: bad values");
+        CHECK(late > 3.0 * early && late > 0.02, "drop does not build (%.4f -> %.4f)", early, late);
+        CHECK(back < 0.01, "drop: not back on the song after letting go (%.4f)", back);
     }
     // stutter starts its pattern from the press, wherever in the bar
     for (int dir : { 0, -1 })
