@@ -739,6 +739,8 @@ void cPianoRoll::update()
         menuHoldDone = true;
         toggleAuto();
     }
+    if (!g_recArmed || !sequencer.isPlay())
+        g_recTrack = track; // a take starting here is on this track
     if (recPoll())
         refreshView();
     if (takeWhistleRequest())
@@ -1327,6 +1329,36 @@ void cPianoRoll::changeLength(int deltaGrid)
     {
         Note note = getNote(p, track, targets[i]);
         note.length = (uint16_t)stepLength(note.length);
+        setNote(p, track, targets[i], note);
+        lengthTicks = note.length;
+    }
+    markChanged();
+    refreshView();
+}
+
+// big +/- with notes selected: their length in whole bars (to the next / previous bar line,
+// never shorter than one grid step)
+void cPianoRoll::changeLengthBars(int dir)
+{
+    Sequencer::strPattern* p = current();
+    const int bar = 16 * kTicksPerStep;
+    const int maxLen = Sequencer::MAXSTEP * kTicksPerStep;
+    int targets[kMaxNotes];
+    const int n = collectTargets(targets, kMaxNotes);
+    if (n == 0)
+        return;
+    beginEdit(kEditLength);
+    for (int i = 0; i < n; i++)
+    {
+        Note note = getNote(p, track, targets[i]);
+        int len = note.length;
+        if (dir > 0)
+            len = (len / bar + 1) * bar;
+        else
+            len = len % bar ? (len / bar) * bar : len - bar;
+        if (len < view.gridTicks)
+            len = view.gridTicks;
+        note.length = (uint16_t)clampInt(len, 1, maxLen);
         setNote(p, track, targets[i], note);
         lengthTicks = note.length;
     }
@@ -2328,7 +2360,8 @@ static void functPlay(uint8_t state)
     }
     if (sequencer.getSeqState() == Sequencer::SEQ_STATE_STOP && !sequencer.isCountingIn())
     {
-        if (shiftActive() && !inMenu())
+        // armed: the count-in, also with Shift toggled (chords are recorded from the Shift view)
+        if (shiftActive() && !inMenu() && !g_recArmed)
             sequencer.playSong();
         else
             playFromStop();
@@ -2555,6 +2588,8 @@ static void functEncoder(int16_t value)
         return; // a held top button: its note (big: an octave)
     if (PR->paramHeld)
         PR->changeParam(value); // the held coloured button's value
+    else if (big && PR->selectionCount() > 0)
+        PR->changeLengthBars(dir); // notes selected: big +/- = their length in bars
     else if (big)
         PR->changeZoom(-dir); // big + = zoom in (fewer squares), big - = zoom out
     else

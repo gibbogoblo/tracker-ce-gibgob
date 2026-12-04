@@ -86,6 +86,13 @@ class cGibGobHome : public ModuleBase
     void startStarter(int choice);
     bool starterPoll();
     bool starterBusy() const;
+    // Shake the Tree
+    void shakeStart();
+    void shakeKeep();
+    void shakeBack(bool removeSlot);
+    bool shakePoll();
+    bool shakeBusy() const;
+    bool shaking(int track) const;
 
     int sel = 0;        // the selected track
     int cursor = 0;     // the selected track's step (0 .. length - 1)

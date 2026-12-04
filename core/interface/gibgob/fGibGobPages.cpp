@@ -1135,10 +1135,10 @@ static void functPlay(uint8_t state)
         return;
     if (sequencer.getSeqState() == Sequencer::SEQ_STATE_STOP)
     {
-        if (shiftActive())
+        if (shiftActive() && !g_recArmed)
             sequencer.playSong();
         else
-            sequencer.playPattern();
+            playFromStop();
     }
     else
     {

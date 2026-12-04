@@ -297,6 +297,7 @@ void cGibGobHome::start(uint32_t options)
 
 void cGibGobHome::stop()
 {
+    shakeBack(false); // not kept: the track's own sample again (the slot stays in the pool)
     releaseAllButtons();
     g_fillActive = false;
     auditionOff(sel);
@@ -407,6 +408,7 @@ constexpr int kWalkNames = 512, kWalkStack = 96, kWalkNameMax = 120;
 struct StarterScratch
 {
     st::Picker picker;
+    st::ShakePicker shake;
     char readBuf[4096];
     char lineBuf[320];
     char walkNames[24 * 1024]; // the folder walk (no library index yet)
@@ -441,12 +443,31 @@ FileSystem* starterFs()
     return TrackerImpl::getInstance()->getPlatform()->getFileSystem();
 }
 
+// who the samples go to: the starter's picker, or Shake the Tree's two passes
+enum OfferMode : uint8_t
+{
+    kOfferStarter = 0,
+    kOfferShakeLearn,
+    kOfferShake
+};
+OfferMode s_offerMode = kOfferStarter;
+
+void offerAny(const char* path, int g, int c, int k)
+{
+    switch (s_offerMode)
+    {
+        case kOfferShakeLearn: X->shake.learn(path, g, c, k); break;
+        case kOfferShake: X->shake.offer(path, g, c, k); break;
+        default: s_picker.offer(path, g, c, k); break;
+    }
+}
+
 void offerLine(const char* line)
 {
     int g, c, k;
     const char* path;
     if (st::parseIndexLine(line, g, c, k, path))
-        s_picker.offer(path, g, c, k);
+        offerAny(path, g, c, k);
 }
 
 // the library's index: every sample it knows, with what was set on the Mini (false: there is none)
@@ -519,8 +540,8 @@ void offerFolders()
         for (int i = 0; i < count; i++)
         {
             snprintf(path, sizeof(path), "%s%s", dir, s_walkList[i]);
-            s_picker.offer(path, lib::Index::guessGenre(path), lib::Index::guessCategory(path),
-                           lib::Index::guessKind(path, lib::kLengthUnread));
+            offerAny(path, lib::Index::guessGenre(path), lib::Index::guessCategory(path),
+                     lib::Index::guessKind(path, lib::kLengthUnread));
         }
         count = kWalkNames;
         fs->listDirContents(dir, FileSystem::kFolders, nullptr, s_walkNames, room, kWalkNameMax, count, s_walkList);
@@ -589,6 +610,211 @@ void jobDone()
 bool cGibGobHome::starterBusy() const
 {
     return s_jobLoading;
+}
+
+// ---------------------------------------------------------------------------
+// Shake the Tree (Shift held + Down on a drum track): another sample like the one it plays,
+// loaded into a free pool slot after every used one (nothing in the sample memory moves, so the
+// beat plays on), the track switched to it. Again: another one, in the same slot. Middle keeps
+// it; Shift held + Up, another track or leaving the screen: back to the sample it had.
+namespace
+{
+struct ShakeState
+{
+    bool on;       // a shaken sample is on the track, not kept yet
+    bool loading;
+    bool deleting; // the preview slot going back out
+    int track;
+    int slot;      // the preview's pool slot
+    uint8_t orig;  // the sound the track had
+    char path[st::kPathMax];
+};
+__BSS(SRAM_OC) ShakeState s_shake;
+
+// the free slot after every used one (-1: none); the preview's own slot counts as free
+int shakeSlot()
+{
+    int top = -1;
+    for (int k = 0; k < kSampleInstrumentsCount; k++)
+        if (mtProject.instrument[k].isActive == 1 && !(s_shake.on && k == s_shake.slot))
+            top = k;
+    if (s_shake.on && s_shake.slot > top)
+        return s_shake.slot;
+    return top + 1 < kSampleInstrumentsCount ? top + 1 : -1;
+}
+
+const char* fileNameOf(const char* path)
+{
+    const char* sl = strrchr(path, '/');
+    return sl ? sl + 1 : path;
+}
+} // namespace
+
+bool cGibGobHome::shakeBusy() const
+{
+    return s_shake.loading || s_shake.deleting;
+}
+
+void cGibGobHome::shakeStart()
+{
+    if (shakeBusy() || starterBusy())
+        return;
+    Sequencer::strPattern* p = current();
+    const TrackKind k = trackKind(p, sel);
+    if (k != TrackKind::Drum || perc::playsPerc(sel))
+    {
+        mtPopups.show(0, "Shake the Tree: on a drum track with a sample", 2);
+        return;
+    }
+    if (s_shake.on && s_shake.track != sel)
+        shakeBack(true);
+    const uint8_t sound = s_shake.on ? s_shake.orig : getSound(p, sel);
+    if (!isSampleInstrument(sound) || mtProject.instrument[sound].isActive != 1)
+    {
+        mtPopups.show(0, "Shake the Tree: load a sample on the track first", 2);
+        return;
+    }
+    const int slot = shakeSlot();
+    if (slot < 0)
+    {
+        mtPopups.show(0, "Shake the Tree: the pool is full", 2);
+        return;
+    }
+    if (!borrowScratch())
+    {
+        mtPopups.show(0, "Shake the Tree: sample memory is full", 2);
+        return;
+    }
+    // what the track plays, then a random one like it
+    const uint32_t seed = (uint32_t)s_clock * 2654435761u ^ (uint32_t)(sel * 977 + 1);
+    X->shake.begin(mtProject.instrument[sound].sample.file_name, seed);
+    s_offerMode = kOfferShakeLearn;
+    const bool indexed = offerIndex();
+    s_offerMode = kOfferShake;
+    if (indexed)
+        offerIndex();
+    else
+        offerFolders();
+    s_offerMode = kOfferStarter;
+    const char* pick = X->shake.pick();
+    if (pick == nullptr)
+    {
+        mtPopups.show(0, "Shake the Tree: no other samples like it", 2);
+        return;
+    }
+    snprintf(s_shake.path, sizeof(s_shake.path), "%s", pick);
+    char dir[kMaxFilePathLen + 1]{};
+    char name[kMaxFileNameLen + 1]{};
+    const char* slash = strrchr(s_shake.path, '/');
+    if (slash != nullptr && slash > s_shake.path)
+        snprintf(dir, sizeof(dir), "%.*s", (int)(slash - s_shake.path), s_shake.path);
+    snprintf(name, sizeof(name), "%s", fileNameOf(s_shake.path));
+    if (char* dot = strrchr(name, '.'))
+        *dot = 0;
+    if (!s_shake.on)
+    {
+        s_shake.orig = sound;
+        s_shake.track = sel;
+    }
+    s_shake.slot = slot;
+    // the track plays its own sample while the preview slot fills
+    stopTrack(sel);
+    setSound(p, sel, s_shake.orig);
+    newFileManager.flushWorkspaceSave();
+    if (!newFileManager.importSampleToProject(dir, name, (uint8_t)slot))
+    {
+        mtPopups.show(0, "Shake the Tree: can't load that one (too long?)", 2);
+        s_shake.on = false;
+        return;
+    }
+    s_shake.on = true;
+    s_shake.loading = true;
+    ip->blockAllInputs(); // (the beat plays on)
+    refresh();
+}
+
+void cGibGobHome::shakeKeep()
+{
+    if (!s_shake.on || shakeBusy())
+        return;
+    s_shake.on = false;
+    char msg[64];
+    snprintf(msg, sizeof(msg), "Kept: %.40s", fileNameOf(s_shake.path));
+    mtPopups.show(0, msg, 1);
+    refresh();
+}
+
+// back to the track's own sample; `removeSlot`: the preview slot goes back out of the pool
+void cGibGobHome::shakeBack(bool removeSlot)
+{
+    if (!s_shake.on || shakeBusy())
+        return;
+    Sequencer::strPattern* p = current();
+    stopTrack(s_shake.track);
+    setSound(p, s_shake.track, s_shake.orig);
+    markChanged();
+    s_shake.on = false;
+    if (removeSlot && mtProject.instrument[s_shake.slot].isActive == 1)
+    {
+        newFileManager.flushWorkspaceSave();
+        if (newFileManager.deleteInstruments((uint8_t)s_shake.slot, (uint8_t)s_shake.slot))
+        {
+            s_shake.deleting = true;
+            ip->blockAllInputs();
+        }
+    }
+    refresh();
+}
+
+bool cGibGobHome::shakePoll()
+{
+    if (!shakeBusy())
+        return false;
+    const uint8_t status = newFileManager.getStatus();
+    if (s_shake.loading)
+    {
+        if (status != fmImportSamplesEnd && status != fmImportSamplesError)
+            return false;
+        newFileManager.clearStatus();
+        s_shake.loading = false;
+        ip->unblockAllInputs();
+        if (status == fmImportSamplesEnd)
+        {
+            strInstrument& in = mtProject.instrument[s_shake.slot];
+            in.startPoint = 0;
+            in.loopPoint1 = 1;
+            in.loopPoint2 = MAX_16BIT - 1;
+            in.endPoint = MAX_16BIT;
+            Sequencer::strPattern* p = current();
+            stopTrack(s_shake.track);
+            setSound(p, s_shake.track, (uint8_t)s_shake.slot);
+            markChanged();
+            newFileManager.setInstrumentStructChanged((uint8_t)s_shake.slot);
+            newFileManager.setProjectStructChanged();
+            char msg[72];
+            snprintf(msg, sizeof(msg), "%.36s - Middle: keep  Shift+Up: back", fileNameOf(s_shake.path));
+            mtPopups.show(0, msg, 1);
+        }
+        else
+        {
+            s_shake.on = false;
+            mtPopups.show(0, "Shake the Tree: could not load it", 2);
+        }
+        return true;
+    }
+    if (status != fmDeleteInstrumentsEnd && status != fmDeleteInstrumentsError)
+        return false;
+    newFileManager.clearStatus();
+    s_shake.deleting = false;
+    ip->unblockAllInputs();
+    newFileManager.setProjectStructChanged();
+    mtPopups.show(0, "Back to the track's own sample", 1);
+    return true;
+}
+
+bool cGibGobHome::shaking(int track) const
+{
+    return s_shake.on && s_shake.track == track;
 }
 
 void cGibGobHome::startStarter(int choice)
@@ -693,6 +919,10 @@ void cGibGobHome::update()
     perform::uiTick();
     if (starterPoll())
         refresh();
+    if (shakePoll())
+        refresh();
+    if (shakeBusy())
+        return;
     if (starterBusy())
         return;
     bool changed = recPoll();
@@ -1093,6 +1323,8 @@ void cGibGobHome::selectTrack(int delta)
     const int next = clampInt(sel + delta, 0, kTracks - 1);
     if (next == sel)
         return;
+    if (shaking(sel))
+        shakeBack(true); // moved on without keeping it
     auditionOff(sel);
     sel = next;
     // the same step if the track has it
@@ -1129,6 +1361,11 @@ void cGibGobHome::moveCursor(int delta)
 
 void cGibGobHome::middle()
 {
+    if (shaking(sel))
+    {
+        shakeKeep();
+        return;
+    }
     if (onName)
         openTrackPage(); // the track's settings
     else if (stepTrack())
@@ -1950,7 +2187,7 @@ static void functPlay(uint8_t state)
         return;
     if (sequencer.getSeqState() == Sequencer::SEQ_STATE_STOP && !sequencer.isCountingIn())
     {
-        if (shiftActive())
+        if (shiftActive() && !g_recArmed) // armed: the count-in, Shift or not
             sequencer.playSong();
         else
             playFromStop();
@@ -1999,6 +2236,15 @@ static void functUp(uint8_t s)
 {
     if (twisting(s, +1))
         return;
+    if (shiftHeld() && GH->shaking(GH->sel))
+    {
+        if (s == buttonPress)
+        {
+            shiftUsed();
+            GH->shakeBack(true); // Shake the Tree: back to the track's own sample
+        }
+        return;
+    }
     if (heldTrack() >= 0)
     {
         if (s == buttonPress)
@@ -2018,6 +2264,15 @@ static void functDown(uint8_t s)
 {
     if (twisting(s, -1))
         return;
+    if (shiftHeld() && heldTrack() < 0)
+    {
+        if (s == buttonPress)
+        {
+            shiftUsed();
+            GH->shakeStart(); // Shake the Tree: another sample like it
+        }
+        return;
+    }
     if (heldTrack() >= 0)
     {
         if (s == buttonPress)
@@ -2262,10 +2517,10 @@ static void functMenu(uint8_t state)
         mtMenuPopup.hideModulePopup(GH);
 }
 
-// button 1: a tap opens the song; held, small +/- change the pattern; Shift + 1: clip launch
+// button 1: a tap opens the song; held, small +/- change the pattern; Shift held + 1: clip launch
 static void functPattern(uint8_t state)
 {
-    if (state == buttonPress && (shiftHeld() || shiftActive()))
+    if (state == buttonPress && shiftHeld())
     {
         shiftUsed();
         GH->openClipLaunch();

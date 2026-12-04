@@ -167,5 +167,79 @@ void bongoSound(int role, uint32_t& rng, perc::Sound& out)
     }
 }
 
+// the file name without folder or .wav, lower case
+static void baseName(const char* path, char* out, int outLen)
+{
+    const char* f = fileOf(path);
+    int n = 0;
+    for (; f[n] && n < outLen - 1; n++)
+        out[n] = (char)tolower((unsigned char)f[n]);
+    out[n] = 0;
+    if (n > 4 && strcmp(out + n - 4, ".wav") == 0)
+        out[n - 4] = 0;
+}
+
+void ShakePicker::begin(const char* fileName, uint32_t seed)
+{
+    baseName(fileName ? fileName : "", want, sizeof(want));
+    category = lib::Index::guessCategory(want);
+    genre = lib::Index::guessGenre(want);
+    kind = lib::Index::guessKind(want, lib::kLengthUnread);
+    found = false;
+    memset(path, 0, sizeof(path));
+    seen[0] = seen[1] = 0;
+    rng = seed ? seed : 1u;
+}
+
+void ShakePicker::learn(const char* p, int g, int c, int k)
+{
+    if (found || !want[0])
+        return;
+    char b[48];
+    baseName(p, b, sizeof(b));
+    if (strcmp(b, want) != 0)
+        return;
+    found = true;
+    category = c;
+    genre = g;
+    kind = k;
+}
+
+void ShakePicker::offer(const char* p, int g, int c, int k)
+{
+    if (category == lib::kCatNone || c != category || strlen(p) >= (size_t)kPathMax)
+        return;
+    // one-shots for a one-shot, loops for a loop (an unknown length goes either way)
+    const bool wantLoop = kind == lib::kKindLoop;
+    if (k != lib::kKindUnknown && (k == lib::kKindLoop) != wantLoop)
+        return;
+    char b[48];
+    baseName(p, b, sizeof(b));
+    if (strcmp(b, want) == 0)
+        return; // not itself
+    for (int tier = 0; tier < 2; tier++)
+    {
+        if (tier == 0 && (genre == lib::kGenreNone || g != genre))
+            continue;
+        const uint32_t n = ++seen[tier];
+        uint32_t x = rng;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        rng = x;
+        if (x % n == 0)
+            snprintf(path[tier], kPathMax, "%s", p);
+    }
+}
+
+const char* ShakePicker::pick() const
+{
+    if (seen[0] > 0)
+        return path[0];
+    if (seen[1] > 0)
+        return path[1];
+    return nullptr;
+}
+
 } // namespace starter
 } // namespace gibgob

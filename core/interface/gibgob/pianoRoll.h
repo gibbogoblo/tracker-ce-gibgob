@@ -74,6 +74,7 @@ class cPianoRoll : public ModuleBase
     int selectInBox();
     void clearSelection();
     int selectionCount();
+    void changeLengthBars(int dir);
     bool padsMode(); // sliced sample: the top row plays slices instead of chords
     bool singMode(); // the track's synth sings syllables (LILITRON): the top row picks them
     // a held top button's note: up / down by `semis` (Up/Down, +/-); false if none is held

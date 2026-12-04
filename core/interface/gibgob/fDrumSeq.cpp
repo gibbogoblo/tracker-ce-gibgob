@@ -268,6 +268,8 @@ void cDrumSeq::refresh()
 
 void cDrumSeq::update()
 {
+    if (!g_recArmed || !sequencer.isPlay())
+        g_recTrack = track; // a take starting here is on this track
     if (recPoll())
         refresh();
 

@@ -10,7 +10,7 @@
 #include <vector>
 
 using namespace gibgob;
-namespace gibgob { bool g_recArmed = false; }
+namespace gibgob { bool g_recArmed = false; int g_recTrack = -1; }
 
 Sequencer sequencer;
 strMtProject mtProject;

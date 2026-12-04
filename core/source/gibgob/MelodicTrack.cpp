@@ -2826,6 +2826,7 @@ void auditionRemove(int track, uint8_t pitch)
 }
 
 extern bool g_recArmed; // the Rec toggle (gibgobUi)
+extern int g_recTrack;  // the track a live take is on (gibgobUi)
 
 namespace
 {
@@ -2963,6 +2964,7 @@ bool liveRecordOn(int track, const uint8_t* pitches, int count, uint8_t velocity
 {
     if (!validTrack(track) || pitches == nullptr || count <= 0 || !sequencer.isPlay())
         return false;
+    g_recTrack = track;
     Sequencer::strPattern* p = current();
     int patternTicks = trackSteps(p, track) * kTicksPerStep;
     int now = clampInt(s_playTick[track], 0, patternTicks - 1);

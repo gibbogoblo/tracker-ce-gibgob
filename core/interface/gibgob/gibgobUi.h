@@ -17,6 +17,7 @@ void bindModuleSwitchButtons(InputProcessor* ip, void (*switchFunct)(uint8_t));
 // ---- global UI state ----
 extern bool g_shiftLatched; // Shift is a toggle on GibGob screens
 extern bool g_recArmed;     // Rec is a toggle: live recording while playing
+extern int g_recTrack;      // the track a live take is on (its end stops the take)
 bool shiftActive();         // Shift functions are on (the toggle)
 
 // Feed every Shift button event here. A short press toggles Shift when it

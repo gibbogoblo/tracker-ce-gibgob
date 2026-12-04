@@ -85,6 +85,50 @@ int main()
         st::bongoSound(st::kHat, rng, s);
         CHECK(s.type == perc::kHihat && !s.hatOpen);
     }
+    // Shake the Tree: the playing sample is found in the index, the pick is the same category and
+    // kind, its genre first, never itself
+    {
+        struct Row { const char* path; int g, c, k; };
+        const Row rows[] = {
+            { "/Samples/_mine/jungle/amen snare 3.wav", lib::kGenreJungle, lib::kCatSnares, lib::kKindShot },
+            { "/Samples/_mine/jungle/snare tight.wav", lib::kGenreJungle, lib::kCatSnares, lib::kKindShot },
+            { "/Samples/_mine/jungle/snare roll.wav", lib::kGenreJungle, lib::kCatSnares, lib::kKindLoop },
+            { "/Samples/hiphop/snare dusty.wav", lib::kGenreHiphop, lib::kCatSnares, lib::kKindShot },
+            { "/Samples/_mine/jungle/kick 1.wav", lib::kGenreJungle, lib::kCatKicks, lib::kKindShot },
+        };
+        int jungle = 0, hiphop = 0;
+        for (uint32_t seed = 1; seed < 200; seed++)
+        {
+            st::ShakePicker sp;
+            sp.begin("AMEN SNARE 3", seed);
+            for (const Row& r : rows)
+                sp.learn(r.path, r.g, r.c, r.k);
+            CHECK(sp.found && sp.category == lib::kCatSnares && sp.genre == lib::kGenreJungle);
+            for (const Row& r : rows)
+                sp.offer(r.path, r.g, r.c, r.k);
+            const char* pk = sp.pick();
+            CHECK(pk != nullptr && strcmp(pk, rows[1].path) == 0); // the only other jungle snare shot
+            // without the jungle one: another genre's snare shot
+            st::ShakePicker q;
+            q.begin("amen snare 3.wav", seed);
+            for (const Row& r : rows)
+                q.learn(r.path, r.g, r.c, r.k);
+            for (int i = 0; i < 5; i++)
+                if (i != 1)
+                    q.offer(rows[i].path, rows[i].g, rows[i].c, rows[i].k);
+            pk = q.pick();
+            CHECK(pk != nullptr && strcmp(pk, rows[3].path) == 0);
+            if (pk && strstr(pk, "jungle"))
+                jungle++;
+            else
+                hiphop++;
+        }
+        CHECK(hiphop > 0 && jungle == 0);
+        // not in the index: guessed from its name
+        st::ShakePicker g;
+        g.begin("my kick 7", 3);
+        CHECK(!g.found && g.category == lib::kCatKicks);
+    }
     if (fails == 0)
         printf("starter_test: all passed\n");
     return fails ? 1 : 0;

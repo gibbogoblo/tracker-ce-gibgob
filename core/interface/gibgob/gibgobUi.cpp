@@ -19,6 +19,7 @@ namespace gibgob
 
 bool g_shiftLatched = false;
 bool g_recArmed = false;
+int g_recTrack = -1; // the track a live take is on (the screen's, or the last one recorded on)
 
 static elapsedMillis s_uiClock;
 static uint32_t s_shiftPressedAt = 0;
@@ -225,8 +226,20 @@ bool recPoll()
     // nobody took it up: forgotten
     if (s_whistleAsked && (uint32_t)s_uiClock - s_whistleAskedAt > 300)
         s_whistleAsked = false;
-    // playback stopped while recording: live recording ends
+    // the take reached the end of its track: recording and the Shift toggle end by themselves
+    // (a Rec press meant to stop it would land on a still-toggled Shift: Undo)
+    static int s_lastTick = -1;
     bool playing = sequencer.isPlay();
+    const int tick = (g_recArmed && playing && g_recTrack >= 0 && g_recTrack < 8) ? playheadTick(g_recTrack) : -1;
+    if (tick >= 0 && s_lastTick >= 0 && tick < s_lastTick - 8)
+    {
+        liveRecordOff(g_recTrack); // notes still held end at the loop point
+        setRecArmed(false);
+        g_shiftLatched = false;
+        changed = true;
+    }
+    s_lastTick = (g_recArmed && playing) ? tick : -1;
+    // playback stopped while recording: live recording ends
     if (s_wasPlaying && !playing && !sequencer.isCountingIn() && g_recArmed)
     {
         setRecArmed(false);

@@ -31,9 +31,11 @@ static const char* const kHelpMain[] = {
     "Rec: REC > Q REC > off   Shift+Rec: undo",
     "Hold Rec 1 s on melodic: whistle",
     "Play: play / stop   Shift+Play: song",
-    "Button 1: song   Shift+1: clip launch",
+    "Button 1: song   hold Shift+1: clip launch",
     "Shift+L/R or hold 1 + +/-: pattern",
     "Button 2: the track's sound",
+    "Drum: hold Shift+Down: Shake the Tree",
+    "  (Middle keeps, hold Shift+Up: back)",
 };
 
 static const char* const kHelpSong[] = {
@@ -82,7 +84,7 @@ static const char* const kHelpPianoRoll[] = {
     "  Shift+top: FX lane (held: on, Rec records)",
     "Singer: top = syllables, hold FX2 + +/-",
     "Hold Note/Instr/FX1/FX2 + +/-: Prob/Vel/Nud/Inv",
-    "Small +/-: note length   Big +/-: zoom",
+    "Small +/-: length  Big: zoom (selected: bars)",
     "Rec: REC > Q REC (quantized) > off",
     "Hold Rec 1 s: whistle a tune into this track",
     "  then hold a colour + +/-: oct/key/scale/grid",

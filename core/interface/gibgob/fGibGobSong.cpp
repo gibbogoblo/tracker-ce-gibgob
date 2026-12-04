@@ -997,12 +997,12 @@ static void functMenu(uint8_t state)
         mtMenuPopup.hideModulePopup(GS);
 }
 
-// button 1: back to the main sequencer; Shift + 1: between the song and clip launch
+// button 1: back to the main sequencer; Shift held + 1: between the song and clip launch
 static void functPattern(uint8_t state)
 {
     if (state != buttonPress)
         return;
-    if (shiftHeld() || shiftActive())
+    if (shiftHeld())
     {
         shiftUsed();
         const uint32_t opts = homeOptions(GS->backTrack) | (GS->launchMode ? 0 : cGibGobSong::kOptLaunch);
