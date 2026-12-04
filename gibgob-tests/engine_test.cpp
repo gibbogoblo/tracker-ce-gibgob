@@ -729,6 +729,48 @@ int main()
         o.notes = AcidNotes::Pick; o.pickedCount = 2; o.picked[0] = 41; o.picked[1] = 48;
         generateAcid(&pat, 6, o);
         for (int k = 0; k < noteCount(&pat, 6); k++) CHECK(getNote(&pat, 6, k).pitch == 41 || getNote(&pat, 6, k).pitch == 48);
+        // Bassline styles: chord tones (root = the chord's lowest note), in the bass register, a mono line, on the grid
+        o.notes = AcidNotes::InUse;
+        for (int st = kBassBounce; st < kBassStyleCount; st++)
+        {
+            o.style = (uint8_t)st;
+            int total = 0, rootsOnOne = 0;
+            for (int r = 0; r < 20; r++)
+            {
+                o.density = 3 + r % 8; o.slide = r % 11;
+                generateBassline(&pat, 6, o);
+                const int c = noteCount(&pat, 6);
+                total += c;
+                for (int k = 0; k < c; k++)
+                {
+                    Note n = getNote(&pat, 6, k); int pc = n.pitch % 12;
+                    if (n.start < 384) CHECK(pc == 0 || pc == 4 || pc == 7);
+                    else CHECK(pc == 2 || pc == 5 || pc == 9);
+                    CHECK(n.start % 48 == 0 && n.start < 768 && n.length > 0 && n.pitch >= 24 && n.pitch < 72);
+                    if (k > 0)
+                    {
+                        Note pv = getNote(&pat, 6, k - 1);
+                        CHECK(n.start > pv.start);
+                        if (!(n.flags & kNoteFlagSlide)) CHECK(pv.start + pv.length <= n.start);
+                    }
+                    if (n.start == 0 && pc == 0) rootsOnOne++;
+                }
+            }
+            CHECK(total > 20);
+            if (st != kBassHouse) CHECK(rootsOnOne >= 10); // the one: mostly the root
+        }
+        // picked notes only, lowest = root
+        o.style = kBassJungle; o.notes = AcidNotes::Pick; o.pickedCount = 3; o.picked[0] = 45; o.picked[1] = 40; o.picked[2] = 47;
+        for (int r = 0; r < 10; r++)
+        {
+            generateBassline(&pat, 6, o);
+            for (int k = 0; k < noteCount(&pat, 6); k++) { int pt = getNote(&pat, 6, k).pitch; CHECK(pt == 40 || pt == 45 || pt == 47); }
+        }
+        // Acid style still the acid generator
+        o.style = kBassAcid; o.density = 10; o.slide = 0; o.notes = AcidNotes::InUse;
+        generateBassline(&pat, 6, o);
+        CHECK(noteCount(&pat, 6) == 16);
+        o.style = kBassAcid;
     }
 
     // T10: switching to a pattern where the track is now empty still releases held notes

@@ -91,7 +91,7 @@ static const char* const kHelpPianoRoll[] = {
     "Button 1: main sequencer",
     "Button 2: this track's sound parameters",
     "Shift+Rec: undo   Shift+Delete: clear track",
-    "Shift+Note / Instr: Edit menu / acid",
+    "Shift+Note / Instr: Edit menu / bassline",
     "Shift+FX1: arp, Go Ape  Shift+FX2: Impro",
     "Shift+Middle: auto audition",
     "Shift+Up/Down: octave   Shift+L/R: 4 steps",

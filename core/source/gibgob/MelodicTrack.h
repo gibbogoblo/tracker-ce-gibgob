@@ -379,8 +379,22 @@ enum class AcidNotes : uint8_t
     InUse = 0, // follow the notes / chords other melodic tracks play at that moment
     Pick = 1,  // only the notes picked by hand
 };
+// the Bassline menu's styles (Shift + Instr in the piano roll); Acid is the classic acid line
+enum BassStyle : uint8_t
+{
+    kBassAcid = 0,
+    kBassBounce,  // octave-jumping off-beat bounce
+    kBassGarage,  // 2-step: syncopated, a little slide
+    kBassJungle,  // long sub notes, a few rolls
+    kBassHiphop,  // boom-bap: laid back, legato
+    kBassHouse,   // off-beat stabs
+    kBassDub,     // melodic, roots and fifths with space
+    kBassStyleCount
+};
+extern const char* const kBassStyleNames[kBassStyleCount];
 struct AcidOptions
 {
+    uint8_t style = kBassAcid; // BassStyle
     uint8_t density = 7;  // 1..10: chance of a note on each step, x10 %
     uint8_t slide = 3;    // 0..10: chance of a slide, x10 %
     AcidNotes notes = AcidNotes::InUse;
@@ -391,6 +405,9 @@ struct AcidOptions
 };
 // replaces the track's notes with a random acid line over the track's length
 void generateAcid(Sequencer::strPattern* p, int track, const AcidOptions& o);
+// the Bassline menu: the line in o.style (Acid: generateAcid); notes follow what the other melodic
+// tracks play (their lowest note is the root) or the picked notes (the lowest picked is the root)
+void generateBassline(Sequencer::strPattern* p, int track, const AcidOptions& o);
 
 // Turns what the arpeggiator (with Go Ape) plays into real notes: renders
 // max(track length, 4 bars) steps, sets the track to that length and turns

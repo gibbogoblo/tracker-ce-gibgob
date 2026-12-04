@@ -2226,6 +2226,220 @@ void generateAcid(Sequencer::strPattern* p, int track, const AcidOptions& o)
     }
 }
 
+const char* const kBassStyleNames[kBassStyleCount] = { "Acid", "Bounce", "Garage", "Jungle", "Hiphop", "House", "Dub" };
+
+namespace
+{
+// the lowest note the other melodic tracks play at `tick` (-1: none)
+int lowestPitchAt(const Sequencer::strPattern* p, int track, int tick)
+{
+    int low = -1;
+    for (int u = 0; u < kTracks; u++)
+    {
+        if (u == track || !isMelodic(p, u))
+            continue;
+        const int uTicks = trackSteps(p, u) * kTicksPerStep;
+        const int t = tick % uTicks;
+        const int count = noteCount(p, u);
+        for (int i = 0; i < count; i++)
+        {
+            const Note n = getNote(p, u, i);
+            const bool on = (t >= n.start && t < n.start + n.length) ||
+                            (n.start + n.length > uTicks && t < n.start + n.length - uTicks);
+            if (on && (low < 0 || n.pitch < low))
+                low = n.pitch;
+        }
+    }
+    return low;
+}
+
+// a style's bar: per 16th, the chance (0..9) of a hit, its length in 16ths, and what it plays:
+// 'r' root, 'o' root an octave up, 'f' fifth, 'n' any note of the moment, '.' rest
+struct BassBar
+{
+    uint8_t weight[16];
+    uint8_t len[16];
+    char degree[17];
+    uint8_t slide;   // % chance of a slide into a note
+    uint8_t gatePct; // the note's length in % of its slot
+};
+const BassBar kBassBars[kBassStyleCount] = {
+    // Acid: (generateAcid)
+    { {}, {}, "", 0, 0 },
+    // Bounce: root on the beat, octave on the off-beat, pickups
+    { { 9, 0, 8, 2, 7, 0, 8, 3, 9, 0, 8, 2, 7, 0, 8, 4 }, { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 },
+      "r.on" "r.on" "r.on" "r.on", 0, 70 },
+    // Garage: 2-step, syncopated, some slides
+    { { 9, 0, 0, 6, 0, 0, 8, 0, 0, 0, 7, 4, 0, 0, 6, 2 }, { 3, 1, 1, 2, 1, 1, 3, 1, 1, 1, 1, 2, 1, 1, 2, 1 },
+      "r..n" "..f." "..ro" "..nn", 25, 90 },
+    // Jungle: long subs
+    { { 9, 0, 0, 0, 0, 0, 5, 0, 0, 0, 8, 0, 0, 0, 4, 0 }, { 6, 1, 1, 1, 1, 1, 3, 1, 1, 1, 4, 1, 1, 1, 2, 1 },
+      "r..." "..f." "..r." "..n.", 20, 95 },
+    // Hiphop: boom-bap, laid back
+    { { 9, 0, 0, 5, 0, 0, 0, 6, 4, 0, 7, 0, 0, 4, 0, 3 }, { 3, 1, 1, 2, 1, 1, 1, 1, 2, 1, 3, 1, 1, 2, 1, 1 },
+      "r..n" "...n" "f.r." ".n.n", 10, 85 },
+    // House: off-beat stabs
+    { { 0, 0, 9, 0, 0, 0, 9, 3, 0, 0, 9, 0, 0, 0, 9, 3 }, { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 },
+      "..r." "..oo" "..r." "..fn", 0, 60 },
+    // Dub: roots and fifths with space
+    { { 8, 0, 0, 7, 6, 0, 0, 0, 8, 0, 0, 6, 5, 0, 0, 0 }, { 3, 1, 1, 1, 2, 1, 1, 1, 3, 1, 1, 1, 2, 1, 1, 1 },
+      "r..n" "f..." "r..n" "n...", 5, 90 },
+};
+
+// the octave of pitch class `pc` nearest the bass register
+int nearCenter(int center, int pc)
+{
+    int pitch = center - ((center - pc) % 12 + 12) % 12;
+    if (center - pitch > 6)
+        pitch += 12;
+    return pitch;
+}
+} // namespace
+
+void generateBassline(Sequencer::strPattern* p, int track, const AcidOptions& o)
+{
+    if (!validTrack(track) || p == nullptr)
+        return;
+    if (o.style == kBassAcid || o.style >= kBassStyleCount)
+    {
+        generateAcid(p, track, o);
+        return;
+    }
+    const BassBar& bar = kBassBars[o.style];
+    TrackSettings s = getSettings(p, track);
+    const int center = s.baseNote >= 24 ? s.baseNote - 24 : s.baseNote;
+    const int steps = trackSteps(p, track);
+    const bool pick = o.notes == AcidNotes::Pick && o.pickedCount > 0;
+    int pickedLow = 127;
+    for (int i = 0; i < o.pickedCount; i++)
+        pickedLow = o.picked[i] < pickedLow ? o.picked[i] : pickedLow;
+    const uint16_t anyMask = pitchClassesAt(p, track, 0, true);
+    // the root when nothing plays: the lowest note anywhere in the other tracks, else the base note
+    int fallbackRoot = center % 12;
+    for (int pc = 0; pc < 12; pc++)
+        if (anyMask & (1u << pc))
+        {
+            fallbackRoot = pc;
+            break;
+        }
+
+    clearNotes(p, track);
+    const int density = clampInt(o.density, 1, 10);
+    int prevIdx = -1;
+    for (int step = 0; step < steps; step++)
+    {
+        const int k = step % 16;
+        int chance = bar.weight[k] * 10 * density / 7;
+        if (bar.weight[k] == 0)
+            chance = density > 7 ? (density - 7) * 6 : 0; // busier: extra 16ths
+        if (!percent(clampInt(chance, 0, 100)))
+            continue;
+        const int tick = step * kTicksPerStep;
+        // the root and the notes of the moment
+        int root;
+        uint16_t mask;
+        if (pick)
+        {
+            root = pickedLow;
+            mask = 0;
+        }
+        else
+        {
+            const int low = lowestPitchAt(p, track, tick);
+            root = nearCenter(center, low >= 0 ? low % 12 : fallbackRoot);
+            mask = pitchClassesAt(p, track, tick, false);
+            if (mask == 0)
+                mask = anyMask;
+            if (mask == 0)
+            {
+                static const int kPenta[5] = { 0, 3, 5, 7, 10 };
+                for (int j = 0; j < 5; j++)
+                    mask |= (uint16_t)(1u << ((root % 12 + kPenta[j]) % 12));
+            }
+        }
+        char d = bar.degree[k];
+        if (d == '.' || d == 0)
+            d = 'n';
+        if (d == 'r' && percent(12))
+            d = 'n'; // now and then another note on a root spot
+        int pitch = root;
+        switch (d)
+        {
+        case 'o': pitch = root + 12; break;
+        case 'f':
+            pitch = root + 7;
+            if (pick)
+            {
+                // the picked note nearest a fifth up
+                int best = root, bestDist = 99;
+                for (int i = 0; i < o.pickedCount; i++)
+                {
+                    const int dist = o.picked[i] - (root + 7) < 0 ? root + 7 - o.picked[i] : o.picked[i] - (root + 7);
+                    if (dist < bestDist)
+                    {
+                        bestDist = dist;
+                        best = o.picked[i];
+                    }
+                }
+                pitch = best;
+            }
+            break;
+        case 'n':
+            if (pick)
+                pitch = o.picked[nextRandom() % o.pickedCount];
+            else
+            {
+                int classes[12], nc = 0;
+                for (int pc = 0; pc < 12; pc++)
+                    if (mask & (1u << pc))
+                        classes[nc++] = pc;
+                pitch = nc ? nearCenter(center, classes[nextRandom() % (uint32_t)nc]) : root;
+            }
+            break;
+        default: break;
+        }
+        Note n{};
+        n.start = (uint16_t)tick;
+        int lenSteps = bar.len[k] ? bar.len[k] : 1;
+        if (step + lenSteps > steps)
+            lenSteps = steps - step;
+        n.length = (uint16_t)clampInt(lenSteps * kTicksPerStep * bar.gatePct / 100, kTicksPerStep / 4, 0x7FFF);
+        n.pitch = (uint8_t)clampInt(pitch, 0, 127);
+        const bool accent = bar.weight[k] >= 8 ? percent(clampInt(o.accent, 0, 10) * 10) : percent(clampInt(o.accent, 0, 10) * 4);
+        n.velocity = (uint8_t)(accent ? 116 : (bar.weight[k] >= 7 ? 96 : 80));
+        if (accent)
+            n.flags |= kNoteFlagAccent;
+        if (percent(clampInt(o.envelope, 0, 10) * 10))
+            setNoteEnv(n, 1 + (int)(nextRandom() % 15));
+        // a slide: the style's own feel, more with the Slide setting
+        const int slideChance = bar.slide * clampInt(o.slide, 0, 10) / 3;
+        if (prevIdx >= 0 && percent(clampInt(slideChance, 0, 90)))
+        {
+            Note prev = getNote(p, track, prevIdx);
+            if (prev.start + prev.length >= n.start - kTicksPerStep)
+            {
+                prev.length = (uint16_t)(n.start - prev.start + kTicksPerStep / 8);
+                setNote(p, track, prevIdx, prev);
+                n.flags |= kNoteFlagSlide;
+            }
+        }
+        // no overlap with the note before (a mono line)
+        if (prevIdx >= 0 && !(n.flags & kNoteFlagSlide))
+        {
+            Note prev = getNote(p, track, prevIdx);
+            if (prev.start + prev.length > n.start)
+            {
+                prev.length = (uint16_t)(n.start - prev.start);
+                setNote(p, track, prevIdx, prev);
+            }
+        }
+        const int idx = addNote(p, track, n);
+        if (idx < 0)
+            break;
+        prevIdx = idx;
+    }
+}
+
 int renderArp(Sequencer::strPattern* p, int track)
 {
     if (!validTrack(track) || p == nullptr)

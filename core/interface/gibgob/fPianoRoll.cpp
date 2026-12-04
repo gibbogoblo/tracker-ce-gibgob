@@ -500,7 +500,7 @@ void cPianoRoll::refreshView()
     if (view.shift)
     {
         // what the coloured buttons do with Shift
-        static const char* const kShiftNames[4] = { "Edit", "Acid", "Arp", padsMode() ? "" : "Impro" };
+        static const char* const kShiftNames[4] = { "Edit", "Bass", "Arp", padsMode() ? "" : "Impro" };
         for (int i = 0; i < 4; i++)
         {
             snprintf(view.params[i].label, sizeof(view.params[i].label), "%s", kShiftNames[i]);
@@ -1722,7 +1722,8 @@ void cPianoRoll::openChordPage()
 
 enum AcidRow
 {
-    kAcidDensity = 0,
+    kAcidStyle = 0,
+    kAcidDensity,
     kAcidSlide,
     kAcidNotes,
     kAcidAccent,
@@ -1915,15 +1916,16 @@ void cPianoRoll::refreshMenu()
     {
         m.cols = 1;
         m.rows = kAcidRowCount;
-        snprintf(m.title, sizeof(m.title), "Acid generator  -  track %d", track + 1);
-        static const char* const kLabels[kAcidRowCount] = { "Density", "Slide", "Notes", "Accent", "Envelope",
-                                                            "Apply" };
+        snprintf(m.title, sizeof(m.title), "Bassline  -  track %d", track + 1);
+        static const char* const kLabels[kAcidRowCount] = { "Style", "Density", "Slide", "Notes", "Accent",
+                                                            "Envelope", "Apply" };
         for (int r = 0; r < kAcidRowCount; r++)
         {
             snprintf(m.row[r].label, sizeof(m.row[r].label), "%s", kLabels[r]);
             m.row[r].isAction = (r == kAcidApply);
             m.row[r].value[0] = 0;
         }
+        snprintf(m.row[kAcidStyle].value, 20, "%s", kBassStyleNames[acid.style % kBassStyleCount]);
         snprintf(m.row[kAcidDensity].value, 20, "%d", acid.density);
         snprintf(m.row[kAcidSlide].value, 20, "%d", acid.slide);
         if (acid.notes == AcidNotes::Pick)
@@ -1939,6 +1941,8 @@ void cPianoRoll::refreshMenu()
             snprintf(m.hint, sizeof(m.hint), "+/-: In use / Pick   Middle: pick notes");
         else if (m.cursor == kAcidApply)
             snprintf(m.hint, sizeof(m.hint), "Middle: generate (replaces this track's notes)");
+        else if (m.cursor == kAcidStyle)
+            snprintf(m.hint, sizeof(m.hint), "+/-: Acid Bounce Garage Jungle Hiphop House Dub");
         else
             snprintf(m.hint, sizeof(m.hint), "Up/Down: setting   +/-: change");
     }
@@ -2051,6 +2055,7 @@ void cPianoRoll::menuChange(int delta, bool big)
         int step = big ? 5 : 1;
         switch (s_menuRow)
         {
+            case kAcidStyle: acid.style = (uint8_t)((acid.style + (delta > 0 ? 1 : -1) + kBassStyleCount) % kBassStyleCount); break;
             case kAcidDensity: acid.density = (uint8_t)clampInt(acid.density + delta * step, 1, 10); break;
             case kAcidSlide: acid.slide = (uint8_t)clampInt(acid.slide + delta * step, 0, 10); break;
             case kAcidNotes: acid.notes = delta > 0 ? AcidNotes::Pick : AcidNotes::InUse; break;
@@ -2134,10 +2139,12 @@ void cPianoRoll::menuMiddle()
             }
             beginEdit(kEditTool);
             stopTrack(track);
-            generateAcid(current(), track, acid);
+            generateBassline(current(), track, acid);
             markChanged();
             menu = Menu::None;
-            mtPopups.show(0, "Acid line generated", 1);
+            char text[40];
+            snprintf(text, sizeof(text), "%s bassline generated", kBassStyleNames[acid.style % kBassStyleCount]);
+            mtPopups.show(0, text, 1);
             refreshView();
         }
         return;
