@@ -110,6 +110,12 @@ const Look kLooks[kLookCount] = {
     { 0x0A1014, 0x131C22, 0x7FBF4A, 0x1A262C, 0x2E3A1C, 0x080D10, 0x24343A, 0xF6DFA6, 0xC98A3A, 0x1E1206, 0xFFFFFF,
       0xC2CFC4, 0x040708, 0x26343A, 0x7FD4FF, 0x5E8F36, 0xFF4D5E, 0xB8E86A, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
       { 0x7FBF4A, 0xF6C66A, 0xFF4D5E, 0x7FD4FF }, 0xF0F4E6 },
+    // INFERNO (MANDRILL F): a furnace. Soot black, a white-hot header cooling to orange, ember
+    // edges, the mandrill's electric-blue cursor, molten gold for what is lit, its red nose for
+    // what is held
+    { 0x0A0403, 0x170907, 0xFF4A12, 0x200C0A, 0x4A1208, 0x080302, 0x301410, 0xFFF2D6, 0xFF6A1A, 0x1A0400, 0xFFFFFF,
+      0xE6BCA8, 0x000000, 0x3A1A14, 0x3D8BFF, 0xB8320E, 0xFF1E3C, 0xFFB000, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
+      { 0xFF4A12, 0x3D8BFF, 0xFFB000, 0xFF1E3C }, 0xFFE0C8 },
 };
 const Look* L = &kLooks[0];
 
@@ -271,6 +277,36 @@ void drawLookDecor(const SynthView& v)
         draw::color(0xC9B8FF);
         draw::dots(kCloud, 4);
         draw::alpha(255);
+        return;
+    }
+    if (v.look == kLookInferno)
+    {
+        // an ember rule under the header with a thin blue flame along it; between the title and the
+        // boxes a fire: three tongues (red, orange, white-hot) licking up from a bed of coals
+        draw::color(0xFF4A12);
+        draw::rect(0, 29, kScreenW - 1, 30);
+        draw::color(0x3D8BFF);
+        draw::rect(0, 31, kScreenW - 1, 31);
+        if (v.shift)
+            return;
+        static const int16_t kOuter[14] = { 262, 62, 268, 48, 276, 54, 288, 36, 300, 52, 312, 42, 322, 62 };
+        draw::lineWidth(40);
+        draw::color(0xFF1E3C);
+        draw::lineStrip(kOuter, 7);
+        static const int16_t kMid[10] = { 272, 62, 280, 52, 290, 44, 300, 56, 310, 62 };
+        draw::color(0xFF6A1A);
+        draw::lineStrip(kMid, 5);
+        static const int16_t kCore[6] = { 284, 62, 291, 52, 298, 62 };
+        draw::color(0xFFF2D6);
+        draw::lineStrip(kCore, 3);
+        draw::lineWidth(16);
+        static const int16_t kCoals[12] = { 266, 62, 3, 282, 63, 3, 298, 63, 3, 314, 62, 3 };
+        draw::color(0xFFB000);
+        draw::dots(kCoals, 4);
+        // a spark drifting up
+        static const int16_t kSparks[6] = { 330, 40, 1, 318, 32, 1 };
+        draw::color(0xFFE0C8);
+        draw::dots(kSparks, 2);
         return;
     }
     if (v.look == kLookHighland)
@@ -489,6 +525,25 @@ void drawLookDecor(const SynthView& v)
 // on the header bar, under its text: the red look's racing stripes (white and black)
 void drawLookHeader(const SynthView& v)
 {
+    if (v.look == kLookInferno)
+    {
+        // on the white-hot header: the mandrill's face (blue ridged cheeks, the red nose between)
+        draw::color(0x3D8BFF);
+        draw::roundRect(364, 6, 384, 22, 6);
+        draw::roundRect(402, 6, 422, 22, 6);
+        draw::color(0x1A0400);
+        draw::lineWidth(16);
+        for (int k = 0; k < 3; k++)
+        {
+            const int16_t a[4] = { (int16_t)(368 + k * 5), 9, (int16_t)(368 + k * 5), 19 };
+            const int16_t b[4] = { (int16_t)(406 + k * 5), 9, (int16_t)(406 + k * 5), 19 };
+            draw::lineStrip(a, 2);
+            draw::lineStrip(b, 2);
+        }
+        draw::color(0xFF1E3C);
+        draw::roundRect(387, 3, 399, 24, 6);
+        return;
+    }
     if (v.look == kLookHighland)
     {
         // on the golden mane: a row of grass blades and a red heart

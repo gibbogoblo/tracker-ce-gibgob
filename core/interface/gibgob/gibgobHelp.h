@@ -236,7 +236,7 @@ static const char* const kHelpSynth[] = {
     "Shift+6: Undo   Shift+7: Latch (note holds)",
     "Shift+8: Save",
     "LILITRON: Shift+top sings the syllables",
-    "GELADA: 1 note = a chord (Type, Balance)",
+    "GELADA: 1 note = chord  MANDRILL F: Env=Destroy",
     "Sample row: +/- next sample, Middle: browse",
     "  (Delete: the engine's own sample)",
     "Rec: record into it (again: stop, keep)",

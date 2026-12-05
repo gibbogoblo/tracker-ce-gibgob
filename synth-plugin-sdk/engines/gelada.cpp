@@ -551,7 +551,7 @@ void GeladaVoice::createMetadata(const Patch& /*patch*/, Patch::Metadata& metada
               { .name = "Pitch", .elements = { el(GelaParamId::kTune), el(GelaParamId::kFine),
                                                el(GelaParamId::kGlide) } },
             } },
-          { .name = "Wave", .shortName = "Wave",
+          { .name = "Wave", .shortName = "Env",
             .subsections = {
               { .name = "Table", .elements = { el(GelaParamId::kWave), el(GelaParamId::kWaveSpread),
                                                el(GelaParamId::kWaveEnv), el(GelaParamId::kRaw) } },

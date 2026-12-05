@@ -1128,7 +1128,9 @@ void cGibGobSynth::refresh()
                                                                   ? kLookDream
                                                                   : (strcasecmp(s->model.theme, "Gelada") == 0
                                                                          ? kLookHighland
-                                                                         : kLookY2k))))))));
+                                                                         : (strcasecmp(s->model.theme, "Inferno") == 0
+                                                                                ? kLookInferno
+                                                                                : kLookY2k)))))))));
     if (pageHasSampleView(l))
     {
         // the sample's shape (only read again when the page is drawn anew)
