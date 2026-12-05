@@ -2149,6 +2149,98 @@ static uint16_t pitchClassesAt(const Sequencer::strPattern* p, int track, int ti
     return mask;
 }
 
+// The harmony of the moment at `tick`: per other melodic track, the notes sounding then, or
+// when nothing sounds, the notes of its latest onset before `tick` (wrapping round the track),
+// so a chord still counts in the gap after a short stab and the next chord is not mixed in.
+// mask: pitch classes; low: the lowest of those notes (-1: no notes anywhere).
+struct Harmony
+{
+    uint16_t mask;
+    int low;
+};
+static Harmony harmonyAt(const Sequencer::strPattern* p, int track, int tick)
+{
+    Harmony h{ 0, -1 };
+    for (int u = 0; u < kTracks; u++)
+    {
+        if (u == track || !isMelodic(p, u))
+            continue;
+        const int uTicks = trackSteps(p, u) * kTicksPerStep;
+        if (uTicks <= 0)
+            continue;
+        const int t = tick % uTicks;
+        const int count = noteCount(p, u);
+        uint16_t on = 0;
+        int onLow = -1;
+        int bestDist = -1, bestStart = -1;
+        for (int i = 0; i < count; i++)
+        {
+            const Note n = getNote(p, u, i);
+            if ((t >= n.start && t < n.start + n.length) ||
+                (n.start + n.length > uTicks && t < n.start + n.length - uTicks))
+            {
+                on |= (uint16_t)(1u << (n.pitch % 12));
+                if (onLow < 0 || n.pitch < onLow)
+                    onLow = n.pitch;
+            }
+            const int dist = ((t - (int)n.start) % uTicks + uTicks) % uTicks;
+            if (bestDist < 0 || dist < bestDist)
+            {
+                bestDist = dist;
+                bestStart = n.start;
+            }
+        }
+        if (on == 0 && bestStart >= 0)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                const Note n = getNote(p, u, i);
+                if (n.start != bestStart)
+                    continue;
+                on |= (uint16_t)(1u << (n.pitch % 12));
+                if (onLow < 0 || n.pitch < onLow)
+                    onLow = n.pitch;
+            }
+        }
+        h.mask |= on;
+        if (onLow >= 0 && (h.low < 0 || onLow < h.low))
+            h.low = onLow;
+    }
+    return h;
+}
+
+// a bass note does not ring on into a chord it clashes with: cut where its note leaves the harmony
+static void cutAtChordChanges(Sequencer::strPattern* p, int track)
+{
+    const int count = noteCount(p, track);
+    for (int i = 0; i < count; i++)
+    {
+        Note n = getNote(p, track, i);
+        const int pc = n.pitch % 12;
+        const int end = n.start + n.length;
+        for (int t = (n.start / kTicksPerStep + 1) * kTicksPerStep; t < end; t += kTicksPerStep)
+        {
+            const Harmony h = harmonyAt(p, track, t);
+            if (h.mask != 0 && !(h.mask & (1u << pc)))
+            {
+                n.length = (uint16_t)(t - n.start);
+                setNote(p, track, i, n);
+                // the next note no longer slides out of it
+                for (int j = 0; j < count; j++)
+                {
+                    Note m = getNote(p, track, j);
+                    if ((m.flags & kNoteFlagSlide) && m.start > n.start && m.start < end)
+                    {
+                        m.flags &= (uint8_t)~kNoteFlagSlide;
+                        setNote(p, track, j, m);
+                    }
+                }
+                break;
+            }
+        }
+    }
+}
+
 void generateAcid(Sequencer::strPattern* p, int track, const AcidOptions& o)
 {
     if (!validTrack(track) || p == nullptr)
@@ -2157,7 +2249,7 @@ void generateAcid(Sequencer::strPattern* p, int track, const AcidOptions& o)
     TrackSettings s = getSettings(p, track);
     int center = s.baseNote >= 24 ? s.baseNote - 24 : s.baseNote; // bass register
     int steps = trackSteps(p, track);
-    uint16_t anyMask = pitchClassesAt(p, track, 0, true);
+    const bool follow = !(o.notes == AcidNotes::Pick && o.pickedCount > 0);
 
     clearNotes(p, track);
 
@@ -2175,9 +2267,7 @@ void generateAcid(Sequencer::strPattern* p, int track, const AcidOptions& o)
         }
         else
         {
-            uint16_t mask = pitchClassesAt(p, track, step * kTicksPerStep, false);
-            if (mask == 0)
-                mask = anyMask;
+            uint16_t mask = harmonyAt(p, track, step * kTicksPerStep).mask;
             if (mask == 0)
             {
                 // nothing to follow: minor pentatonic on the base note
@@ -2224,35 +2314,14 @@ void generateAcid(Sequencer::strPattern* p, int track, const AcidOptions& o)
             break;
         prevIdx = idx;
     }
+    if (follow)
+        cutAtChordChanges(p, track);
 }
 
 const char* const kBassStyleNames[kBassStyleCount] = { "Acid", "Bounce", "Garage", "Jungle", "Hiphop", "House", "Dub" };
 
 namespace
 {
-// the lowest note the other melodic tracks play at `tick` (-1: none)
-int lowestPitchAt(const Sequencer::strPattern* p, int track, int tick)
-{
-    int low = -1;
-    for (int u = 0; u < kTracks; u++)
-    {
-        if (u == track || !isMelodic(p, u))
-            continue;
-        const int uTicks = trackSteps(p, u) * kTicksPerStep;
-        const int t = tick % uTicks;
-        const int count = noteCount(p, u);
-        for (int i = 0; i < count; i++)
-        {
-            const Note n = getNote(p, u, i);
-            const bool on = (t >= n.start && t < n.start + n.length) ||
-                            (n.start + n.length > uTicks && t < n.start + n.length - uTicks);
-            if (on && (low < 0 || n.pitch < low))
-                low = n.pitch;
-        }
-    }
-    return low;
-}
-
 // a style's bar: per 16th, the chance (0..9) of a hit, its length in 16ths, and what it plays:
 // 'r' root, 'o' root an octave up, 'f' fifth, 'n' any note of the moment, '.' rest
 struct BassBar
@@ -2345,11 +2414,9 @@ void generateBassline(Sequencer::strPattern* p, int track, const AcidOptions& o)
         }
         else
         {
-            const int low = lowestPitchAt(p, track, tick);
-            root = nearCenter(center, low >= 0 ? low % 12 : fallbackRoot);
-            mask = pitchClassesAt(p, track, tick, false);
-            if (mask == 0)
-                mask = anyMask;
+            const Harmony h = harmonyAt(p, track, tick);
+            root = nearCenter(center, h.low >= 0 ? h.low % 12 : fallbackRoot);
+            mask = h.mask;
             if (mask == 0)
             {
                 static const int kPenta[5] = { 0, 3, 5, 7, 10 };
@@ -2368,6 +2435,24 @@ void generateBassline(Sequencer::strPattern* p, int track, const AcidOptions& o)
         case 'o': pitch = root + 12; break;
         case 'f':
             pitch = root + 7;
+            if (!pick && !(mask & (1u << ((root + 7) % 12))))
+            {
+                // no fifth in the chord of the moment: its note nearest a fifth up
+                int best = root, bestDist = 99;
+                for (int pc = 0; pc < 12; pc++)
+                {
+                    if (!(mask & (1u << pc)) || pc == root % 12)
+                        continue;
+                    const int cand = root + ((pc - root % 12) % 12 + 12) % 12;
+                    const int dist = cand > root + 7 ? cand - root - 7 : root + 7 - cand;
+                    if (dist < bestDist)
+                    {
+                        bestDist = dist;
+                        best = cand;
+                    }
+                }
+                pitch = best;
+            }
             if (pick)
             {
                 // the picked note nearest a fifth up
@@ -2438,6 +2523,8 @@ void generateBassline(Sequencer::strPattern* p, int track, const AcidOptions& o)
             break;
         prevIdx = idx;
     }
+    if (!pick)
+        cutAtChordChanges(p, track);
 }
 
 int renderArp(Sequencer::strPattern* p, int track)

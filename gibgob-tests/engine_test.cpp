@@ -766,6 +766,29 @@ int main()
             generateBassline(&pat, 6, o);
             for (int k = 0; k < noteCount(&pat, 6); k++) { int pt = getNote(&pat, 6, k).pitch; CHECK(pt == 40 || pt == 45 || pt == 47); }
         }
+        // short stabs in different keys (gaps between them): each step follows the latest chord,
+        // never notes of the other chords, and no bass note rings on into a chord it clashes with
+        clearNotes(&pat, 5);
+        addNote(&pat, 5, mk(0, 96, 61)); addNote(&pat, 5, mk(0, 96, 65)); addNote(&pat, 5, mk(0, 96, 68));     // C# major stab
+        addNote(&pat, 5, mk(384, 96, 62)); addNote(&pat, 5, mk(384, 96, 66)); addNote(&pat, 5, mk(384, 96, 69)); // D major stab
+        o.notes = AcidNotes::InUse; o.pickedCount = 0;
+        for (int st = kBassAcid; st < kBassStyleCount; st++)
+        {
+            o.style = (uint8_t)st;
+            for (int r = 0; r < 15; r++)
+            {
+                o.density = 4 + r % 7; o.slide = r % 11;
+                generateBassline(&pat, 6, o);
+                for (int k = 0; k < noteCount(&pat, 6); k++)
+                {
+                    Note n = getNote(&pat, 6, k); int pc = n.pitch % 12;
+                    if (n.start < 384) CHECK(pc == 1 || pc == 5 || pc == 8);
+                    else CHECK(pc == 2 || pc == 6 || pc == 9);
+                    if (n.start < 384 && pc != 5) CHECK(n.start + n.length <= 384 + 48);
+                    if (n.flags & kNoteFlagSlide) CHECK(k > 0 && getNote(&pat, 6, k - 1).start + getNote(&pat, 6, k - 1).length > n.start);
+                }
+            }
+        }
         // Acid style still the acid generator
         o.style = kBassAcid; o.density = 10; o.slide = 0; o.notes = AcidNotes::InUse;
         generateBassline(&pat, 6, o);
