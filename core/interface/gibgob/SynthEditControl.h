@@ -159,7 +159,7 @@ struct SynthView
     bool cute = false;   // the round look (pink for LILITRON); Shift does not lighten it
     bool jungle = false; // with cute: the night jungle colours (GORILLAGRAIN)
     bool angelic = false; // with cute: the Y2K cyber angelic look (CHILLAMANG): pearl, halos, wings
-    uint8_t look = 0;     // not cute: 0 the Y2K look, BONOBONGO's kLookBlast / kLookClub / kLookRed, GIBBORGAN's kLookChurch, HOWLER's kLookAcid, MANDRILL's kLookChrome, MANDRILL X's kLookHazard, MANDRILL W's kLookPrism, MONKEE P's kLookDream
+    uint8_t look = 0;     // not cute: 0 the Y2K look, BONOBONGO's kLookBlast / kLookClub / kLookRed, GIBBORGAN's kLookChurch, HOWLER's kLookAcid, MANDRILL's kLookChrome, MANDRILL X's kLookHazard, MANDRILL W's kLookPrism, MONKEE P's kLookDream, GELADA's kLookHighland
     uint32_t tint = 0x5F53B8; // kLookSeq: the track type's colour (as its row on the main sequencer)
     char message[64];
     HelpView help;
@@ -189,6 +189,7 @@ enum : uint8_t
     kLookHazard, // MANDRILL X: hazard (black, warning-yellow stripes, rust and alarm red, a warning sign)
     kLookPrism,  // MANDRILL W: prism (deep indigo, a holographic header, violet / cyan / lime, a wavetable)
     kLookDream,  // MONKEE P: dream (midnight lavender, a peach-pearl header, sea-glass cursor, a moon and stars)
+    kLookHighland, // GELADA: highland (slate dusk sky, a golden-mane header, grass edges, the red heart)
     kLookCount
 };
 

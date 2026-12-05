@@ -10,6 +10,7 @@
 #include "gibgob/Automation.h"
 #include "gibgob/GrainRecorder.h"
 #include "gibgob/MelodicTrack.h"
+#include "gibgob/gibgobChords.h"
 #include "gibgob/gibgobHelp.h"
 #include "gibgob/gibgobHome.h"
 #include "gibgob/gibgobPages.h"
@@ -674,6 +675,20 @@ bool singsSyllables(uint8_t instrument)
     const int p = instrument - SYNTH_INSTRUMENTS_START_IDX;
     return p >= 0 && p < kSynthParts && s_sings[p];
 }
+
+// chord synths (GELADA: a "Canopy" parameter): how the Chord Canopy plays them
+// (kept out of the fast memory; filled by the first poll before the engine is pointed at them)
+__NOINIT(EXTERNAL_RAM) volatile int8_t s_chordMode[kSynthParts];
+__NOINIT(EXTERNAL_RAM) int8_t s_canopyParam[kSynthParts];
+int chordSynthMode(uint8_t instrument)
+{
+    const int p = instrument - SYNTH_INSTRUMENTS_START_IDX;
+    return p >= 0 && p < kSynthParts ? s_chordMode[p] : 0;
+}
+int paletteChordNotes(const gibgob::PaletteChord& c, uint8_t* out, int maxOut)
+{
+    return gibgob::buildPaletteChord(c, out, maxOut);
+}
 } // namespace
 
 void gibgobSynthPoll()
@@ -688,21 +703,42 @@ void gibgobSynthPoll()
         {
             s_sings[p] = false;
             s_singsPatch[p] = nullptr;
+            s_chordMode[p] = 0;
+            s_canopyParam[p] = -1;
             continue;
         }
         const polysynth::Patch& patch = sy->getPatch(p);
         const int type = sy->getInstrumentTypeIdx(p);
         // (a new patch can land at the old one's address: the engine counts too)
-        if (s_singsPatch[p] == &patch && s_singsType[p] == type)
-            continue;
-        s_singsPatch[p] = &patch;
-        s_singsType[p] = type;
-        bool sings = false;
-        for (const auto& prm : patch.getMetadata().params)
-            if (prm.displayName == "Syllable" && prm.midiCC.has_value() && *prm.midiCC == gibgob::kSyllableCC)
-                sings = true;
-        s_sings[p] = sings;
+        if (s_singsPatch[p] != &patch || s_singsType[p] != type)
+        {
+            s_singsPatch[p] = &patch;
+            s_singsType[p] = type;
+            bool sings = false;
+            s_canopyParam[p] = -1;
+            const auto& params = patch.getMetadata().params;
+            for (size_t i = 0; i < params.size(); i++)
+            {
+                const auto& prm = params[i];
+                if (prm.displayName == "Syllable" && prm.midiCC.has_value() && *prm.midiCC == gibgob::kSyllableCC)
+                    sings = true;
+                if (prm.displayName == "Canopy" && prm.isEnum)
+                    s_canopyParam[p] = (int8_t)i;
+            }
+            s_sings[p] = sings;
+        }
+        // a chord synth: "One note" (0) locks Canopy chords on one note, "All notes" plays them all
+        if (s_canopyParam[p] < 0)
+            s_chordMode[p] = 0;
+        else
+        {
+            const auto v = patch.getParamValue(s_canopyParam[p]);
+            s_chordMode[p] = (int8_t)((v.has_value() && *v >= 0.5f) ? gibgob::kChordSynthNotes
+                                                                     : gibgob::kChordSynthLocks);
+        }
     }
+    gibgob::g_chordSynth = chordSynthMode;
+    gibgob::g_paletteChordNotes = paletteChordNotes;
 }
 
 bool cGibGobSynth::handles(int instrument)
@@ -1090,7 +1126,9 @@ void cGibGobSynth::refresh()
                                                            ? kLookPrism
                                                            : (strcasecmp(s->model.theme, "Dream") == 0
                                                                   ? kLookDream
-                                                                  : kLookY2k)))))));
+                                                                  : (strcasecmp(s->model.theme, "Gelada") == 0
+                                                                         ? kLookHighland
+                                                                         : kLookY2k))))))));
     if (pageHasSampleView(l))
     {
         // the sample's shape (only read again when the page is drawn anew)

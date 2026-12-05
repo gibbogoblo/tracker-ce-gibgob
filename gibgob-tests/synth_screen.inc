@@ -398,6 +398,29 @@ static int synthTests(int limit)
                     snprintf(sv.synthName, sizeof(sv.synthName), "MORPHANGUTAN");
                 }
             }
+            // GELADA's highland, with and without Shift
+            for (int shift = 0; shift < 2; shift++)
+            {
+                sv.cute = sv.jungle = sv.angelic = false;
+                sv.look = kLookHighland;
+                sv.shift = shift;
+                for (int i = 0; i < 8; i++) { sv.tabText[i] = shift ? kTools[i] : kTabs[i]; sv.tabOn[i] = shift ? (i == 4 || i == 6) : (i == page); }
+                char nm[48];
+                snprintf(nm, sizeof(nm), "synth %s %d/%d (%s) highland%s", kPageNames[page], vi + 1, views, kStyleName[l.style], sv.shift ? " shift" : "");
+                render(sc, nm, limit, sv.shift);
+                if (g_ctxN != 0) { printf("  synth: save/restore not paired (%d)\n", g_ctxN); fails++; g_ctxN = 0; }
+                if (svgDir && !shift && vi == 0)
+                {
+                    snprintf(sv.synthName, sizeof(sv.synthName), "GELADA");
+                    char path[256]; snprintf(path, sizeof(path), "%s/19_highland_%s.svg", svgDir, kPageNames[page]);
+                    g_svg = fopen(path, "w");
+                    fprintf(g_svg, "<svg xmlns='http://www.w3.org/2000/svg' width='800' height='480'>\n");
+                    render(sc, "highland page (svg)", limit, false);
+                    fprintf(g_svg, "</svg>\n");
+                    fclose(g_svg); g_svg = nullptr;
+                    snprintf(sv.synthName, sizeof(sv.synthName), "MORPHANGUTAN");
+                }
+            }
             // MANDRILL W's prism, with and without Shift
             for (int shift = 0; shift < 2; shift++)
             {

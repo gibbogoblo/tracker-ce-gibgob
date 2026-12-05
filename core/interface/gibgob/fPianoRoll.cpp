@@ -258,6 +258,14 @@ bool cPianoRoll::singMode()
     return !padsMode() && g_singsSyllables != nullptr && g_singsSyllables(getSound(current(), track));
 }
 
+// the palette chords' names, for a chord synth's notes that carry them (kept out of the fast memory)
+__NOINIT(EXTERNAL_RAM) static char s_chordLabels[kChordLockSlots][8];
+
+bool cPianoRoll::lockMode()
+{
+    return !padsMode() && g_chordSynth != nullptr && g_chordSynth(getSound(current(), track)) == kChordSynthLocks;
+}
+
 int cPianoRoll::chordNoteCount()
 {
     if (chordSlot < 0)
@@ -333,7 +341,25 @@ void cPianoRoll::refreshView()
     view.ghostLength = lengthTicks;
     view.ghostNudge = nudge;
     PaletteChord ghostChord{};
-    if (chordSlot >= 0)
+    const bool locks = lockMode();
+    view.ghostChordSlot = 0;
+    view.chordLabels = nullptr;
+    if (locks)
+    {
+        // a chord synth: each note that carries a chord shows its name
+        for (int i = 0; i < kChordLockSlots; i++)
+            snprintf(s_chordLabels[i], sizeof(s_chordLabels[i]), "%s", chordType(getPaletteChord(p, i).type).label);
+        view.chordLabels = s_chordLabels;
+    }
+    if (chordSlot >= 0 && locks)
+    {
+        // one note, its chord locked on it (the chord's lowest note on the cursor)
+        ghostChord = getPaletteChord(p, chordSlot);
+        view.ghostPitches[0] = (uint8_t)view.cursorPitch;
+        view.ghostCount = 1;
+        view.ghostChordSlot = chordSlot + 1;
+    }
+    else if (chordSlot >= 0)
     {
         ghostChord = getPaletteChord(p, chordSlot);
         view.ghostCount = buildChordNotes(ghostChord.type, view.cursorPitch, inversion, ghostChord.voicing,
@@ -915,7 +941,11 @@ void cPianoRoll::auditionGhost(bool on)
     if (on && singMode())
         g_liveSyllable = syllable;
     if (on)
+    {
+        g_liveChordSlot = view.ghostChordSlot; // a chord synth: the ghost's chord with it
         auditionChord(track, view.ghostPitches, view.ghostCount, (uint8_t)velocity);
+        g_liveChordSlot = 0;
+    }
     else
         auditionOff(track);
 }
@@ -1048,6 +1078,8 @@ void cPianoRoll::placeGhost()
         n.setChance(chance);
         if (singMode())
             setNoteSyllable(n, syllable);
+        else if (view.ghostChordSlot > 0)
+            setNoteChordSlot(n, view.ghostChordSlot); // a chord synth: one note, its chord locked on it
         if (addNote(p, track, n) < 0)
         {
             mtPopups.show(0, "Track is full (251 notes)", 1);
@@ -1453,6 +1485,7 @@ void cPianoRoll::topButton(int button, bool pressed)
 
     uint8_t notes[kMaxChordNotes];
     int n = 0;
+    int lockSlot = 0; // a chord synth: the palette chord the one note carries
     if (pads)
     {
         int pitch = clampInt(kFirstSliceNote + sliceForButton(p, track, button), 0, 127);
@@ -1493,6 +1526,17 @@ void cPianoRoll::topButton(int button, bool pressed)
             notes[0] = c.root;
             n = 1;
         }
+        if (lockMode())
+        {
+            // a chord synth: ONE note, the chord's lowest, with the chord locked on it
+            uint8_t low = notes[0];
+            for (int i = 1; i < n; i++)
+                low = notes[i] < low ? notes[i] : low;
+            notes[0] = low;
+            n = 1;
+            view.cursorPitch = low;
+            lockSlot = slot + 1;
+        }
     }
 
     held[button] = true;
@@ -1502,7 +1546,7 @@ void cPianoRoll::topButton(int button, bool pressed)
     heldFeel[button] = false;
 
     auditionOffAt = 0;
-    if (chords && getSettings(p, track).feel.any())
+    if (chords && lockSlot == 0 && getSettings(p, track).feel.any())
     {
         // the chord page's feel: strummed, arpeggiated or humanized while held;
         // the chord player records each note as it plays
@@ -1516,6 +1560,7 @@ void cPianoRoll::topButton(int button, bool pressed)
         refreshView();
         return;
     }
+    g_liveChordSlot = lockSlot; // a chord synth: the chord goes with the note (and is recorded on it)
     auditionChord(track, notes, n, (uint8_t)velocity);
 
     if (recording)
@@ -1533,6 +1578,7 @@ void cPianoRoll::topButton(int button, bool pressed)
             mtPopups.show(0, "Track is full (251 notes)", 1);
         }
     }
+    g_liveChordSlot = 0;
     refreshView();
 }
 

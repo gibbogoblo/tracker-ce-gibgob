@@ -104,6 +104,12 @@ const Look kLooks[kLookCount] = {
     { 0x0B0A24, 0x16143A, 0xB9A3FF, 0x1E1B4A, 0x3A2D6E, 0x090820, 0x2A2658, 0xFFE3C8, 0xF4A6B8, 0x231432, 0xFFFFFF,
       0xC9C0F0, 0x05041A, 0x2C2858, 0x8FF5E6, 0x9C86F0, 0xFF9EB5, 0xFFE38A, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
       { 0xB9A3FF, 0x8FF5E6, 0xFFB38A, 0xFF9EB5 }, 0xEDE6FF },
+    // HIGHLAND (GELADA): the Simien mountains at dusk. Slate night sky, a golden-mane header,
+    // grass-green edges, a sky-blue cursor, meadow lime for what is lit, the gelada's red heart
+    // for what is held
+    { 0x0A1014, 0x131C22, 0x7FBF4A, 0x1A262C, 0x2E3A1C, 0x080D10, 0x24343A, 0xF6DFA6, 0xC98A3A, 0x1E1206, 0xFFFFFF,
+      0xC2CFC4, 0x040708, 0x26343A, 0x7FD4FF, 0x5E8F36, 0xFF4D5E, 0xB8E86A, 0x39FF88, 0xFFE14D, 0xB36BFF, 0x3DD6FF,
+      { 0x7FBF4A, 0xF6C66A, 0xFF4D5E, 0x7FD4FF }, 0xF0F4E6 },
 };
 const Look* L = &kLooks[0];
 
@@ -265,6 +271,40 @@ void drawLookDecor(const SynthView& v)
         draw::color(0xC9B8FF);
         draw::dots(kCloud, 4);
         draw::alpha(255);
+        return;
+    }
+    if (v.look == kLookHighland)
+    {
+        // a grass rule under the header with a golden edge; between the title and the boxes the
+        // highlands: two blue ridges, a flat-topped amba in front, a low sun, and the gelada's
+        // red heart (the bare patch on its chest) floating over the grass
+        draw::color(0x7FBF4A);
+        draw::rect(0, 29, kScreenW - 1, 30);
+        draw::color(0xC98A3A);
+        draw::rect(0, 31, kScreenW - 1, 31);
+        if (v.shift)
+            return;
+        const int16_t sun[3] = { 318, 44, 6 };
+        draw::color(0xF6C66A);
+        draw::dots(sun, 1);
+        draw::lineWidth(24);
+        static const int16_t kBack[10] = { 254, 62, 272, 44, 286, 52, 300, 40, 324, 62 };
+        draw::color(0x3A5A78);
+        draw::lineStrip(kBack, 5);
+        static const int16_t kAmba[10] = { 262, 62, 276, 50, 300, 50, 310, 56, 338, 62 };
+        draw::color(0x5E8F36);
+        draw::lineStrip(kAmba, 5);
+        draw::lineWidth(16);
+        draw::color(0x7FBF4A);
+        draw::rect(252, 62, 340, 63);
+        // the heart: two lobes and a point
+        static const int16_t kLobes[6] = { 343, 47, 4, 350, 47, 4 };
+        draw::color(0xFF4D5E);
+        draw::dots(kLobes, 2);
+        static const int16_t kPoint[6] = { 340, 49, 346, 56, 353, 49 };
+        draw::lineWidth(40);
+        draw::lineStrip(kPoint, 3);
+        draw::lineWidth(16);
         return;
     }
     if (v.look == kLookPrism)
@@ -449,6 +489,25 @@ void drawLookDecor(const SynthView& v)
 // on the header bar, under its text: the red look's racing stripes (white and black)
 void drawLookHeader(const SynthView& v)
 {
+    if (v.look == kLookHighland)
+    {
+        // on the golden mane: a row of grass blades and a red heart
+        draw::color(0x5E8F36);
+        draw::lineWidth(20);
+        for (int k = 0; k < 6; k++)
+        {
+            const int16_t xy[4] = { (int16_t)(356 + k * 9), 24, (int16_t)(359 + k * 9 + (k & 1) * 3), (int16_t)(k & 1 ? 9 : 13) };
+            draw::lineStrip(xy, 2);
+        }
+        static const int16_t kLobes[6] = { 418, 11, 5, 427, 11, 5 };
+        draw::color(0xD8283A);
+        draw::dots(kLobes, 2);
+        static const int16_t kPoint[6] = { 414, 13, 422, 22, 431, 13 };
+        draw::lineWidth(48);
+        draw::lineStrip(kPoint, 3);
+        draw::lineWidth(16);
+        return;
+    }
     if (v.look == kLookDream)
     {
         // on the header: three little stars and a crescent

@@ -62,10 +62,12 @@ void sendMidiNoteOn(uint8_t note, uint8_t velo, uint8_t ch, bool)
     events.push_back({nowTick, 'M', ch, note});
     synthOn[ch * 128 + note]++;
 }
+static std::vector<int> ccIndex; // the controller of each CC event, in order
 void sendCC(uint8_t index, uint8_t value, uint8_t ch, bool toSynth)
 {
     if (!toSynth || value > 127) { printf("FAIL bad cc %d %d\n", index, value); failures++; }
     events.push_back({nowTick, 'C', ch, value});
+    ccIndex.push_back(index);
 }
 void sendMidiNoteOff(uint8_t note, uint8_t, uint8_t ch, bool)
 {
@@ -324,6 +326,62 @@ int main()
         CHECK(stuckSynth() == 0);
         Note c{}; setNoteSyllable(c, 13); CHECK(noteSyllable(c) == 5);
         setNoteSyllable(c, 3); c.flags |= kNoteFlagAccent; CHECK(noteSyllable(c) == 3 && (c.flags & kNoteFlagAccent));
+    }
+
+    // T1c: a chord synth (GELADA): a note carrying a Canopy chord sends it as CCs 15.. (the
+    // intervals above the note) then CC 14 (how many), just before the note; a plain note sends
+    // CC 14 = 0 (the patch's Type); in "All notes" mode every note is alone (CC 14 = 1)
+    freshPattern();
+    setTrackType(&pat, 5, TrackType::Melodic); setSound(&pat, 5, 65);
+    {
+        Note a = mk(0, 96, 50); setNoteChordSlot(a, 2); addNote(&pat, 5, a);
+        Note b = mk(4 * 48, 96, 62); addNote(&pat, 5, b);
+        CHECK(noteChordSlot(a) == 2 && noteChordSlot(b) == 0);
+        static int s_mode = kChordSynthLocks;
+        g_chordSynth = [](uint8_t instr) { return instr == 65 ? s_mode : 0; };
+        // a Maj7 shape, in any order (the engine sorts it): 0 4 7 11 above the note
+        g_paletteChordNotes = [](const PaletteChord&, uint8_t* out, int) {
+            out[0] = 71; out[1] = 60; out[2] = 67; out[3] = 64; return 4; };
+        ccIndex.clear();
+        runTicks(0, 16 * 48);
+        std::vector<std::pair<int, int>> got; // controller, value, up to the first note
+        int k = 0;
+        for (auto& e : events)
+        {
+            if (e.kind == 'C') got.push_back({ ccIndex[k++], e.b });
+            if (e.kind == 'M') break;
+        }
+        CHECK(got.size() == 4 && got[0] == std::make_pair(15, 4) && got[1] == std::make_pair(16, 7) &&
+              got[2] == std::make_pair(17, 11) && got[3] == std::make_pair(14, 4));
+        // the plain note: CC 14 = 0, then the note (62)
+        int plainCount = -1;
+        for (size_t i = 0, c = 0; i < events.size(); i++)
+        {
+            if (events[i].kind == 'C') { if (ccIndex[c] == 14 && i + 1 < events.size() && events[i + 1].kind == 'M' && events[i + 1].b == 62) plainCount = events[i].b; c++; }
+        }
+        CHECK(plainCount == 0);
+        CHECK(countKind('M') == 2 && countKind('C') == 5);
+        // "All notes": each note alone, the chord not sent
+        s_mode = kChordSynthNotes;
+        events.clear(); ccIndex.clear(); stopAll();
+        runTicks(0, 16 * 48);
+        bool alone = countKind('C') == 2;
+        for (size_t i = 0, c = 0; i < events.size(); i++)
+            if (events[i].kind == 'C') { alone = alone && ccIndex[c] == 14 && events[i].b == 1; c++; }
+        CHECK(alone);
+        // other synths: no CC at all
+        g_chordSynth = [](uint8_t) { return 0; };
+        events.clear(); ccIndex.clear(); stopAll();
+        runTicks(0, 16 * 48);
+        CHECK(countKind('C') == 0 && countKind('M') == 2);
+        // the chord a locked note plays, from its pitch
+        uint8_t chord[kChordLockMax];
+        CHECK(chordLockNotes(&pat, 2, 50, chord) == 4 && chord[0] == 50 && chord[1] == 54 && chord[2] == 57 && chord[3] == 61);
+        CHECK(chordLockNotes(&pat, 0, 50, chord) == 0);
+        Note c{}; setNoteChordSlot(c, 15); CHECK(noteChordSlot(c) == 15);
+        setNoteChordSlot(c, 16); CHECK(noteChordSlot(c) == 0);
+        g_chordSynth = nullptr; g_paletteChordNotes = nullptr;
+        CHECK(stuckSynth() == 0);
     }
 
     // T1d: a slide on a synth: CC 84 with the note before, just before the note

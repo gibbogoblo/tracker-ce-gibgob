@@ -38,7 +38,7 @@ LDFLAGS       := -nostartfiles --specs=nano.specs \
                  -Wl,--wrap=malloc -Wl,--wrap=free -Wl,--wrap=calloc \
                  -Wl,--wrap=_malloc_r -Wl,--wrap=_free_r -Wl,--wrap=_calloc_r
 
-all: $(BUILD_DIR)/CHIP.psyn $(BUILD_DIR)/MRPH.psyn $(BUILD_DIR)/LILI.psyn $(BUILD_DIR)/GORILLA.psyn $(BUILD_DIR)/CHILL.psyn $(BUILD_DIR)/GIBB.psyn $(BUILD_DIR)/HOWL.psyn $(BUILD_DIR)/MAND.psyn $(BUILD_DIR)/MANX.psyn $(BUILD_DIR)/MANW.psyn $(BUILD_DIR)/MONK.psyn
+all: $(BUILD_DIR)/CHIP.psyn $(BUILD_DIR)/MRPH.psyn $(BUILD_DIR)/LILI.psyn $(BUILD_DIR)/GORILLA.psyn $(BUILD_DIR)/CHILL.psyn $(BUILD_DIR)/GIBB.psyn $(BUILD_DIR)/HOWL.psyn $(BUILD_DIR)/MAND.psyn $(BUILD_DIR)/MANX.psyn $(BUILD_DIR)/MANW.psyn $(BUILD_DIR)/MONK.psyn $(BUILD_DIR)/GELA.psyn
 
 $(BUILD_DIR)/CHIP.elf: $(SDK_DIR)/engines/chip.cpp $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
 	@mkdir -p $(BUILD_DIR)
@@ -416,6 +416,45 @@ monk-previews:
 	$(HOSTCXX) -O2 -std=c++20 -Wall -include algorithm -I$(SDK_DIR)/engines $(SDK_DIR)/engines/monkeep/preview.cpp -o $(BUILD_DIR)/monk_preview
 	$(BUILD_DIR)/monk_preview $(BUILD_DIR)/monk_previews
 
+# ---- GELADA (GibGob OS): chord synth, one note = one chord (wavetable oscillators), the highland look ----
+$(BUILD_DIR)/GELA.elf: $(SDK_DIR)/engines/gelada.cpp $(SDK_DIR)/engines/gelada/gelada_dsp.h $(SDK_DIR)/engines/monkeep/monkeep_dsp.h $(SDK_DIR)/engines/morphangutan/morph_dsp.h $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -I$(SDK_DIR)/engines $< $(LDFLAGS) $(PSYN_EXTRA_LDFLAGS) -o $@
+
+$(BUILD_DIR)/GELA.psyn: $(BUILD_DIR)/GELA.elf $(SDK_DIR)/tools/psyn_builder.py
+	$(PYTHON) $(SDK_DIR)/tools/psyn_builder.py \
+		--elf $< \
+		--out $@ \
+		--code-name "GELA" \
+		--display-name "Gelada" \
+		--patch-folder "GELA" \
+		--type-id-wave 70 \
+		--type-id-play-tracker 70 \
+		--default-voices 4 \
+		--max-voices 6 \
+		--output-channels 2 \
+		--renders-aux 0 \
+		--has-sample-slots 0 \
+		--supports-idle-sleep 1 \
+		--has-voice-tick-idle 0
+
+gela-test:
+	@mkdir -p $(BUILD_DIR)
+	$(HOSTCXX) -O2 -std=c++20 -Wall -include algorithm -include string -I$(SDK_DIR)/engines $(SDK_DIR)/engines/gelada/gelada_test.cpp -o $(BUILD_DIR)/gela_test
+	$(BUILD_DIR)/gela_test
+
+gela-plugin-test:
+	@mkdir -p $(BUILD_DIR)
+	$(HOSTCXX) -std=c++20 -includecstdint -O3 -ffast-math -fno-exceptions -DPRODUCT=WAVE -DPRODUCT_WAVE \
+		-D__dso_handle=psyn_test_dso_handle -D__cxa_atexit=psyn_test_cxa_atexit $(GRAIN_HOST_INC) \
+		$(SDK_DIR)/engines/gelada/plugin_harness.cpp -o $(BUILD_DIR)/gela_plugin_harness
+	GARBAGE=1 $(BUILD_DIR)/gela_plugin_harness
+
+gela-previews:
+	@mkdir -p $(BUILD_DIR)/gela_previews
+	$(HOSTCXX) -O2 -std=c++20 -Wall -include algorithm -I$(SDK_DIR)/engines $(SDK_DIR)/engines/gelada/preview.cpp -o $(BUILD_DIR)/gela_preview
+	$(BUILD_DIR)/gela_preview $(BUILD_DIR)/gela_previews
+
 MORPH_TEST_CH_TB := 2
 MORPH_TEST_CH_TC := 1
 MORPH_TEST_CH_TD := 2
@@ -452,4 +491,4 @@ presets:
 clean:
 	rm -rf $(BUILD_DIR)
 
-.PHONY: all clean presets morph-test morph-previews morph-hwtest grain-test grain-plugin-test chill-test chill-plugin-test chill-previews organ-test organ-plugin-test howl-test howl-plugin-test mand-test mand-plugin-test manx-test manx-plugin-test manw-test manw-plugin-test monk-test monk-plugin-test monk-previews
+.PHONY: all clean presets morph-test morph-previews morph-hwtest grain-test grain-plugin-test chill-test chill-plugin-test chill-previews organ-test organ-plugin-test howl-test howl-plugin-test mand-test mand-plugin-test manx-test manx-plugin-test manw-test manw-plugin-test monk-test monk-plugin-test monk-previews gela-test gela-plugin-test gela-previews

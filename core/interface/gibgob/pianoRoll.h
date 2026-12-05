@@ -78,6 +78,7 @@ class cPianoRoll : public ModuleBase
     void changeLengthBars(int dir);
     bool padsMode(); // sliced sample: the top row plays slices instead of chords
     bool singMode(); // the track's synth sings syllables (LILITRON): the top row picks them
+    bool lockMode(); // the track's synth plays a whole chord from one note (GELADA, Canopy "One note")
     // a held top button's note: up / down by `semis` (Up/Down, +/-); false if none is held
     bool retuneHeld(int semis);
     int chordNoteCount();

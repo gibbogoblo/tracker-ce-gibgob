@@ -215,6 +215,36 @@ TrackSettings getSettings(const Sequencer::strPattern* p, int track);
 void setSettings(Sequencer::strPattern* p, int track, const TrackSettings& s);
 
 PaletteChord getPaletteChord(const Sequencer::strPattern* p, int idx);
+
+// Chord synths (GELADA): one voice plays a whole chord. The UI says which instruments are chord
+// synths and how the Chord Canopy plays them (g_chordSynth: 0 not one, kChordSynthNotes every
+// note is a single note, kChordSynthLocks a Canopy chord is ONE note that carries its palette
+// slot (1..15) in the top half of its flags, like a syllable). Before each note the chord goes out
+// as MIDI CCs: 15..19 the intervals of notes 2..6 above the note, then 14 how many notes (0: the
+// patch's own Type, 1: the note alone).
+static constexpr int kChordSynthNotes = 1;
+static constexpr int kChordSynthLocks = 2;
+extern int (*g_chordSynth)(uint8_t instrument);
+// the chord builder (gibgobChords.h, set by the UI): a palette chord's notes, low to high
+extern int (*g_paletteChordNotes)(const PaletteChord& c, uint8_t* out, int maxOut);
+static constexpr uint8_t kChordLockCountCC = 14;
+static constexpr uint8_t kChordLockIntervalCC = 15;
+static constexpr int kChordLockMax = 6;
+// (four bits: palette chords 1..15 can be locked; the 16th, bank 2's last, plays as notes)
+static constexpr int kChordLockSlots = 15;
+inline int noteChordSlot(const Note& n) // 0: none, 1..15: the palette chord (index + 1)
+{
+    return (n.flags >> 4) & 0x0F;
+}
+inline void setNoteChordSlot(Note& n, int slot)
+{
+    n.flags = (uint8_t)((n.flags & 0x0F) | ((slot >= 0 && slot <= kChordLockSlots ? slot : 0) << 4));
+}
+// the chord a locked note plays at its pitch: out[0] = pitch, then the palette chord's shape above
+// it (the chord's lowest note on the note). Returns the count (0: no such chord).
+int chordLockNotes(const Sequencer::strPattern* p, int slot, uint8_t pitch, uint8_t* out);
+// the palette chord the Canopy is playing live (index + 1, 0 none): auditions send it, recording keeps it
+extern int g_liveChordSlot;
 void setPaletteChord(Sequencer::strPattern* p, int idx, const PaletteChord& c);
 
 // drum steps (see noteRatchet): on for this track? The first time they are

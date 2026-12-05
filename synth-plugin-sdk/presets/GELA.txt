@@ -1,0 +1,328 @@
+# GELADA factory presets (one note = one chord)
+# Waves: Sine 0, Triangle 0.143, Organ 0.286, Saw 0.429, Square 0.571, Pulse 0.714, Vox 0.857, Glass 1
+== Highland Chords
+Type = M7
+Wave = 0.36
+Wave spread = 0.15
+Cutoff = 2800
+Filter env = 0.3
+Chorus = 0.4
+Reverb = Plate
+Rev mix = 0.25
+
+== Deep House Stab
+Type = m7
+Wave = 0.286
+Attack = 0.002
+Decay = 0.22
+Sustain = 0
+Release = 0.12
+Cutoff = 1800
+Resonance = 0.35
+Filter env = 0.45
+F decay = 0.18
+Delay = Digital
+Delay time = 1/8D
+Delay mix = 0.22
+Rev mix = 0.15
+
+== Garage Organ
+Type = m9
+Wave = 0.286
+Attack = 0.002
+Decay = 0.3
+Sustain = 0.15
+Release = 0.1
+Cutoff = 3400
+Resonance = 0.25
+Filter env = 0.3
+F decay = 0.12
+Chorus = 0.15
+Rev mix = 0.12
+
+== Detroit Strings
+Type = m11
+Wave = 0.429
+Wave spread = 0.3
+Detune = 0.4
+Attack = 0.35
+Release = 1.1
+Cutoff = 2200
+Filter env = 0
+LFO1 dest = Cutoff
+LFO1 amount = 0.25
+LFO1 rate = 0.15
+Chorus = 0.6
+Reverb = Dark
+Rev mix = 0.35
+
+== Supersaw Lead
+Type = Unison x4
+Detune = 0.55
+Wave = 0.429
+Stereo = 1
+Glide = 0.06
+Cutoff = 5000
+Resonance = 0.2
+Delay = Ping-pong
+Delay mix = 0.2
+Rev mix = 0.18
+
+== Raw Unison Bass
+Type = Unison x3
+Detune = 0.3
+Wave = 0.571
+Reading = Raw
+Tune = -12
+Stereo = 0.3
+Cutoff = 900
+Resonance = 0.4
+Drive = 0.45
+Filter env = 0.55
+F decay = 0.25
+Decay = 0.4
+Sustain = 0.5
+Release = 0.12
+Chorus = 0
+Reverb = Off
+
+== Vox Pad
+Type = add9
+Wave = 0.857
+Wave spread = 0.4
+Attack = 0.8
+Release = 1.6
+Cutoff = 4200
+Filter env = 0
+LFO2 dest = Wave
+LFO2 amount = 0.25
+LFO2 rate = 0.2
+Chorus = 0.5
+Reverb = Shimmer
+Rev decay = 0.8
+Rev mix = 0.4
+
+== Glass Arp
+Type = M9
+Wave = 1
+Balance = 0.5
+Attack = 0.01
+Decay = 1.2
+Sustain = 0.6
+Release = 0.8
+Cutoff = 6000
+Filter env = 0.1
+LFO1 shape = Triangle
+LFO1 sync = 1/16
+LFO1 trig = Retrig
+LFO1 dest = Balance
+LFO1 amount = 0.9
+Delay = Ping-pong
+Delay time = 1/8
+Delay mix = 0.25
+Reverb = Shimmer
+Rev mix = 0.3
+
+== Fourths Stack
+Type = Fourths
+Wave = 0.571
+Wave spread = 0.2
+Attack = 0.003
+Decay = 0.5
+Sustain = 0.2
+Release = 0.3
+Cutoff = 2600
+Resonance = 0.3
+Filter env = 0.4
+F decay = 0.3
+Delay = Tape
+Delay time = 1/4D
+Delay mix = 0.25
+
+== Fifths Rave
+Type = Fifths
+Wave = 0.429
+Detune = 0.35
+Attack = 0.002
+Decay = 0.25
+Sustain = 0.35
+Release = 0.15
+Cutoff = 2400
+Resonance = 0.45
+Drive = 0.4
+Filter env = 0.5
+F decay = 0.2
+Reverb = Plate
+Rev mix = 0.2
+
+== Soul Rhodes Chords
+Type = m9
+Wave = 0.08
+Wave spread = 0.12
+Wave env = 0.35
+Attack = 0.003
+Decay = 2.2
+Sustain = 0.25
+Release = 0.6
+Cutoff = 3600
+Filter env = 0.2
+F decay = 0.6
+LFO1 dest = Tremolo
+LFO1 amount = 0.25
+LFO1 rate = 4.5
+Chorus = 0.35
+Tape = 0.3
+Rev mix = 0.22
+
+== City Pop Brass
+Type = 6/9
+Wave = 0.429
+Attack = 0.03
+Decay = 0.4
+Sustain = 0.6
+Release = 0.2
+Cutoff = 1500
+Resonance = 0.15
+Filter env = 0.55
+F attack = 0.04
+F decay = 0.35
+Chorus = 0.2
+Rev mix = 0.18
+
+== Dub Chord Echo
+Type = m7
+Wave = 0.571
+Balance = 0.75
+Attack = 0.002
+Decay = 0.18
+Sustain = 0
+Release = 0.1
+Filter = Band pass
+Cutoff = 1200
+Resonance = 0.45
+Filter env = 0.2
+Delay = Tape
+Delay time = 1/4D
+Delay fdbk = 0.65
+Delay mix = 0.4
+Reverb = Dark
+Rev mix = 0.3
+
+== Lofi Keys
+Type = M7
+Wave = 0.143
+Balance = 0.55
+Attack = 0.004
+Decay = 1.4
+Sustain = 0.3
+Release = 0.4
+Cutoff = 2000
+Filter env = 0.15
+Tape = 0.8
+Chorus = 0.3
+Rev mix = 0.2
+
+== Jazz Voicings
+Type = 13
+Wave = 0.2
+Balance = 0.82
+Attack = 0.004
+Decay = 1.6
+Sustain = 0.35
+Release = 0.5
+Cutoff = 3000
+Filter env = 0.2
+Chorus = 0.25
+Rev mix = 0.22
+
+== Dark Diminished
+Type = dim7
+Wave = 0.714
+Wave spread = 0.25
+Attack = 0.6
+Release = 1.4
+Cutoff = 1100
+Resonance = 0.5
+Filter env = 0
+LFO1 dest = Cutoff
+LFO1 amount = 0.35
+LFO1 rate = 0.3
+Reverb = Dark
+Rev decay = 0.85
+Rev mix = 0.4
+
+== Organ Octaves
+Type = Octaves
+Wave = 0.286
+Balance = 0.5
+Attack = 0.003
+Decay = 0.8
+Sustain = 0.8
+Release = 0.15
+Cutoff = 5000
+Filter env = 0
+LFO1 dest = Pitch
+LFO1 amount = 0.04
+LFO1 rate = 5.5
+Chorus = 0.45
+Reverb = Plate
+Rev mix = 0.25
+
+== Mu Sunset
+Type = Mu
+Wave = 0.36
+Wave spread = 0.35
+Attack = 0.15
+Decay = 1.5
+Sustain = 0.5
+Release = 1
+Cutoff = 3200
+Filter env = 0.15
+LFO2 dest = Pan
+LFO2 amount = 0.4
+LFO2 rate = 0.25
+Chorus = 0.5
+Delay = Digital
+Delay time = 1/4
+Delay mix = 0.18
+Reverb = Shimmer
+Rev mix = 0.3
+
+== Sus Pluck
+Type = sus4
+Wave = 0.6
+Attack = 0.001
+Decay = 0.3
+Sustain = 0
+Release = 0.25
+Cutoff = 4000
+Resonance = 0.3
+Filter env = 0.6
+F decay = 0.15
+Delay = Ping-pong
+Delay time = 1/16
+Delay mix = 0.25
+Rev mix = 0.2
+
+== Simien Drone
+Type = madd9
+Wave = 0.857
+Wave spread = 0.6
+Detune = 0.45
+Tune = -12
+Attack = 2
+Sustain = 1
+Release = 3
+Cutoff = 1600
+Resonance = 0.35
+Filter env = 0
+LFO1 dest = Wave
+LFO1 amount = 0.4
+LFO1 rate = 0.07
+LFO2 dest = Cutoff
+LFO2 amount = 0.3
+LFO2 rate = 0.11
+Chorus = 0.6
+Reverb = Shimmer
+Rev decay = 0.9
+Rev mix = 0.45

@@ -32,6 +32,9 @@ bool (*g_percHit)(int track, uint8_t pitch, uint8_t velocity, const uint8_t* loc
 void (*g_trackTickHook)(int track, int tick, int trackTicks) = nullptr;
 bool (*g_singsSyllables)(uint8_t instrument) = nullptr;
 int g_liveSyllable = 0;
+int (*g_chordSynth)(uint8_t instrument) = nullptr;
+int (*g_paletteChordNotes)(const PaletteChord& c, uint8_t* out, int maxOut) = nullptr;
+int g_liveChordSlot = 0;
 static volatile uint8_t s_lastSyllable[kTracks] = {};
 // the pitch each track last started (a synth's slide glides from it)
 static uint8_t s_lastStartPitch[kTracks] = {};
@@ -552,10 +555,22 @@ struct Audition
 Audition audition[kTracks];
 
 bool initDone = false;
+// the chord the next synth note started by the sequencer plays (set just before startNote; kept
+// out of the fast memory, which is full: the count is cleared at start, before any note)
+struct NextChord
+{
+    uint8_t notes[kChordLockMax];
+    int count;
+};
+__NOINIT(EXTERNAL_RAM) NextChord s_next;
+#define s_nextChord s_next.notes
+#define s_nextChordCount s_next.count
+
 void ensureInit()
 {
     if (initDone)
         return;
+    s_nextChordCount = 0;
     for (int t = 0; t < kTracks; t++)
     {
         for (auto& a : playState[t].notes)
@@ -639,15 +654,34 @@ void soundOffPoly(uint8_t instrument, uint8_t pitch)
     sendMidiNoteOff(pitch, 0, instrumentIdxToMidiChannel(instrument), toSynth);
 }
 
-void soundOnPoly(uint8_t instrument, uint8_t pitch, uint8_t velocity, int syllable = -1)
+// chord: the notes a chord synth plays for this note (chord[0] = the note), or none
+void soundOnPoly(uint8_t instrument, uint8_t pitch, uint8_t velocity, int syllable = -1,
+                 const uint8_t* chord = nullptr, int chordCount = 0)
 {
     bool toSynth = isSynthInstrument(instrument);
     const uint8_t channel = (uint8_t)instrumentIdxToMidiChannel(instrument);
     // a singing synth: which syllable, just before the note
     if (toSynth && syllable >= 0 && g_singsSyllables != nullptr && g_singsSyllables(instrument))
         sendCC(kSyllableCC, (uint8_t)((syllable % kSyllables) * 127 / (kSyllables - 1)), channel, true);
+    // a chord synth: the chord, just before the note
+    const int mode = toSynth && g_chordSynth != nullptr ? g_chordSynth(instrument) : 0;
+    if (mode > 0)
+    {
+        int count = 0;
+        if (chord != nullptr && chordCount > 1 && mode == kChordSynthLocks)
+        {
+            count = chordCount < kChordLockMax ? chordCount : kChordLockMax;
+            for (int i = 1; i < count; i++)
+                sendCC((uint8_t)(kChordLockIntervalCC + i - 1),
+                       (uint8_t)clampInt((int)chord[i] - (int)chord[0], 0, 60), channel, true);
+        }
+        else if (mode == kChordSynthNotes)
+            count = 1; // the note alone, as on the other synths
+        sendCC(kChordLockCountCC, (uint8_t)count, channel, true);
+    }
     sendMidiNoteOn(pitch, velocity, channel, toSynth);
 }
+
 
 void releaseActive(int track, ActiveNote& a)
 {
@@ -841,8 +875,9 @@ void startNote(int track,
         const uint8_t from = s_lastStartPitch[track & (kTracks - 1)];
         if ((noteFlags & kNoteFlagSlide) && from != 0 && from != pitch && isSynthInstrument(instrument))
             sendCC(kSlideFromCC, from, (uint8_t)instrumentIdxToMidiChannel(instrument), true);
-        soundOnPoly(instrument, pitch, velocity, (noteFlags >> 4) & 0x0F);
+        soundOnPoly(instrument, pitch, velocity, (noteFlags >> 4) & 0x0F, s_nextChord, s_nextChordCount);
     }
+    s_nextChordCount = 0;
     s_lastStartPitch[track & (kTracks - 1)] = pitch;
 }
 
@@ -1693,6 +1728,28 @@ void setPaletteChord(Sequencer::strPattern* p, int idx, const PaletteChord& chor
     }
 }
 
+int chordLockNotes(const Sequencer::strPattern* p, int slot, uint8_t pitch, uint8_t* out)
+{
+    if (slot < 1 || slot > kChordLockSlots || g_paletteChordNotes == nullptr || out == nullptr)
+        return 0;
+    uint8_t notes[kMaxChordNotes];
+    const int n = g_paletteChordNotes(getPaletteChord(p, slot - 1), notes, kMaxChordNotes);
+    if (n <= 0)
+        return 0;
+    // low to high
+    for (int i = 1; i < n; i++)
+        for (int k = i; k > 0 && notes[k] < notes[k - 1]; k--)
+        {
+            const uint8_t t = notes[k];
+            notes[k] = notes[k - 1];
+            notes[k - 1] = t;
+        }
+    const int count = n < kChordLockMax ? n : kChordLockMax;
+    for (int i = 0; i < count; i++)
+        out[i] = (uint8_t)clampInt((int)pitch + notes[i] - notes[0], 0, 127);
+    return count;
+}
+
 int noteCount(const Sequencer::strPattern* p, int track)
 {
     if (!validTrack(track) || p == nullptr)
@@ -2127,6 +2184,7 @@ void humanizeTrack(Sequencer::strPattern* p, int track, int amount)
 }
 
 // pitch classes (bit mask of 12) that other melodic tracks play at `tick`
+static uint16_t notePitchClasses(const Sequencer::strPattern* p, int track, const Note& n);
 static uint16_t pitchClassesAt(const Sequencer::strPattern* p, int track, int tick, bool anyTime)
 {
     uint16_t mask = 0;
@@ -2143,10 +2201,25 @@ static uint16_t pitchClassesAt(const Sequencer::strPattern* p, int track, int ti
             bool on = anyTime || (t >= n.start && t < n.start + n.length) ||
                       (n.start + n.length > uTicks && t < n.start + n.length - uTicks);
             if (on)
-                mask |= (uint16_t)(1u << (n.pitch % 12));
+                mask |= notePitchClasses(p, u, n);
         }
     }
     return mask;
+}
+
+// the pitch classes a note sounds: its own, or on a chord synth the whole chord it carries
+static uint16_t notePitchClasses(const Sequencer::strPattern* p, int track, const Note& n)
+{
+    uint16_t m = (uint16_t)(1u << (n.pitch % 12));
+    const int slot = noteChordSlot(n);
+    if (slot > 0 && g_chordSynth != nullptr && g_chordSynth(getSound(p, track)) == kChordSynthLocks)
+    {
+        uint8_t chord[kChordLockMax];
+        const int c = chordLockNotes(p, slot, n.pitch, chord);
+        for (int i = 0; i < c; i++)
+            m |= (uint16_t)(1u << (chord[i] % 12));
+    }
+    return m;
 }
 
 // The harmony of the moment at `tick`: per other melodic track, the notes sounding then, or
@@ -2179,7 +2252,7 @@ static Harmony harmonyAt(const Sequencer::strPattern* p, int track, int tick)
             if ((t >= n.start && t < n.start + n.length) ||
                 (n.start + n.length > uTicks && t < n.start + n.length - uTicks))
             {
-                on |= (uint16_t)(1u << (n.pitch % 12));
+                on |= notePitchClasses(p, u, n);
                 if (onLow < 0 || n.pitch < onLow)
                     onLow = n.pitch;
             }
@@ -2197,7 +2270,7 @@ static Harmony harmonyAt(const Sequencer::strPattern* p, int track, int tick)
                 const Note n = getNote(p, u, i);
                 if (n.start != bestStart)
                     continue;
-                on |= (uint16_t)(1u << (n.pitch % 12));
+                on |= notePitchClasses(p, u, n);
                 if (onLow < 0 || n.pitch < onLow)
                     onLow = n.pitch;
             }
@@ -2823,7 +2896,13 @@ AUDIO_CORE_RAM void playMicroStep(int track, int tickInPattern, int patternTicks
                 startNote(track, st, instrument, n.pitch, vel, length, one, 0, fx);
             }
             else
+            {
+                // a chord synth's locked note: its palette chord goes with it
+                const int slot = noteChordSlot(n);
+                if (slot > 0 && g_chordSynth != nullptr && g_chordSynth(instrument) == kChordSynthLocks)
+                    s_nextChordCount = chordLockNotes(p, slot, n.pitch, s_nextChord);
                 startNote(track, st, instrument, n.pitch, velocity, n.length, oneShot, n.flags);
+            }
         }
     }
 
@@ -3029,7 +3108,13 @@ void auditionChordWith(int track, int forceInstrument, const uint8_t* pitches, i
         else
         {
             s_lastSyllable[track & (kTracks - 1)] = (uint8_t)(g_liveSyllable % kSyllables);
-            soundOnPoly(instrument, pitch, velocity, g_liveSyllable);
+            // a chord synth playing a Canopy chord as one note: the chord goes with it
+            uint8_t lock[kChordLockMax];
+            int lockCount = 0;
+            if (count == 1 && g_liveChordSlot > 0 && g_chordSynth != nullptr &&
+                g_chordSynth(instrument) == kChordSynthLocks)
+                lockCount = chordLockNotes(p, g_liveChordSlot, pitch, lock);
+            soundOnPoly(instrument, pitch, velocity, g_liveSyllable, lock, lockCount);
         }
         a.pitches[a.count] = pitch;
         a.voices[a.count] = (int8_t)voice;
@@ -3290,6 +3375,10 @@ bool liveRecordOn(int track, const uint8_t* pitches, int count, uint8_t velocity
         n.flags = holdLength ? kNoteFlagRecording : 0;
         if (g_singsSyllables != nullptr && g_singsSyllables(getSound(p, track)))
             setNoteSyllable(n, g_liveSyllable);
+        // a chord synth: a Canopy chord is one note that keeps its palette chord
+        if (count == 1 && g_liveChordSlot > 0 && g_chordSynth != nullptr &&
+            g_chordSynth(getSound(p, track)) == kChordSynthLocks)
+            setNoteChordSlot(n, g_liveChordSlot);
         if (addNote(p, track, n) < 0)
             break;
         any = true;

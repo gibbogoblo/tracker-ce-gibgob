@@ -116,6 +116,10 @@ struct PianoRollView
     // a singing synth (LILITRON): each note shows its syllable
     const char* const* syllables = nullptr;
     int ghostSyllable = 0;
+    // a chord synth (GELADA): a note that carries a Canopy chord shows its name ("m7"); the
+    // labels of palette chords 1..15, or nullptr. ghostChordSlot: the ghost's chord (0 none)
+    const char (*chordLabels)[8] = nullptr;
+    int ghostChordSlot = 0;
 
     char title[56] = { 0 };
     char mode[12] = { 0 };

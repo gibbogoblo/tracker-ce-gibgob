@@ -768,6 +768,28 @@ void PianoRollControl::update()
         }
     }
 
+    // ---- chord names on the notes that carry a Canopy chord (a chord synth) ----
+    if (view->chordLabels && view->pattern && !overlay && rh >= 12)
+    {
+        const int fSmall = fonts[4].handle;
+        int count = noteCount(view->pattern, view->track);
+        draw::color(color::kTextDark);
+        for (int i = 0; i < count; i++)
+        {
+            const Note n = getNote(view->pattern, view->track, i);
+            const int slot = noteChordSlot(n);
+            if (slot <= 0 || n.pitch > view->topPitch || n.pitch < bottomPitch)
+                continue;
+            int s = n.start, e = n.start + n.length;
+            if (e <= firstTick || s >= lastTick || s < firstTick)
+                continue;
+            const int x1 = tickToX(s), x2 = tickToX(e > lastTick ? lastTick : e) - pad;
+            if (x2 - x1 < 26 || !draw::room(14 + kReserve))
+                continue;
+            draw::text(x1 + 3, pitchToY(n.pitch) + rh / 2, fSmall, OPT_CENTERY, view->chordLabels[slot - 1]);
+        }
+    }
+
     // ---- the other melodic tracks' notes: faint, behind nothing, dropped first ----
     if (view->otherTracks && view->pattern && !overlay)
     {
@@ -840,6 +862,17 @@ void PianoRollControl::update()
                 draw::color(color::kSelect);
                 draw::text(tickToX(gs) + 3, pitchToY(p) + rh / 2, fonts[4].handle, OPT_CENTERY,
                            view->syllables[view->ghostSyllable & 7]);
+            }
+        }
+        // the chord the ghost will carry
+        if (view->chordLabels && view->ghostChordSlot > 0 && rh >= 12 && view->ghostCount > 0)
+        {
+            const int p = view->ghostPitches[0];
+            if (p <= view->topPitch && p >= bottomPitch && gs >= firstTick && gs < lastTick)
+            {
+                draw::color(color::kSelect);
+                draw::text(tickToX(gs) + 3, pitchToY(p) + rh / 2, fonts[4].handle, OPT_CENTERY,
+                           view->chordLabels[(view->ghostChordSlot - 1) % kChordLockSlots]);
             }
         }
     }
