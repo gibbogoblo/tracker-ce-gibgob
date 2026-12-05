@@ -183,11 +183,75 @@ static void testPlayback()
     CHECK(laneCount(1, 0) == 2 && findKey(findLane(1, 0, 3), 0) == 0, "round trip");
 }
 
+
+// parameter locks: the value on the locked steps, the old line everywhere else
+static void testLocks()
+{
+    reset();
+    uint8_t bits[16] = {};
+    auto set = [&](int st) { bits[st >> 3] |= (uint8_t)(1u << (st & 7)); };
+    auto at = [](int idx, int st) { return (int)lroundf(evaluate(*lane(idx), (float)st, 100 / 255.0f) * 255.0f); };
+    CHECK(lockSteps(3, 2, 10, bits, 16, 200, 100) == 0, "nothing locked: nothing to do");
+    CHECK(findLane(3, 2, 10) < 0, "no lane made");
+    set(4); set(5); set(12);
+    CHECK(lockSteps(3, 2, 10, bits, 16, 200, 100) == 1, "locked");
+    int idx = findLane(3, 2, 10);
+    CHECK(idx >= 0, "lane made");
+    for (int st = 0; st < 16; st++)
+    {
+        const int want = (st == 4 || st == 5 || st == 12) ? 200 : 100;
+        CHECK(at(idx, st) == want, "no lane: step %d = %d (want %d)", st, at(idx, st), want);
+    }
+    // the change lands late: halfway into the step before, still near the old value
+    CHECK(evaluate(*lane(idx), 3.5f, 0) * 255.0f < 110.0f, "rise is late (%f)", evaluate(*lane(idx), 3.5f, 0) * 255.0f);
+    CHECK(evaluate(*lane(idx), 5.5f, 0) * 255.0f > 190.0f, "fall is late (%f)", evaluate(*lane(idx), 5.5f, 0) * 255.0f);
+    // an existing ramp 0..15: 0 -> 150; lock step 8 to 20, the ramp stays elsewhere
+    reset();
+    int r = addLane(1, 0, 7);
+    setKey(r, 0, 0);
+    setKey(r, 15, 150);
+    int ramp[16];
+    for (int st = 0; st < 16; st++)
+        ramp[st] = at(r, st);
+    uint8_t one[16] = {};
+    one[1] = 1; // step 8
+    CHECK(lockSteps(1, 0, 7, one, 16, 20, 100) == 1, "locked on a ramp");
+    for (int st = 0; st < 16; st++)
+    {
+        const int want = st == 8 ? 20 : ramp[st];
+        CHECK(std::abs(at(r, st) - want) <= 1, "ramp: step %d = %d (want %d)", st, at(r, st), want);
+    }
+    // the first and the last step
+    reset();
+    uint8_t ends[16] = {};
+    ends[0] = 1;   // step 0
+    ends[1] = 0x80; // step 15
+    CHECK(lockSteps(1, 1, 3, ends, 16, 255, 0) == 1, "ends");
+    idx = findLane(1, 1, 3);
+    CHECK(at(idx, 0) == 255 && at(idx, 15) == 255 && at(idx, 1) == 0 && at(idx, 14) == 0, "ends values");
+    // too many runs for 32 keys: refused, the lane as it was
+    reset();
+    int full = addLane(2, 0, 4);
+    setKey(full, 0, 50);
+    uint8_t many[16];
+    for (int i = 0; i < 16; i++)
+        many[i] = 0x55; // every other step of 128
+    CHECK(lockSteps(2, 0, 4, many, 128, 200, 50) == -1, "full: refused");
+    CHECK(lane(full)->count == 1 && lane(full)->keys[0].value == 50, "full: lane kept");
+    CHECK(lockSteps(2, 1, 4, many, 128, 200, 50) == -1 && findLane(2, 1, 4) < 0, "full, new: no lane left behind");
+    // 7 lanes: an 8th parameter has no room
+    reset();
+    for (int i = 0; i < kMaxLanesPerTrack; i++)
+        addLane(5, 0, 20 + i);
+    CHECK(lockSteps(5, 0, 99, one, 16, 10, 0) == -1, "no lane room");
+}
+
 int main()
 {
     testLanes();
     testKeys();
     testPlayback();
+    testLocks();
     if (failures)
     {
         printf("automation_test: %d failures\n", failures);

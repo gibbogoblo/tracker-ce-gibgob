@@ -18,6 +18,20 @@ void bindModuleSwitchButtons(InputProcessor* ip, void (*switchFunct)(uint8_t));
 extern bool g_shiftLatched; // Shift is a toggle on GibGob screens
 extern bool g_recArmed;     // Rec is a toggle: live recording while playing
 extern int g_recTrack;      // the track a live take is on (its end stops the take)
+// a parameter lock in the making: the piano roll's P-lock tool opens the synth editor with this
+// set; what is changed there goes onto the selected notes' steps (as automation) when it closes
+struct PLockSession
+{
+    bool active = false;
+    bool snapped = false; // the synth editor took the patch as it was
+    int track = 0;
+    int pattern = 0;
+    int part = -1;
+    int steps = 0;      // the track's length in steps
+    int notes = 0;      // notes locked
+    uint8_t bits[16] = {}; // the steps the notes play on
+};
+extern PLockSession g_plock;
 // the end of a live take: fed the recording track's playhead on every poll, says when it wrapped
 // round (the track's end). A jump back before the take has moved on (the playhead set back to the
 // start when the count-in ends, or a stale position from the last run) is not the end.

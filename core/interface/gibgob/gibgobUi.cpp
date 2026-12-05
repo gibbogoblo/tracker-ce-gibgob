@@ -18,6 +18,7 @@ namespace gibgob
 {
 
 bool g_shiftLatched = false;
+PLockSession g_plock;
 bool g_recArmed = false;
 int g_recTrack = -1; // the track a live take is on (the screen's, or the last one recorded on)
 

@@ -436,7 +436,7 @@ void cGibGobPages::refresh()
     }
     else
     {
-        // the Chord Canopy: the chord of Shift + top `row` in the piano roll
+        // the Chord Canopy: the chord of top `row` in the piano roll
         CanopyView& v = canopy();
         view.canopy = &v;
         view.card = nullptr;

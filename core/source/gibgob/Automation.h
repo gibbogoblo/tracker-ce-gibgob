@@ -73,6 +73,12 @@ void removeKey(int idx, int step);
 int segmentAt(int idx, int step);
 void setCurve(int idx, int segment, int curve);
 
+// A parameter lock: the parameter takes `value` (0..255) on the steps set in `steps` (bit s of
+// byte s/8, steps 0..count-1) and keeps what it had elsewhere (the lane's line, or `base` with no
+// lane). Keys go in around each locked run with steep slopes, so the change lands on the step.
+// 1: done; 0: nothing to do; -1: no room (7 lanes, or 32 keys): the lane is left as it was.
+int lockSteps(int pattern, int track, int paramId, const uint8_t* steps, int count, int value, int base);
+
 // the lane's value (0..1) at a position in steps; `base` when it has no keyframes
 float evaluate(const Lane& l, float stepPos, float base);
 // a slope's shape: 0..1 at t (0..1) from value a to b with `curve`

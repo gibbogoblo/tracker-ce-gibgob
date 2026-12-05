@@ -7,6 +7,7 @@
 #include "core/interfacePopups.h"
 #include "core/songTimer.h"
 #include "display.h"
+#include "gibgob/Automation.h"
 #include "gibgob/GrainRecorder.h"
 #include "gibgob/MelodicTrack.h"
 #include "gibgob/gibgobHelp.h"
@@ -106,6 +107,11 @@ struct State
     int snapPart;
     int snapEngine;
     char snapName[32];
+    // a P-lock from the piano roll: the patch as it was when the editor opened
+    float lockRaw[kMaxParams];
+    float lockMapped[kMaxParams];
+    int lockCount;
+    int lockEngine;
 };
 __NOINIT(EXTERNAL_RAM) alignas(8) uint8_t s_stateMemory[sizeof(State)];
 State* s = nullptr;
@@ -292,6 +298,69 @@ void takeSnapshot()
     s->snapPart = GS->part;
     s->snapEngine = engineIdx();
     polystrncpy(s->snapName, settings().patchName, sizeof(s->snapName));
+}
+
+// ---- P-lock (g_plock): the piano roll's selected notes get what is changed here ----
+void startLock()
+{
+    s->lockCount = (int)meta().params.size();
+    if (s->lockCount > kMaxParams)
+        s->lockCount = kMaxParams;
+    for (int i = 0; i < s->lockCount; i++)
+    {
+        s->lockRaw[i] = rawValue(i);
+        s->lockMapped[i] = mappedValue(i);
+    }
+    s->lockEngine = engineIdx();
+    g_plock.snapped = true;
+}
+
+// leaving the editor: every changed parameter goes back to its own value in the sound and onto
+// the locked steps as automation
+void commitLock()
+{
+    const PLockSession L = g_plock;
+    g_plock = PLockSession();
+    if (L.part != GS->part)
+        return;
+    if (engineIdx() != s->lockEngine)
+    {
+        mtPopups.show(0, "P-lock off: the engine changed", 2);
+        return;
+    }
+    const auto& m = meta();
+    const int n = s->lockCount < (int)m.params.size() ? s->lockCount : (int)m.params.size();
+    int locked = 0, full = 0, fixed = 0;
+    for (int i = 0; i < n; i++)
+    {
+        if (rawValue(i) == s->lockRaw[i])
+            continue;
+        const float now = mappedValue(i);
+        setRaw(i, s->lockRaw[i]); // the sound keeps its own value
+        const bool canLock = !m.params[i].invalidatesOtherMetadata && i != m.voiceSleepParamId && !m.params[i].displayName.empty();
+        if (!canLock)
+        {
+            fixed++;
+            continue;
+        }
+        const int r = automation::lockSteps(L.pattern, L.track, i, L.bits, L.steps, (int)lroundf(now * 255.0f),
+                                            (int)lroundf(s->lockMapped[i] * 255.0f));
+        if (r > 0)
+            locked++;
+        else if (r < 0)
+            full++;
+    }
+    char msg[64];
+    if (full > 0)
+        snprintf(msg, sizeof(msg), "P-lock: %d set, %d no room (7 lanes / 32 points)", locked, full);
+    else if (locked > 0)
+        snprintf(msg, sizeof(msg), "P-lock: %d parameter%s on %d note%s", locked, locked == 1 ? "" : "s", L.notes,
+                 L.notes == 1 ? "" : "s");
+    else if (fixed > 0)
+        snprintf(msg, sizeof(msg), "P-lock: those can't be locked");
+    else
+        snprintf(msg, sizeof(msg), "P-lock: nothing changed");
+    mtPopups.show(0, msg, 2);
 }
 
 void applyValues(const float* values)
@@ -699,6 +768,15 @@ void cGibGobSynth::start(uint32_t options)
     if (s->snapPart != part || s->snapEngine != engineIdx() || strncmp(s->snapName, settings().patchName, 32) != 0)
         patchChanged();
 
+    // a P-lock from the piano roll: the patch as it is now is what the other steps keep
+    if (g_plock.active && g_plock.part != part)
+        g_plock = PLockSession();
+    if (g_plock.active && !g_plock.snapped)
+    {
+        startLock();
+        say("P-LOCK: changes go to the selected notes");
+    }
+
     songTimer.hide();
     titleBar->hide();
     setDefaultScreenFunct();
@@ -712,6 +790,8 @@ void cGibGobSynth::stop()
         finishRecording(); // leaving the screen keeps the take
     releaseNotes();
     restoreCompare();
+    if (g_plock.active && g_plock.snapped)
+        commitLock();
     moduleRefresh = 0;
 }
 
@@ -1038,7 +1118,7 @@ void cGibGobSynth::refresh()
     else if (s->comparing)
         snprintf(v.title, sizeof(v.title), "COMPARE: as saved");
     else
-        snprintf(v.title, sizeof(v.title), "%s", pm.title[0] ? pm.title : kPageNames[page]);
+        snprintf(v.title, sizeof(v.title), "%s%s", g_plock.active ? "P-LOCK  " : "", pm.title[0] ? pm.title : kPageNames[page]);
 
     // panels
     int cursorRole = (v.cursor < l.cellCount) ? l.cell[v.cursor].role : 0;

@@ -344,7 +344,83 @@ float evaluate(const Lane& l, float stepPos, float base)
     return k[n - 1].value / 255.0f;
 }
 
-// ---- the whole pool ----
+int lockSteps(int pattern, int track, int paramId, const uint8_t* steps, int count, int value, int base)
+{
+    count = clampi(count, 0, 128);
+    value = clampi(value, 0, 255);
+    base = clampi(base, 0, 255);
+    auto on = [&](int st) { return st >= 0 && st < count && (steps[st >> 3] & (1u << (st & 7))); };
+    bool any = false;
+    for (int st = 0; st < count; st++)
+        any = any || on(st);
+    if (!any)
+        return 0;
+    const bool had = findLane(pattern, track, paramId) >= 0;
+    const int idx = addLane(pattern, track, paramId);
+    if (idx < 0)
+        return -1;
+    const Lane backup = s_pool[idx];
+    const float b = base / 255.0f;
+    auto valueAt = [&](int st) { return (int)lroundf(evaluate(s_pool[idx], (float)st, b) * 255.0f); };
+    // the curve of the slope a step sits on (or the key on it), in the lane as it is now
+    auto curveAt = [&](int st) {
+        const Lane& l = s_pool[idx];
+        int c = 0;
+        for (int k = 0; k < l.count && l.keys[k].step <= st; k++)
+            c = l.keys[k].curve;
+        return c;
+    };
+    auto steep = [](int from, int to) { return to > from ? -kCurveMax : kCurveMax; }; // the change late in the step
+    bool ok = true;
+    for (int a = 0; a < count && ok; a++)
+    {
+        if (!on(a))
+            continue;
+        int e = a;
+        while (on(e + 1))
+            e++;
+        const int before = a > 0 ? valueAt(a - 1) : -1;
+        const int after = e + 1 < count ? valueAt(e + 1) : -1;
+        const int afterCurve = e + 1 < count ? curveAt(e + 1) : 0;
+        for (int st = a; st <= e; st++)
+            removeKey(idx, st);
+        if (before >= 0)
+        {
+            ok = ok && setKey(idx, a - 1, before);
+            const int k = findKey(idx, a - 1);
+            if (k >= 0)
+                s_pool[idx].keys[k].curve = (int8_t)steep(before, value);
+        }
+        ok = ok && setKey(idx, a, value);
+        if (e != a)
+            ok = ok && setKey(idx, e, value);
+        int k = findKey(idx, e);
+        if (k >= 0)
+            s_pool[idx].keys[k].curve = (int8_t)(after >= 0 ? steep(value, after) : 0);
+        if (after >= 0)
+        {
+            const bool fresh = findKey(idx, e + 1) < 0;
+            ok = ok && setKey(idx, e + 1, after);
+            k = findKey(idx, e + 1);
+            if (fresh && k >= 0)
+                s_pool[idx].keys[k].curve = (int8_t)afterCurve;
+        }
+        a = e;
+    }
+    if (!ok)
+    {
+        if (had)
+            s_pool[idx] = backup;
+        else
+            removeLane(idx);
+        changed();
+        return -1;
+    }
+    changed();
+    return 1;
+}
+
+// ---- the whole pool ----// ---- the whole pool ----
 
 void reset()
 {

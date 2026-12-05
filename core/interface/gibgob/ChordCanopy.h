@@ -19,7 +19,7 @@ struct CanopyView
 
     char title[40] = { 0 };
     char chordName[24] = { 0 };
-    int chordIndex = 0; // 0..7: Shift + top 1..8
+    int chordIndex = 0; // 0..7: piano roll top 1..8
 
     uint8_t notes[kMaxNotes] = { 0 }; // the chord's notes
     int noteCount = 0;

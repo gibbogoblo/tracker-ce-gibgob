@@ -9,6 +9,7 @@
 #include "core/songTimer.h"
 #include "fileManager.h"
 #include "gibgob/MelodicTrack.h"
+#include "gibgob/AutomationDevice.h"
 #include "gibgob/Impro.h"
 #include "gibgob/Whistle.h"
 #include "gibgob/WhistleRec.h"
@@ -70,6 +71,21 @@ static void functParams(uint8_t state);
 static void functCopy(uint8_t state);
 
 static bool s_otherTracks = false; // ghost notes (Edit menu)
+// the top row without Shift: the 8 Canopy chords (default) or the track's 8 notes
+static bool s_noteMode = false;
+// Shift + top: the tools
+enum TopTool
+{
+    kTopNotesChords = 0,
+    kTopSelectAll,
+    kTopOctDown,
+    kTopOctUp,
+    kTopPLock,
+    kTopLegato,
+    kTopDouble,
+    kTopGhosts,
+};
+static const char* const kTopToolNames[8] = { "", "Sel all", "Oct -", "Oct +", "P-lock", "Legato", "Double", "Ghosts" };
 static int s_toolCol = 0;          // Edit menu: the tool column under the cursor
 
 // the Edit menu's tool buttons (Shift + Note), 2 rows of 5; values are utility() codes
@@ -515,9 +531,18 @@ void cPianoRoll::refreshView()
     {
         if (view.shift && !pads)
         {
+            // Shift: the tools
+            snprintf(barText[i], sizeof(barText[i]), "%s",
+                     i == kTopNotesChords ? (s_noteMode ? "Notes" : "Chords") : kTopToolNames[i]);
+            view.bar.fill[i] = i == kTopPLock ? color::kFx1Btn : color::kMelodic;
+            view.bar.highlighted[i] = (i == kTopNotesChords && s_noteMode) || (i == kTopGhosts && s_otherTracks);
+        }
+        else if (!pads && !s_noteMode)
+        {
+            // the 8 Canopy chords
             paletteChordName(getPaletteChord(p, i), barText[i], sizeof(barText[i]));
             view.bar.fill[i] = color::kMelodic;
-            view.bar.highlighted[i] = (chordSlot == i);
+            view.bar.highlighted[i] = held[i] || (chordSlot == i);
         }
         else if (view.shift)
         {
@@ -1411,14 +1436,19 @@ void cPianoRoll::topButton(int button, bool pressed)
 
     Sequencer::strPattern* p = current();
     bool pads = padsMode();
-    const bool chords = shiftActive(); // Shift + top: the chord palette
-    if (chords && pads)
+    if (shiftActive() && pads)
     {
         sliceFxButton(button);
         return;
     }
+    if (shiftActive())
+    {
+        topTool(button); // Shift + top: the tools
+        return;
+    }
+    const bool chords = !pads && !s_noteMode; // the Canopy chords (the note mode: the track's notes)
     bool recording = g_recArmed && sequencer.isPlay();
-    int slot = button; // Shift + top 1-8 = palette chords 1-8
+    int slot = button; // top 1-8 = palette chords 1-8
     heldIsNote[button] = false;
 
     uint8_t notes[kMaxChordNotes];
@@ -1604,6 +1634,68 @@ void cPianoRoll::releaseAllButtons()
     auditionOff(track);
 }
 
+// Shift + top button: the tools
+void cPianoRoll::topTool(int button)
+{
+    Sequencer::strPattern* p = current();
+    switch (button)
+    {
+        case kTopNotesChords:
+            s_noteMode = !s_noteMode;
+            chordSlot = -1;
+            inversion = 0;
+            g_shiftLatched = false; // back to playing
+            mtPopups.show(0, s_noteMode ? "Top row: notes" : "Top row: chords", 1);
+            break;
+        case kTopSelectAll: utility(kToolSelectAll); return;
+        case kTopOctDown: utility(kToolOctDown); return;
+        case kTopOctUp: utility(kToolOctUp); return;
+        case kTopLegato: utility(kToolLegato); return;
+        case kTopDouble: utility(kToolDouble); return;
+        case kTopGhosts: utility(kToolGhosts); return;
+        case kTopPLock:
+        {
+            // the selected notes' steps get what is changed in the synth editor
+            const int part = automation::trackSynthPart(track);
+            if (part < 0)
+            {
+                mtPopups.show(0, "P-lock: synth tracks only", 1);
+                break;
+            }
+            g_plock = PLockSession();
+            g_plock.steps = trackSteps(p, track);
+            const int count = noteCount(p, track);
+            for (int i = 0; i < count; i++)
+            {
+                const Note n = getNote(p, track, i);
+                if (!(n.flags & kNoteFlagSelected))
+                    continue;
+                g_plock.notes++;
+                const int first = n.start / kTicksPerStep;
+                const int last = (n.start + (n.length > 0 ? n.length - 1 : 0)) / kTicksPerStep;
+                for (int st = first; st <= last && st < g_plock.steps && st < 128; st++)
+                    g_plock.bits[st >> 3] |= (uint8_t)(1u << (st & 7));
+            }
+            if (g_plock.notes == 0)
+            {
+                g_plock = PLockSession();
+                mtPopups.show(0, "P-lock: select notes first (Insert / Sel all)", 2);
+                break;
+            }
+            g_plock.active = true;
+            g_plock.track = track;
+            g_plock.pattern = mtProject.values.actualPattern;
+            g_plock.part = part;
+            g_shiftLatched = false;
+            releaseAllButtons();
+            openSoundParameters(this, track);
+            return;
+        }
+        default: return;
+    }
+    refreshView();
+}
+
 void cPianoRoll::utility(int button)
 {
     Sequencer::strPattern* p = current();
@@ -1708,7 +1800,7 @@ void cPianoRoll::openTrackPage()
     mtInterface.activateModule(&gibgobPages, options);
 }
 
-// Shift + FX2: the chord page (the 8 Shift chords and how they are played)
+// Shift + FX2: the chord page (the 8 top-row chords and how they are played)
 void cPianoRoll::openChordPage()
 {
     releaseAllButtons();
