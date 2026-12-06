@@ -461,28 +461,19 @@ void cGibGobPages::refresh()
         if (s_listOpen)
         {
             static const char* const kKeys[12] = { "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
-            v.listCount = kChordListCount;
-            s_listIndex = clampInt(s_listIndex, 0, kChordListCount - 1);
+            const int total = chordListTotal();
+            v.listCount = total;
+            s_listIndex = clampInt(s_listIndex, 0, total - 1);
             v.listIndex = s_listIndex;
             snprintf(v.listKey, sizeof(v.listKey), "%s", kKeys[s_listKey % 12]);
             // a window of rows around the highlighted one
             const int rows = CanopyView::kListRows;
-            int first = clampInt(s_listIndex - rows / 2, 0, kChordListCount > rows ? kChordListCount - rows : 0);
+            int first = clampInt(s_listIndex - rows / 2, 0, total > rows ? total - rows : 0);
             v.listShown = 0;
-            for (int i = first; i < kChordListCount && v.listShown < rows; i++)
+            for (int i = first; i < total && v.listShown < rows; i++)
             {
                 CanopyView::ListRow& r = v.listRows[v.listShown];
-                const ChordListEntry& e = kChordList[i];
-                snprintf(r.name, sizeof(r.name), "%s", e.name);
-                r.style = e.style;
-                int len = 0;
-                r.chords[0] = 0;
-                for (int k = 0; k < 8 && len < (int)sizeof(r.chords) - 1; k++)
-                {
-                    char nm[12];
-                    chordListShortName(s_listKey + e.root[k], e.type[k], nm, sizeof(nm));
-                    len += snprintf(r.chords + len, sizeof(r.chords) - (size_t)len, k ? " %s" : "%s", nm);
-                }
+                chordListRow(i, s_listKey, r.style, r.name, sizeof(r.name), r.chords, sizeof(r.chords));
                 if (i == s_listIndex)
                     v.listCursor = v.listShown;
                 v.listShown++;
@@ -506,15 +497,19 @@ void cGibGobPages::refresh()
             fd.meter = 0;
             fd.meterMax = 0;
             fd.color = i < 4 ? 0xFFC83A : kFeelColors[f.mode];
-            const int n = chordType(c.type).count;
+            const int n = chordNoteCount(c.type, c.voicing) > 0 ? chordNoteCount(c.type, c.voicing) : 1;
+            const bool j6 = isJ6ChordType(c.type);
             switch (ids[i])
             {
                 case kFieldRoot: snprintf(fd.label, 10, "Root"); snprintf(fd.value, 12, "%s", mtNotes[c.root]); break;
-                case kFieldType: snprintf(fd.label, 10, "Type"); snprintf(fd.value, 12, "%s", chordType(c.type).label); break;
+                case kFieldType: snprintf(fd.label, 10, "Type"); paletteChordLabel(c, fd.value, 12); break;
                 case kFieldInversion: snprintf(fd.label, 10, "Inversion"); snprintf(fd.value, 12, "%d", c.inversion % n); break;
                 case kFieldVoicing:
                     snprintf(fd.label, 10, "Voicing");
-                    snprintf(fd.value, 12, "%s", kVoicingNames[c.voicing < kVoicingCount ? c.voicing : 0]);
+                    if (j6)
+                        snprintf(fd.value, 12, "J-6 %d", c.type - kChordJ6Base + 1);
+                    else
+                        snprintf(fd.value, 12, "%s", kVoicingNames[c.voicing < kVoicingCount ? c.voicing : 0]);
                     break;
                 case kFieldStrumSpeed:
                     snprintf(fd.label, 10, "Speed");
@@ -727,8 +722,9 @@ void cGibGobPages::toggleChordList()
 // the first chord of the highlighted progression, briefly
 void cGibGobPages::auditionListChord()
 {
-    PaletteChord pc[8];
-    chordListChords(s_listIndex, s_listKey, pc);
+    PaletteChord pc[kPaletteSize];
+    uint8_t slots[kPaletteSize];
+    chordListPalette(s_listIndex, s_listKey, pc, slots);
     uint8_t notes[kMaxChordNotes];
     const int n = buildPaletteChord(pc[0], notes, kMaxChordNotes);
     if (n > 0)
@@ -739,11 +735,12 @@ void cGibGobPages::auditionListChord()
 void cGibGobPages::loadChordList()
 {
     Sequencer::strPattern* p = current();
-    PaletteChord pc[8];
-    chordListChords(s_listIndex, s_listKey, pc);
+    PaletteChord pc[kPaletteSize];
+    uint8_t slots[kPaletteSize];
+    const int count = chordListPalette(s_listIndex, s_listKey, pc, slots);
     beginEdit(kEditPalette);
-    for (int i = 0; i < 8; i++)
-        setPaletteChord(p, i, pc[i]);
+    for (int i = 0; i < count; i++)
+        setPaletteChord(p, slots[i], pc[slots[i]]);
     markChanged();
     s_listOpen = false;
     row = 0;
@@ -878,7 +875,7 @@ void cGibGobPages::moveCursor(int dCol, int dRow)
             // the list: Up/Down a progression, Left/Right the key
             if (dRow != 0)
             {
-                s_listIndex = clampInt(s_listIndex + dRow, 0, kChordListCount - 1);
+                s_listIndex = clampInt(s_listIndex + dRow, 0, chordListTotal() - 1);
                 auditionListChord();
             }
             if (dCol != 0)
@@ -903,7 +900,7 @@ void cGibGobPages::changeValue(int delta, bool big)
 
     if (page == kPagePalette && s_listOpen)
     {
-        s_listIndex = clampInt(s_listIndex + delta * (big ? 4 : 1), 0, kChordListCount - 1);
+        s_listIndex = clampInt(s_listIndex + delta * (big ? 4 : 1), 0, chordListTotal() - 1);
         auditionListChord();
         refresh();
         return;
@@ -923,16 +920,33 @@ void cGibGobPages::changeValue(int delta, bool big)
             switch (field)
             {
                 case kFieldRoot: c.root = (uint8_t)clampInt(c.root + delta * (big ? 12 : 1), 0, 127); break;
-                case kFieldType: c.type = (uint8_t)wrap(c.type + delta * (big ? 4 : 1), kChordTypeCount); break;
+                case kFieldType:
+                    // a J-6 chord: +/- leaves the set for the chord types (from the start of the pool)
+                    if (isJ6ChordType(c.type))
+                    {
+                        c.type = (uint8_t)(delta > 0 ? 0 : kChordTypeCount - 1);
+                        c.voicing = kVoicingClose;
+                        c.inversion = 0;
+                    }
+                    else
+                        c.type = (uint8_t)wrap(c.type + delta * (big ? 4 : 1), kChordTypeCount);
+                    break;
                 case kFieldInversion:
                 {
-                    const int count = chordType(c.type).count;
-                    c.inversion = (uint8_t)wrap(c.inversion + delta, count);
+                    const int count = chordNoteCount(c.type, c.voicing);
+                    c.inversion = (uint8_t)wrap(c.inversion + delta, count > 0 ? count : 1);
                     break;
                 }
-                default: c.voicing = (uint8_t)wrap(c.voicing + delta, kVoicingCount); break;
+                default:
+                    // a J-6 chord's voicing is the listed one (its voicing field holds the key)
+                    if (!isJ6ChordType(c.type))
+                        c.voicing = (uint8_t)wrap(c.voicing + delta, kVoicingCount);
+                    break;
             }
-            c.inversion = (uint8_t)(c.inversion % chordType(c.type).count);
+            {
+                const int count = chordNoteCount(c.type, c.voicing);
+                c.inversion = (uint8_t)(c.inversion % (count > 0 ? count : 1));
+            }
             setPaletteChord(p, row, c);
             uint8_t notes[kMaxChordNotes];
             const int count = buildPaletteChord(c, notes, kMaxChordNotes);

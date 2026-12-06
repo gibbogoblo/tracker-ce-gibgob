@@ -2,6 +2,7 @@
 #define GIBGOB_CHORDS_H_
 
 #include "gibgob/MelodicTrack.h"
+#include "gibgob/gibgobJ6.h"
 #include "mtStructs.h"
 
 #include <stdint.h>
@@ -65,15 +66,49 @@ inline const ChordType& chordType(int type)
     return kChordPool[(type >= 0 && type < kChordTypeCount) ? type : 0];
 }
 
+// a J-6 chord's notes as listed (low to high); returns how many
+inline int j6ChordNotes(int type, int key, int* notes)
+{
+    const J6Set& set = kJ6Sets[isJ6ChordType(type) ? type - kChordJ6Base : 0];
+    const uint8_t* src = set.notes[((key % 12) + 12) % 12];
+    int n = 0;
+    for (int i = 0; i < 4; i++)
+        if (src[i] != 0)
+            notes[n++] = src[i];
+    return n;
+}
+
+// how many notes a chord has (a J-6 chord: its key's voicing)
+inline int chordNoteCount(int type, int voicing)
+{
+    if (isJ6ChordType(type))
+    {
+        int notes[4];
+        return j6ChordNotes(type, voicing, notes);
+    }
+    return chordType(type).count;
+}
+
 // Builds the notes of a chord, lowest first. Returns the number written.
+// A J-6 chord keeps its listed voicing, moved so its lowest note is `root`.
 inline int buildChordNotes(int type, int root, int inversion, int voicing, uint8_t* out, int maxOut)
 {
     const ChordType& c = chordType(type);
     int notes[kMaxChordNotes];
     int n = c.count;
+    const bool j6 = isJ6ChordType(type);
 
-    for (int i = 0; i < n; i++)
-        notes[i] = root + c.intervals[i];
+    if (j6)
+    {
+        n = j6ChordNotes(type, voicing, notes);
+        const int shift = root - notes[0];
+        for (int i = 0; i < n; i++)
+            notes[i] += shift;
+        voicing = kVoicingClose; // the voicing field holds the key: the shape is the listed one
+    }
+    else
+        for (int i = 0; i < n; i++)
+            notes[i] = root + c.intervals[i];
 
     // inversion: move the lowest notes up an octave
     int inv = n > 0 ? inversion % n : 0;
@@ -143,9 +178,60 @@ inline int buildPaletteChord(const PaletteChord& c, uint8_t* out, int maxOut)
     return buildChordNotes(c.type, c.root, c.inversion, c.voicing, out, maxOut);
 }
 
-// e.g. "C4 Maj7"
+// a J-6 chord's listed name, moved by `shift` semitones: every note name that starts the name
+// or follows a "/" is transposed ("C#M9/C" up 2: "D#M9/D"); "#9" or "b5" are left alone
+inline void j6ChordName(int type, int key, int shift, char* out, int outLen)
+{
+    static const char* const kPc[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    const char* in = kJ6Sets[isJ6ChordType(type) ? type - kChordJ6Base : 0].names[((key % 12) + 12) % 12];
+    int len = 0;
+    bool noteNext = true;
+    for (const char* q = in; *q && len < outLen - 1; q++)
+    {
+        static const int8_t kLetter[7] = { 9, 11, 0, 2, 4, 5, 7 }; // A..G
+        if (noteNext && *q >= 'A' && *q <= 'G')
+        {
+            int pc = kLetter[*q - 'A'];
+            if (q[1] == '#')
+                pc++, q++;
+            else if (q[1] == 'b')
+                pc--, q++;
+            pc = ((pc + shift) % 12 + 12) % 12;
+            len += snprintf(out + len, (size_t)(outLen - len), "%s", kPc[pc]);
+            if (len > outLen - 1)
+                len = outLen - 1;
+            noteNext = false;
+            continue;
+        }
+        noteNext = *q == '/';
+        out[len++] = *q;
+    }
+    out[len] = 0;
+}
+
+// the chord's name without its octave: "Maj7", or a J-6 chord's own ("Dm9/F")
+inline void paletteChordLabel(const PaletteChord& c, char* out, int outLen)
+{
+    if (isJ6ChordType(c.type))
+    {
+        int notes[4];
+        const int n = j6ChordNotes(c.type, c.voicing, notes);
+        j6ChordName(c.type, c.voicing, n > 0 ? (int)c.root - notes[0] : 0, out, outLen);
+        return;
+    }
+    snprintf(out, (size_t)outLen, "%s", chordType(c.type).label);
+}
+
+// e.g. "C4 Maj7", or "J-6 1 Cadd9"
 inline void paletteChordName(const PaletteChord& c, char* out, int outLen)
 {
+    if (isJ6ChordType(c.type))
+    {
+        char label[20];
+        paletteChordLabel(c, label, sizeof(label));
+        snprintf(out, (size_t)outLen, "J-6 %d %s", c.type - kChordJ6Base + 1, label);
+        return;
+    }
     snprintf(out, (size_t)outLen, "%s %s", mtNotes[c.root > 127 ? 127 : c.root], chordType(c.type).label);
 }
 

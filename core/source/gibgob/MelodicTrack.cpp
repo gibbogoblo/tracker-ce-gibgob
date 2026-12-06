@@ -1689,9 +1689,9 @@ static bool readStoredChord(const Sequencer::strPattern* p, int idx, PaletteChor
     if (s[0] == 0)
         return false;
     c.root = (uint8_t)clampInt(s[0] - 1, 0, 127);
-    c.type = s[1] < kChordTypeCount ? s[1] : 0;
+    c.type = (s[1] < kChordTypeCount || isJ6ChordType(s[1])) ? s[1] : 0;
     c.inversion = s[2] < kMaxChordNotes ? s[2] : 0;
-    c.voicing = s[3] < kVoicingCount ? s[3] : 0;
+    c.voicing = s[3] < (isJ6ChordType(c.type) ? 12 : kVoicingCount) ? s[3] : 0;
     return true;
 }
 
@@ -1721,9 +1721,10 @@ void setPaletteChord(Sequencer::strPattern* p, int idx, const PaletteChord& chor
         ensureHeaderLocked(p, track);
         uint8_t* s = rawBytes(p, track) + kSlotPalette * kSlotBytes + (i % 2) * 4;
         s[0] = (uint8_t)(clampInt(all[i].root, 0, 127) + 1);
-        s[1] = all[i].type < kChordTypeCount ? all[i].type : 0;
+        const bool j6 = isJ6ChordType(all[i].type);
+        s[1] = (all[i].type < kChordTypeCount || j6) ? all[i].type : 0;
         s[2] = all[i].inversion;
-        s[3] = all[i].voicing < kVoicingCount ? all[i].voicing : 0;
+        s[3] = all[i].voicing < (j6 ? 12 : kVoicingCount) ? all[i].voicing : 0;
         g_def.palette[i] = all[i];
     }
 }

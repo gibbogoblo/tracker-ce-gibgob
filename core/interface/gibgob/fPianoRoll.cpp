@@ -270,7 +270,8 @@ int cPianoRoll::chordNoteCount()
 {
     if (chordSlot < 0)
         return 1;
-    return chordType(getPaletteChord(current(), chordSlot).type).count;
+    const PaletteChord c = getPaletteChord(current(), chordSlot);
+    return gibgob::chordNoteCount(c.type, c.voicing);
 }
 
 void cPianoRoll::refreshView()
@@ -348,7 +349,7 @@ void cPianoRoll::refreshView()
     {
         // a chord synth: each note that carries a chord shows its name
         for (int i = 0; i < kChordLockSlots; i++)
-            snprintf(s_chordLabels[i], sizeof(s_chordLabels[i]), "%s", chordType(getPaletteChord(p, i).type).label);
+            paletteChordLabel(getPaletteChord(p, i), s_chordLabels[i], sizeof(s_chordLabels[i]));
         view.chordLabels = s_chordLabels;
     }
     if (chordSlot >= 0 && locks)
@@ -437,10 +438,15 @@ void cPianoRoll::refreshView()
                  stepText, len / kTicksPerStep,
                  (len % kTicksPerStep) * 100 / kTicksPerStep);
     else
+    {
+        char ghostLabel[20] = "";
+        if (chordSlot >= 0)
+            paletteChordLabel(ghostChord, ghostLabel, sizeof(ghostLabel));
         snprintf(view.title, sizeof(view.title), "%s %s  Step %s  Len %d.%02d", mtNotes[pitch],
-                 sing ? kSyllableNames[syl] : (chordSlot >= 0 ? chordType(ghostChord.type).label : "Note"),
+                 sing ? kSyllableNames[syl] : (chordSlot >= 0 ? ghostLabel : "Note"),
                  stepText,
                  len / kTicksPerStep, (len % kTicksPerStep) * 100 / kTicksPerStep);
+    }
 
     // a top button held: its note, its row lit (Up/Down / +/- retune it)
     view.highlightPitch = -1;

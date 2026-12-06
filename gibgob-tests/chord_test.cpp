@@ -1,3 +1,4 @@
+#include <string.h>
 #include "gibgobChords.h"
 #include "gibgobChordList.h"
 #include <cstdio>
@@ -83,6 +84,52 @@ int main()
         const double avg = totalMove / moves;
         printf("  chord list: %d progressions, voices move %.2f semitones on average (worst %d)\n", kChordListCount, avg, worst);
         if (avg > 2.5 || worst > 7) { printf("chord list: the voices jump\n"); fail++; }
+    }
+    // the J-6 chord sets: every set in every key loads 12 chords, voiced exactly as listed
+    // (moved by the key), names transposed, and the codes survive the pattern's palette bytes
+    {
+        int checked = 0;
+        for (int set = 0; set < kJ6SetCount; set++)
+            for (int key = 0; key < 12; key++)
+            {
+                PaletteChord pc[kPaletteSize];
+                uint8_t slots[kPaletteSize];
+                const int count = chordListPalette(kChordListCount + set, key, pc, slots);
+                if (count != 12) { printf("j6 %d: %d chords\n", set, count); fail++; continue; }
+                bool used[kPaletteSize] = {};
+                for (int k = 0; k < 12; k++)
+                {
+                    const int slot = kJ6Slot[k];
+                    if (slot >= 12 || used[slot]) { printf("j6 slot %d twice\n", slot); fail++; }
+                    used[slot] = true;
+                    uint8_t notes[kMaxChordNotes];
+                    const int cn = buildPaletteChord(pc[slot], notes, kMaxChordNotes);
+                    int want = 0;
+                    for (int q = 0; q < 4; q++)
+                    {
+                        const int w = kJ6Sets[set].notes[k][q];
+                        if (w == 0) continue;
+                        if (want >= cn || notes[want] != w + j6KeyShift(key)) { printf("j6 %d key %d btn %d: note %d\n", set + 1, key, k, want); fail++; break; }
+                        want++;
+                    }
+                    if (want != cn) { printf("j6 %d btn %d: %d notes, %d built\n", set + 1, k, want, cn); fail++; }
+                    checked++;
+                }
+            }
+        // names: set 1, key D (+2): "C#M9/C" -> "D#M9/D", "Fm6/G#" -> "Gm6/A#"; "AbMb5/#9" keeps "#9"
+        char nm[24];
+        j6ChordName(kChordJ6Base + 0, 1, 2, nm, sizeof(nm));
+        if (strcmp(nm, "D#M9/D") != 0) { printf("j6 name %s\n", nm); fail++; }
+        j6ChordName(kChordJ6Base + 0, 8, 2, nm, sizeof(nm));
+        if (strcmp(nm, "Gm6/A#") != 0) { printf("j6 name %s\n", nm); fail++; }
+        j6ChordName(kChordJ6Base + 98, 8, 1, nm, sizeof(nm));
+        if (strcmp(nm, "AMb5/#9") != 0) { printf("j6 name %s\n", nm); fail++; }
+        // an inversion still works on a J-6 chord (the lowest note up an octave)
+        PaletteChord c{ 48, (uint8_t)(kChordJ6Base + 0), 1, 0 };
+        uint8_t notes[kMaxChordNotes];
+        const int cn = buildPaletteChord(c, notes, kMaxChordNotes);
+        if (!(cn == 4 && notes[0] == 55 && notes[1] == 60 && notes[3] == 64)) { printf("j6 inversion %d %d %d %d\n", notes[0], notes[1], notes[2], notes[3]); fail++; }
+        printf("j6: %d chords checked (100 sets x 12 keys x 12 buttons)\n", checked);
     }
     printf(fail ? "CHORD TEST FAILED %d\n" : "ALL CHORD TESTS PASSED\n", fail);
     return fail;

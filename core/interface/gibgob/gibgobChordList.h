@@ -20,9 +20,10 @@ enum ChordListStyle : uint8_t
     kStyleJazz,
     kStyleCityPop,
     kStyleJpJazz,
+    kStyleJ6, // the Roland J-6 chord sets (after the progressions)
     kChordListStyleCount
 };
-static const char* const kChordListStyleNames[kChordListStyleCount] = { "Neo-soul", "Jazz", "City pop", "J-jazz" };
+static const char* const kChordListStyleNames[kChordListStyleCount] = { "Neo-soul", "Jazz", "City pop", "J-jazz", "J-6" };
 
 // chord type indices (kChordPool in gibgobChords.h)
 namespace ct
@@ -145,6 +146,78 @@ inline void chordListChords(int idx, int key, PaletteChord out[8])
         out[i] = best;
         prevN = buildPaletteChord(best, prev, kMaxChordNotes);
     }
+}
+
+// ---- the whole list: the progressions, then the 100 J-6 chord sets ----
+inline int chordListTotal()
+{
+    return kChordListCount + kJ6SetCount;
+}
+
+// a J-6 set in `key`: how far it moves (C = as listed; the nearest way, -5 .. +6)
+inline int j6KeyShift(int key)
+{
+    key = ((key % 12) + 12) % 12;
+    return key <= 6 ? key : key - 12;
+}
+
+// where a J-6 set's 12 key buttons go in the palette: the white keys C D E F G A B on chords 1-7,
+// A# (the flat seventh, the black key the sets lean on most) on 8, C# D# F# G# on 9-12
+static const uint8_t kJ6Slot[12] = { 0, 8, 1, 9, 2, 3, 10, 4, 11, 5, 7, 6 };
+
+// the list's row `idx`: its style, name and chords in `key`
+inline void chordListRow(int idx, int key, uint8_t& style, char* name, int nameLen, char* chords, int chordsLen)
+{
+    int len = 0;
+    chords[0] = 0;
+    if (idx < kChordListCount)
+    {
+        const ChordListEntry& e = kChordList[idx];
+        style = e.style;
+        snprintf(name, (size_t)nameLen, "%s", e.name);
+        for (int k = 0; k < 8 && len < chordsLen - 1; k++)
+        {
+            char nm[12];
+            chordListShortName(key + e.root[k], e.type[k], nm, sizeof(nm));
+            len += snprintf(chords + len, (size_t)(chordsLen - len), k ? " %s" : "%s", nm);
+        }
+        return;
+    }
+    const int set = idx - kChordListCount;
+    style = kStyleJ6;
+    snprintf(name, (size_t)nameLen, "%d %s", set + 1, kJ6Sets[set].genre);
+    // in the order they land on the palette (1-12)
+    static const uint8_t kOrder[12] = { 0, 2, 4, 5, 7, 9, 11, 10, 1, 3, 6, 8 };
+    for (int k = 0; k < 12 && len < chordsLen - 1; k++)
+    {
+        char nm[16];
+        j6ChordName(kChordJ6Base + set, kOrder[k], j6KeyShift(key), nm, sizeof(nm));
+        len += snprintf(chords + len, (size_t)(chordsLen - len), k ? " %s" : "%s", nm);
+    }
+}
+
+// the chords of row `idx` in `key` for the palette: fills out[] / slots[] and returns how many
+// (a progression: 8 into chords 1-8; a J-6 set: its 12, as kJ6Slot places them)
+inline int chordListPalette(int idx, int key, PaletteChord* out, uint8_t* slots)
+{
+    if (idx < kChordListCount)
+    {
+        chordListChords(idx, key, out);
+        for (int i = 0; i < 8; i++)
+            slots[i] = (uint8_t)i;
+        return 8;
+    }
+    const int set = idx - kChordListCount;
+    const int shift = j6KeyShift(key);
+    for (int k = 0; k < 12; k++)
+    {
+        const int slot = kJ6Slot[k];
+        int notes[4];
+        const int n = j6ChordNotes(kChordJ6Base + set, k, notes);
+        out[slot] = PaletteChord{ (uint8_t)(n > 0 ? notes[0] + shift : 48), (uint8_t)(kChordJ6Base + set), 0, (uint8_t)k };
+        slots[slot] = (uint8_t)slot;
+    }
+    return 12;
 }
 
 } // namespace gibgob

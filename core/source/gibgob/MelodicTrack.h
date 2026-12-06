@@ -39,6 +39,14 @@ static constexpr int kPaletteSize = 16;       // 2 banks of 8 chords
 static constexpr int kDefaultBaseNote = 60;   // C5 = sample at original pitch
 static constexpr int kChordTypeCount = 28;    // size of the chord type pool (gibgobChords.h)
 static constexpr int kVoicingCount = 4;
+// a palette chord from the Roland J-6 chord sets: type = kChordJ6Base + set (0..99), voicing = the
+// set's key button (0 = C .. 11 = B), root = where the chord's lowest note goes (gibgobJ6.h)
+static constexpr int kChordJ6Base = 0x80;
+static constexpr int kJ6SetCount = 100;
+inline bool isJ6ChordType(int type)
+{
+    return type >= kChordJ6Base && type < kChordJ6Base + kJ6SetCount;
+}
 
 enum class TrackType : uint8_t
 {
