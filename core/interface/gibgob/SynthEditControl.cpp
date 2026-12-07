@@ -670,9 +670,75 @@ uint32_t panelColor(const SynthView& v, int panel)
 }
 
 // one sample of a waveform, -1..1
+// Harmonkey's wavetable (shape 10..17: a morph across its 8 waves, Sine Triangle Organ Saw
+// Square Pulse Vox Glass): the first harmonics of each, as in gelada_dsp.h's harmonic()
+float tableHarmonic(int wave, int h)
+{
+    const float fh = (float)h;
+    switch (wave)
+    {
+        case 0: return h == 1 ? 1.0f : 0.0f;
+        case 1: return (h & 1) ? ((((h - 1) / 2) & 1) ? -1.0f : 1.0f) * 0.8106f / (fh * fh) : 0.0f;
+        case 2:
+        {
+            static const float kBars[9] = { 0, 0.8f, 0.55f, 0.45f, 0.35f, 0.18f, 0.12f, 0, 0.22f };
+            return h < 9 ? kBars[h] : 0.0f;
+        }
+        case 3: return 0.6366f / fh;
+        case 4: return (h & 1) ? 0.8912f / fh : 0.0f;
+        case 5:
+        {
+            const float s = sinf(0.2f * fh * 3.14159265f);
+            return 0.8912f * fabsf(s) / fh;
+        }
+        case 6:
+        {
+            const float f = fh * 130.0f;
+            auto bump = [](float f, float c, float w) { const float d = (f - c) / w; return 1.0f / (1.0f + d * d); };
+            return 0.573f / fh * (0.15f + bump(f, 700, 130) + 0.7f * bump(f, 1220, 140) + 0.35f * bump(f, 2600, 220));
+        }
+        default:
+            if (h == 1)
+                return 0.7f;
+            return (h == 3 || h == 5 || h == 9 || h == 13) ? 0.45f / sqrtf(fh) : 0.0f;
+    }
+}
+
+constexpr int kTableHarmonics = 24;
+constexpr int kTableWaves = 8;
+
+float tableRaw(int wave, float phase)
+{
+    float v = 0;
+    for (int h = 1; h <= kTableHarmonics; h++)
+    {
+        const float a = tableHarmonic(wave, h);
+        if (a != 0.0f)
+            v += a * sinf(phase * h * 6.2831853f);
+    }
+    return v;
+}
+
+// one wave of the table, its peak at 1 (the scales: each wave's peak over a cycle, worked out
+// once on a computer; a static cache would cost fast RAM)
+float tableWave(int wave, float phase)
+{
+    static constexpr float kNorm[kTableWaves] = { 1.0000f, 1.0171f, 0.5813f, 0.8786f,
+                                                  1.2122f, 0.9834f, 1.9741f, 1.0914f };
+    return tableRaw(wave, phase) * kNorm[wave];
+}
+
 float waveAt(float shape, float phase)
 {
     phase -= floorf(phase);
+    if (shape >= kShapeTable)
+    {
+        const float pos = clampf(shape - kShapeTable, 0, kTableWaves - 1);
+        const int i = (int)pos;
+        const float t = pos - i;
+        const float a = tableWave(i, phase);
+        return i + 1 < kTableWaves && t > 0.001f ? a + (tableWave(i + 1, phase) - a) * t : a;
+    }
     const float sine = sinf(phase * 6.2831853f);
     const float tri = phase < 0.25f ? phase * 4 : (phase < 0.75f ? 2 - phase * 4 : phase * 4 - 4);
     const float saw = phase < 0.5f ? phase * 2 : phase * 2 - 2;
@@ -761,7 +827,9 @@ int wavePoints(float shape, float cycles, int x, int y, int w, int h, int16_t* x
     const int kind = (int)(shape + 0.5f);
     const bool pure = fabsf(shape - kind) < 0.01f;
     int perCycle = 8, jumps = 0; // points a cycle, and its jumps
-    if (shape >= 3.5f)
+    if (shape >= kShapeTable)
+        perCycle = 20; // a table wave: smooth, but with corners of its own
+    else if (shape >= 3.5f)
     {
         perCycle = kind == 4 ? 4 : (kind == 5 ? 8 : 16);
         jumps = kind == 4 ? 1 : (kind == 5 ? 8 : 0);

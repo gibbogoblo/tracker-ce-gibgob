@@ -61,6 +61,29 @@ static int synthTests(int limit)
         if (buildModel(stock, m2) || m2.valid) { printf("  synth: stock synth taken over\n"); fails++; }
     }
 
+    // Harmonkey's wavetable picture: every morph position stays inside its box, smooth points
+    {
+        int16_t pts[2 * 44];
+        FILE* tsvg = getenv("TABLE_SVG") ? fopen(getenv("TABLE_SVG"), "w") : nullptr;
+        if (tsvg) fprintf(tsvg, "<svg xmlns='http://www.w3.org/2000/svg' width='800' height='%d'><rect width='800' height='100%%' fill='#123'/>\n", 15 * 70);
+        for (int k = 0; k <= 14; k++)
+        {
+            const float shape = kShapeTable + k * 0.5f;
+            const int y = 10 + k * 70;
+            const int n = wavePoints(shape, 2, 20, y, 476, 60, pts, 44);
+            if (n < 20 || n > 44) { printf("  table wave %.1f: %d points\n", shape, n); fails++; }
+            for (int i = 0; i < n; i++)
+                if (pts[2 * i + 1] < y || pts[2 * i + 1] >= y + 60) { printf("  table wave %.1f out of its box\n", shape); fails++; break; }
+            if (tsvg)
+            {
+                fprintf(tsvg, "<polyline fill='none' stroke='#FC6' stroke-width='2' points='");
+                for (int i = 0; i < n; i++) fprintf(tsvg, "%d,%d ", pts[2 * i], pts[2 * i + 1]);
+                fprintf(tsvg, "'/><text x='520' y='%d' fill='#fff' font-size='16'>%.1f</text>\n", y + 36, k * 0.5f);
+            }
+        }
+        if (tsvg) { fprintf(tsvg, "</svg>\n"); fclose(tsvg); }
+    }
+
     // what landed where
     const PageModel& osc = model.page[kPageOsc];
     if (osc.groupCount != 3 || osc.groups[0].graph != kGraphOsc) { printf("  synth: osc page wrong (%d)\n", osc.groupCount); fails++; }
@@ -398,7 +421,7 @@ static int synthTests(int limit)
                     snprintf(sv.synthName, sizeof(sv.synthName), "MORPHANGUTAN");
                 }
             }
-            // GELADA's highland, with and without Shift
+            // HARMONKEY's highland, with and without Shift
             for (int shift = 0; shift < 2; shift++)
             {
                 sv.cute = sv.jungle = sv.angelic = false;
@@ -411,7 +434,7 @@ static int synthTests(int limit)
                 if (g_ctxN != 0) { printf("  synth: save/restore not paired (%d)\n", g_ctxN); fails++; g_ctxN = 0; }
                 if (svgDir && !shift && vi == 0)
                 {
-                    snprintf(sv.synthName, sizeof(sv.synthName), "GELADA");
+                    snprintf(sv.synthName, sizeof(sv.synthName), "HARMONKEY");
                     char path[256]; snprintf(path, sizeof(path), "%s/19_highland_%s.svg", svgDir, kPageNames[page]);
                     g_svg = fopen(path, "w");
                     fprintf(g_svg, "<svg xmlns='http://www.w3.org/2000/svg' width='800' height='480'>\n");

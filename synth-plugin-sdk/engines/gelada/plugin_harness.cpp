@@ -168,9 +168,9 @@ int main(int argc, char** argv)
     for (auto& sec : g_meta.sections)
         printf(" %s", sec.c_str());
     printf("\n");
-    if (g_meta.sections.empty() || g_meta.sections[0] != "Gelada/GibGob")
+    if (g_meta.sections.empty() || g_meta.sections[0] != "Harmonkey/GibGob")
     {
-        printf("FAIL: the Main page is not the Gelada GibGob section\n");
+        printf("FAIL: the Main page is not the Harmonkey GibGob section\n");
         fails++;
     }
     if (g_meta.slots != 0)

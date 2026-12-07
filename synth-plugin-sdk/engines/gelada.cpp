@@ -1,11 +1,11 @@
-// GELADA - GibGob OS synth plugin (.psyn): a chord synth, one note = one chord.
+// HARMONKEY (was GELADA; code GELA, type 70) - GibGob OS synth plugin (.psyn): a chord synth,
+// one note = one chord.
 // Thin glue between the Polyend synth SDK and the DSP core in gelada/gelada_dsp.h
 // (also used by the tests and the WAV previews).
 // A note's chord: the lock sent with it (MIDI CC 14 = how many notes, CC 15..19 = the intervals
-// of notes 2..6, from GibGob's Chord Canopy), else the Type. The "Canopy" parameter tells GibGob
-// OS how the Canopy plays this synth: one note with its chord locked, or every note (as on the
-// other synths).
-// The GibGob section is named "Gelada": the highland look (grass, a red heart, a mountain sky).
+// of notes 2..6, from GibGob's Chord Canopy after dark), else the Type. The "Canopy" parameter
+// only marks this as a chord synth for GibGob OS (no longer on any page; old patches keep it).
+// The GibGob section is named "Harmonkey": the highland look (grass, a red heart, a mountain sky).
 // MIT License, part of GibGob OS.
 
 #include "psyn/psyn_cpp_bridge.h"
@@ -539,23 +539,24 @@ void GeladaVoice::createMetadata(const Patch& /*patch*/, Patch::Metadata& metada
     metadata.layout33 = Patch::Metadata::EditorLayout{
         .sections = {
           // the GibGob editor's Main page; its name picks the highland look
-          { .name = "Gelada", .shortName = "GibGob",
-            .elements = { el(GelaParamId::kType), el(GelaParamId::kBalance), el(GelaParamId::kWave),
+          { .name = "Harmonkey", .shortName = "GibGob",
+            .elements = { el(GelaParamId::kWave), el(GelaParamId::kWaveSpread), el(GelaParamId::kBalance),
                           el(GelaParamId::kDetune), el(GelaParamId::kCutoff), el(GelaParamId::kReso),
                           el(GelaParamId::kFilterEnv), el(GelaParamId::kDecay), el(GelaParamId::kRelease),
                           el(GelaParamId::kLfo1Amount), el(GelaParamId::kChorus), el(GelaParamId::kReverbMix) } },
-          { .name = "Chord", .shortName = "Osc",
+          // the oscillators: one group with a Wave row, so the editor draws the morphed wave big
+          { .name = "Oscillators", .shortName = "Osc",
             .subsections = {
-              { .name = "Chord", .elements = { el(GelaParamId::kType), el(GelaParamId::kBalance),
-                                               el(GelaParamId::kDetune), el(GelaParamId::kCanopy) } },
+              { .name = "Wave", .elements = { el(GelaParamId::kWave), el(GelaParamId::kWaveSpread),
+                                              el(GelaParamId::kWaveEnv), el(GelaParamId::kRaw),
+                                              el(GelaParamId::kDetune), el(GelaParamId::kStereo) } },
+            } },
+          // the voice: the chord a plain note plays (the Canopy after dark sets its own) and the pitch
+          { .name = "Voice", .shortName = "Env",
+            .subsections = {
+              { .name = "Voice", .elements = { el(GelaParamId::kType), el(GelaParamId::kBalance) } },
               { .name = "Pitch", .elements = { el(GelaParamId::kTune), el(GelaParamId::kFine),
                                                el(GelaParamId::kGlide) } },
-            } },
-          { .name = "Wave", .shortName = "Env",
-            .subsections = {
-              { .name = "Table", .elements = { el(GelaParamId::kWave), el(GelaParamId::kWaveSpread),
-                                               el(GelaParamId::kWaveEnv), el(GelaParamId::kRaw) } },
-              { .name = "Space", .elements = { el(GelaParamId::kStereo) } },
             } },
           { .name = "Filter", .shortName = "Filter",
             .subsections = {

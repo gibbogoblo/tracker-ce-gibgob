@@ -416,7 +416,7 @@ monk-previews:
 	$(HOSTCXX) -O2 -std=c++20 -Wall -include algorithm -I$(SDK_DIR)/engines $(SDK_DIR)/engines/monkeep/preview.cpp -o $(BUILD_DIR)/monk_preview
 	$(BUILD_DIR)/monk_preview $(BUILD_DIR)/monk_previews
 
-# ---- GELADA (GibGob OS): chord synth, one note = one chord (wavetable oscillators), the highland look ----
+# ---- HARMONKEY (was GELADA; code GELA) (GibGob OS): chord synth, one note = one chord (wavetable oscillators), the highland look ----
 $(BUILD_DIR)/GELA.elf: $(SDK_DIR)/engines/gelada.cpp $(SDK_DIR)/engines/gelada/gelada_dsp.h $(SDK_DIR)/engines/monkeep/monkeep_dsp.h $(SDK_DIR)/engines/morphangutan/morph_dsp.h $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -I$(SDK_DIR)/engines $< $(LDFLAGS) $(PSYN_EXTRA_LDFLAGS) -o $@
@@ -426,7 +426,7 @@ $(BUILD_DIR)/GELA.psyn: $(BUILD_DIR)/GELA.elf $(SDK_DIR)/tools/psyn_builder.py
 		--elf $< \
 		--out $@ \
 		--code-name "GELA" \
-		--display-name "Gelada" \
+		--display-name "Harmonkey" \
 		--patch-folder "GELA" \
 		--type-id-wave 70 \
 		--type-id-play-tracker 70 \

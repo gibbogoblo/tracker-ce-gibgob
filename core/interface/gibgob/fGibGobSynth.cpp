@@ -71,6 +71,7 @@ static void functPads(uint8_t pad, uint8_t state, int16_t velo);
 
 namespace
 {
+constexpr int kHarmonkeyTypeId = 70; // Harmonkey (was GELADA): its plugin code GELA stays
 constexpr int kMaxParams = 256;
 constexpr int kUndoSize = 64;
 constexpr int kClipSize = kMaxRows * kMaxGroups;
@@ -498,7 +499,11 @@ float oscShape(int id)
         return 2; // saw
     }
     const float lo = minOf(id), hi = maxOf(id);
-    return hi > lo ? (rawValue(id) - lo) / (hi - lo) * 3.0f : 2.0f;
+    const float t = hi > lo ? (rawValue(id) - lo) / (hi - lo) : 0.66f;
+    // Harmonkey's Wave: a morph across its own 8-wave table
+    if (meta().instrumentTypeId == kHarmonkeyTypeId && meta().params[id].displayName == "Wave")
+        return kShapeTable + t * 7.0f;
+    return t * 3.0f;
 }
 
 int filterType(int id)
@@ -1120,7 +1125,7 @@ void cGibGobSynth::refresh()
                                                            ? kLookPrism
                                                            : (strcasecmp(s->model.theme, "Dream") == 0
                                                                   ? kLookDream
-                                                                  : (strcasecmp(s->model.theme, "Gelada") == 0
+                                                                  : ((strcasecmp(s->model.theme, "Gelada") == 0 || strcasecmp(s->model.theme, "Harmonkey") == 0)
                                                                          ? kLookHighland
                                                                          : (strcasecmp(s->model.theme, "Inferno") == 0
                                                                                 ? kLookInferno

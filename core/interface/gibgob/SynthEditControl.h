@@ -316,6 +316,8 @@ constexpr uint32_t kAccent[4] = { 0xB8287F, 0x5B3CC4, 0x1A6E9E, 0x8A6408 };
 
 // points of a picture, for the drawing and the tests (returns how many)
 int envelopePoints(const SynthGraph& g, int x, int y, int w, int h, int16_t* xy, int max, int16_t handles[8]);
+// a shape from kShapeTable up: Harmonkey's wavetable, kShapeTable + 0..7 across its 8 waves
+constexpr float kShapeTable = 10.0f;
 int wavePoints(float shape, float cycles, int x, int y, int w, int h, int16_t* xy, int max);
 int filterPoints(const SynthGraph& g, int x, int y, int w, int h, int16_t* xy, int max);
 
