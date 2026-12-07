@@ -1,6 +1,7 @@
 #ifndef AUDIOENGINE_AUDIOVOICE_H_
 #define AUDIOENGINE_AUDIOVOICE_H_
 #include "Audio.h"
+#include "GibGobAutotuneNode.h"
 
 class AudioVoice
 {
@@ -42,10 +43,13 @@ class AudioVoice
     AudioAnalyzeRMS* getRMS(VoiceChannels channel);
 #endif
     envelopeGenerator* getEnvelopeGenerator(EnvelopeGeneratorType type);
+    AudioEffectGibGobAutotune* getAutotune() { return autotuneNodeOf(this); }
 
   private:
 #ifndef PLATFORM_IMX
     AudioPlayMemory memoryPlayer;
+    // GibGob OS: the autotune node, made here (so updated) between the player and the bit depth
+    [[no_unique_address]] AutotuneNodeMaker autotuneMaker{ this };
     AudioBitDepth bitDepth;
     AudioFilterStateVariable filter;
     AudioAmplifier amplifier;
@@ -53,6 +57,8 @@ class AudioVoice
     AudioAnalyzeRMS rms;
 #else
     AudioPlayMemory memoryPlayer[VoiceChannels::kChannelsCount];
+    // GibGob OS: the autotune node (both sides), made here (so updated) between the players and the bit depths
+    [[no_unique_address]] AutotuneNodeMaker autotuneMaker{ this };
     AudioBitDepth bitDepth[VoiceChannels::kChannelsCount];
     AudioFilterStateVariable filter[VoiceChannels::kChannelsCount];
     AudioAmplifier amplifier[VoiceChannels::kChannelsCount];

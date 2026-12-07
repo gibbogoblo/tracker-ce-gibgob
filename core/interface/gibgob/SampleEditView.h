@@ -74,6 +74,11 @@ enum Item : int16_t
     iSliceEven, // even slices: how many (Middle: do it)
     iSliceAuto, // find them (Middle)
     iSliceBank, // the 8 Shift + top row previews
+    // the FX page's autotune (the track's: gibgob/Autotune.h)
+    iTuneAmount, // 0 = off
+    iTuneKey,
+    iTuneScale,
+    iTuneSpeed, // "Retune": 0 = at once (robot) .. glide
     kItemCount
 };
 
@@ -108,6 +113,7 @@ struct Info
     SynthCellText item[kItemCount];
     // Main page: the track type; Sample page: load, the sample editor, revert, init, Go Ape, its amount
     SynthCellText trackType, load, editor, revert, init, goApe, apeAmount;
+    char tuneHearing[24] = ""; // what the autotune hears now and its note ("A4+12>A4")
     // the pictures
     float amp[4] = { 0, 0, 1, 0 }; // attack, decay, release lengths 0..1, sustain level
     float env[4] = { 0, 0, 1, 0 };

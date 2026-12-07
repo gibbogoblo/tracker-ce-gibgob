@@ -40,6 +40,7 @@ const char* const kNames[kItemCount] = {
     "LFO",       "Shape",    "Rate",       "Trig",      "Amount",   "Target",   "Envelope",  "Attack",    "Decay",
     "Sustain",   "Release",  "Amount",     "Reverb",   "Delay",    "Drive",     "Bit depth", "Volume",
     "Pan",       "Slice",    "Position",   "Add/remove", "Even",   "Auto slice", "Previews",
+    "Autotune",  "Key",      "Scale",      "Retune",
 };
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == kItemCount, "a name for every value");
 
@@ -65,7 +66,9 @@ bool isEnumItem(int id)
         case iSliceEdit:
         case iSliceEven:
         case iSliceAuto:
-        case iSliceBank: return true;
+        case iSliceBank:
+        case iTuneKey:
+        case iTuneScale: return true;
         default: return false;
     }
 }
@@ -165,6 +168,8 @@ void buildModel(SynthModel& m, int modeGroup, int stretchType)
         const int16_t colour[2] = { iDrive, iBits };
         add(m, kPageFx, "Sends", sends, 2);
         add(m, kPageFx, "Colour", colour, 2);
+        const int16_t tune[4] = { iTuneAmount, iTuneKey, iTuneScale, iTuneSpeed };
+        add(m, kPageFx, "Autotune", tune, 4);
     }
     title(m, kPagePatch, "Sample");
     finishModel(m);
@@ -249,6 +254,8 @@ void fillView(SynthView& v, const SynthModel& m, int page, int view, int cursor,
             gr.cycles = info.lfoCycles;
             snprintf(v.panelInfo[p], sizeof(v.panelInfo[p]), "%s", info.item[iLfoTarget].value);
         }
+        if (g.count > 0 && g.id[0] == iTuneAmount && info.tuneHearing[0])
+            snprintf(v.panelTitle[p], sizeof(v.panelTitle[p]), "HEARS %s", info.tuneHearing); // what it hears: "A4+12>A4"
         if (g.graph == kGraphEnv && page == kPageEnv)
             snprintf(v.panelInfo[p], sizeof(v.panelInfo[p]), "%s", info.item[iEnvTarget].value);
     }

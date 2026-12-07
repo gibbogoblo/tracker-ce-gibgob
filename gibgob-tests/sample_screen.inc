@@ -30,6 +30,7 @@ static int sampleTests(int limit)
     info.markCount = 4; info.marks[0] = 0.0f; info.marks[1] = 1.0f; info.marks[2] = 0.3f; info.marks[3] = 0.7f;
     info.filterType = 3; info.filterOn = true; info.cutoff = 0.4f; info.reso = 0.8f;
     info.tabNames = tabs; info.message = "Too big for this mode (it needs the memory)";
+    snprintf(info.tuneHearing, sizeof(info.tuneHearing), "C#10-50>C#10"); // the autotune's longest readout
     // each group in the colour of a track kind (the look follows the track)
     static const uint32_t kTints[5] = { color::kDrum, color::kMelodic, color::kSlice, color::kStretch, color::kBongo };
     for (int group = 0; group < 5; group++)

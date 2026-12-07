@@ -3017,6 +3017,29 @@ int voiceOwner(int voice)
     return s_lastVoiceOwner[voice] >= 0 ? s_lastVoiceOwner[voice] : voice;
 }
 
+uint16_t soundingPitchClasses()
+{
+    if (!initDone)
+        return 0;
+    const Sequencer::strPattern* p = current();
+    if (p == nullptr)
+        return 0;
+    uint16_t mask = 0;
+    for (int u = 0; u < kTracks; u++)
+    {
+        if (!harmonySource(p, -1, u, 0xFF))
+            continue;
+        for (const auto& a : playState[u].notes)
+            if (a.remaining >= 0)
+                mask |= (uint16_t)(1u << (a.pitch % 12));
+        const Audition& au = audition[u];
+        if (au.on)
+            for (int i = 0; i < au.count && i < kMaxChordNotes; i++)
+                mask |= (uint16_t)(1u << (au.pitches[i] % 12));
+    }
+    return mask;
+}
+
 void markLegacyPlayed(int track)
 {
     if (validTrack(track))

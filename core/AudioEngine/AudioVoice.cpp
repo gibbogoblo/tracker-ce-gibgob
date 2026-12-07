@@ -3,7 +3,8 @@
 #ifndef PLATFORM_IMX
 AudioVoice::AudioVoice()
 {
-    connections.push_back(new AudioConnection(&memoryPlayer, &bitDepth));
+    connections.push_back(new AudioConnection(&memoryPlayer, 0, getAutotune(), 0));
+    connections.push_back(new AudioConnection(getAutotune(), 0, &bitDepth, 0));
     connections.push_back(new AudioConnection(&bitDepth, &filter));
     connections.push_back(new AudioConnection(&filter, &amplifier));
     connections.push_back(new AudioConnection(&amplifier, &monoToStereo));
@@ -14,7 +15,8 @@ AudioVoice::AudioVoice()
 {
     for (int channel = 0; channel < VoiceChannels::kChannelsCount; channel++)
     {
-        connections.push_back(new AudioConnection(&memoryPlayer[channel], &bitDepth[channel]));
+        connections.push_back(new AudioConnection(&memoryPlayer[channel], 0, getAutotune(), channel));
+        connections.push_back(new AudioConnection(getAutotune(), channel, &bitDepth[channel], 0));
         connections.push_back(new AudioConnection(&bitDepth[channel], &filter[channel]));
         connections.push_back(new AudioConnection(&filter[channel], &amplifier[channel]));
         connections.push_back(new AudioConnection(&amplifier[channel], &panningAmplifier[channel]));

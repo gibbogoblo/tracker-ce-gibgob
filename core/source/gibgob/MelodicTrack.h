@@ -526,6 +526,8 @@ void stopTrack(int track);
 void markLegacyPlayed(int track); // an old tracker step sounded on this track
 int playheadTick(int track);      // micro steps inside the track, -1 when stopped
 int voiceOwner(int voice);        // track that last played on a sample voice (chords borrow voices)
+// pitch classes (bit 0 = C) the melodic tracks play right now (autotune's Chords scale)
+uint16_t soundingPitchClasses();
 bool isSounding(int track);       // for activity lights
 
 // ---- live chords with the track's feel (UI context) ----

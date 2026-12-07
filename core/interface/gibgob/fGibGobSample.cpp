@@ -11,6 +11,7 @@
 #include "elapsedMillis.h"
 #include "fileManager.h"
 #include "gibgob/SampleEditView.h"
+#include "gibgob/Autotune.h"
 #include "gibgob/SynthEditControl.h"
 #include "gibgob/SynthLayout.h"
 #include "gibgob/TrackKind.h"
@@ -106,6 +107,7 @@ __BSS(SRAM_OC) int s_envTarget; // index in the Env page's target list
 __BSS(SRAM_OC) int s_apeAmount;
 __BSS(SRAM_OC) int s_editorEffect; // the Sample page's sample editor row: the effect it opens on
 __BSS(SRAM_OC) elapsedMillis s_messageAge;
+__BSS(SRAM_OC) elapsedMillis s_tuneAge; // the FX page: what the autotune hears, now and then
 __BSS(SRAM_OC) uint32_t s_auditionOffAt;
 __BSS(SRAM_OC) elapsedMillis s_clock;
 __BSS(SRAM_OC) char s_message[64];
@@ -608,6 +610,21 @@ void fillInfo()
     setText(info.item[iDrive], "Drive", i.overdrive, false, "%d", i.overdrive);
     setText(info.item[iBits], "Bit depth", (i.bitDepth - BIT_DEPTH_MIN) * 100 / (BIT_DEPTH_MAX - BIT_DEPTH_MIN), false,
             "%d bit", i.bitDepth);
+    {
+        // the track's autotune (right after the sample player: every play mode)
+        const autotune::Settings at = autotune::trackSettings(GM->track);
+        if (at.on())
+            setText(info.item[iTuneAmount], "Autotune", at.amount, false, "%d%%", at.amount);
+        else
+            setText(info.item[iTuneAmount], "Autotune", 0, false, "Off");
+        setText(info.item[iTuneKey], "Key", -1, false, "%s", at.scale == autotune::kChords ? "-" : autotune::kKeyNames[at.key % 12]);
+        setText(info.item[iTuneScale], "Scale", -1, false, "%s", autotune::kScaleNames[at.scale % autotune::kScaleCount]);
+        if (at.speed == 0)
+            setText(info.item[iTuneSpeed], "Retune", 0, false, "Robot");
+        else
+            setText(info.item[iTuneSpeed], "Retune", at.speed, false, "%d ms", at.speed * 4);
+        autotune::hearing(GM->track, info.tuneHearing, sizeof(info.tuneHearing));
+    }
 
     setText(info.item[iStart], "Start", pointFill(i.startPoint), false, "%.1f%%", i.startPoint * 100.0 / MAX_16BIT);
     setText(info.item[iEnd], "End", pointFill(i.endPoint), false, "%.1f%%", i.endPoint * 100.0 / MAX_16BIT);
@@ -792,6 +809,24 @@ void changeItem(int id, int value)
         case iDelay: i.delaySend = (uint8_t)clampi(i.delaySend + dir * (big ? 10 : 1), SEND_MIN, SEND_MAX); changed(DELAY_SEND_MASK); break;
         case iDrive: i.overdrive = (uint8_t)clampi(i.overdrive + dir * (big ? 10 : 1), OVERDRIVE_MIN, OVERDRIVE_MAX); changed(OVERDRIVE_MASK); break;
         case iBits: i.bitDepth = (uint8_t)clampi(i.bitDepth + dir, BIT_DEPTH_MIN, BIT_DEPTH_MAX); changed(BIT_DEPTH_MASK); break;
+        case iTuneAmount:
+        case iTuneKey:
+        case iTuneScale:
+        case iTuneSpeed:
+        {
+            autotune::Settings at = autotune::trackSettings(GM->track);
+            if (id == iTuneAmount)
+                at.amount = (uint8_t)clampi(at.amount + dir * (big ? 10 : 1), 0, 100);
+            else if (id == iTuneKey)
+                at.key = (uint8_t)((at.key + 12 + dir) % 12);
+            else if (id == iTuneScale)
+                at.scale = (uint8_t)clampi(at.scale + dir, 0, autotune::kScaleCount - 1);
+            else
+                at.speed = (uint8_t)clampi(at.speed + dir * (big ? 10 : 1), 0, 100);
+            autotune::setTrackSettings(GM->track, at);
+            newFileManager.setProjectStructChanged();
+            break;
+        }
         case iTune: i.tune = (int8_t)clampi(i.tune + dir * (big ? 12 : 1), MIN_INSTRUMENT_TUNE, MAX_INSTRUMENT_TUNE); changed(TUNE_MASK); break;
         case iFine: i.fineTune = (int8_t)clampi(i.fineTune + dir * (big ? 10 : 1), MIN_INSTRUMENT_FINETUNE, MAX_INSTRUMENT_FINETUNE); changed(FINETUNE_MASK); break;
         case iGlide:
@@ -1008,6 +1043,25 @@ void defaultItem(int id)
         case iDelay: i.delaySend = 0; changed(DELAY_SEND_MASK); break;
         case iDrive: i.overdrive = 0; changed(OVERDRIVE_MASK); break;
         case iBits: i.bitDepth = BIT_DEPTH_MAX; changed(BIT_DEPTH_MASK); break;
+        case iTuneAmount:
+        case iTuneKey:
+        case iTuneScale:
+        case iTuneSpeed:
+        {
+            autotune::Settings at = autotune::trackSettings(GM->track);
+            const autotune::Settings d;
+            if (id == iTuneAmount)
+                at.amount = d.amount;
+            else if (id == iTuneKey)
+                at.key = d.key;
+            else if (id == iTuneScale)
+                at.scale = d.scale;
+            else
+                at.speed = d.speed;
+            autotune::setTrackSettings(GM->track, at);
+            newFileManager.setProjectStructChanged();
+            break;
+        }
         case iTune: i.tune = 0; changed(TUNE_MASK); break;
         case iFine: i.fineTune = 0; changed(FINETUNE_MASK); break;
         case iGlide: i.glide = 0; changed(); break;
@@ -1229,6 +1283,15 @@ void cGibGobSample::update()
             s_pollAge = 0;
             refresh(); // the progress
         }
+    }
+    if (page == kPageFx && s_tuneAge > 120)
+    {
+        // what the autotune hears, while it plays
+        s_tuneAge = 0;
+        char now[sizeof(s->info.tuneHearing)];
+        autotune::hearing(track, now, sizeof(now));
+        if (strcmp(now, s->info.tuneHearing) != 0)
+            refresh();
     }
     if (s_message[0] && s_messageAge > 1600)
     {

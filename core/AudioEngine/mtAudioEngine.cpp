@@ -2525,6 +2525,7 @@ void playerEngine::init(
     {
         playMemPtr[channel]->init(timer, channel, nChannel);
     }
+    audioVoice.getAutotune()->setVoice(nChannel);
 }
 
 uint32_t playerEngine::getEnvelopeWtPosMod()
