@@ -847,6 +847,23 @@ int main()
                 }
             }
         }
+        // the Tracks row: a track left out is not heard (track 3 plays F# major, left out)
+        clearNotes(&pat, 3); setTrackType(&pat, 3, TrackType::Melodic);
+        addNote(&pat, 3, mk(0, 768, 54)); addNote(&pat, 3, mk(0, 768, 58)); addNote(&pat, 3, mk(0, 768, 61));
+        o.style = kBassGarage; o.sources = (uint8_t)(0xFF & ~(1u << 3));
+        CHECK(harmonySource(&pat, 6, 5, o.sources) && !harmonySource(&pat, 6, 3, o.sources) && !harmonySource(&pat, 6, 6, 0xFF));
+        for (int r = 0; r < 10; r++)
+        {
+            generateBassline(&pat, 6, o);
+            for (int k = 0; k < noteCount(&pat, 6); k++)
+            {
+                Note n = getNote(&pat, 6, k); int pc = n.pitch % 12;
+                if (n.start < 384) CHECK(pc == 1 || pc == 5 || pc == 8);
+                else CHECK(pc == 2 || pc == 6 || pc == 9);
+            }
+        }
+        o.sources = 0xFF;
+        clearNotes(&pat, 3); setTrackType(&pat, 3, TrackType::Drum);
         // Acid style still the acid generator
         o.style = kBassAcid; o.density = 10; o.slide = 0; o.notes = AcidNotes::InUse;
         generateBassline(&pat, 6, o);

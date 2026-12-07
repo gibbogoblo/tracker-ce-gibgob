@@ -2184,14 +2184,22 @@ void humanizeTrack(Sequencer::strPattern* p, int track, int amount)
     }
 }
 
-// pitch classes (bit mask of 12) that other melodic tracks play at `tick`
+// a track the bassline listens to: melodic (not a Stretch or Slice sample: loops are not
+// harmony), not the bass track itself, and picked in the menu's Tracks mask
+bool harmonySource(const Sequencer::strPattern* p, int track, int u, uint8_t sources)
+{
+    return u != track && validTrack(u) && (sources & (1u << u)) && trackKind(p, u) == TrackKind::Melodic &&
+           !isSliceTrack(p, u);
+}
+
+// pitch classes (bit mask of 12) that the source tracks play at `tick`
 static uint16_t notePitchClasses(const Sequencer::strPattern* p, int track, const Note& n);
-static uint16_t pitchClassesAt(const Sequencer::strPattern* p, int track, int tick, bool anyTime)
+static uint16_t pitchClassesAt(const Sequencer::strPattern* p, int track, int tick, bool anyTime, uint8_t sources)
 {
     uint16_t mask = 0;
     for (int u = 0; u < kTracks; u++)
     {
-        if (u == track || !isMelodic(p, u))
+        if (!harmonySource(p, track, u, sources))
             continue;
         int uTicks = trackSteps(p, u) * kTicksPerStep;
         int t = tick % uTicks;
@@ -2232,12 +2240,12 @@ struct Harmony
     uint16_t mask;
     int low;
 };
-static Harmony harmonyAt(const Sequencer::strPattern* p, int track, int tick)
+static Harmony harmonyAt(const Sequencer::strPattern* p, int track, int tick, uint8_t sources)
 {
     Harmony h{ 0, -1 };
     for (int u = 0; u < kTracks; u++)
     {
-        if (u == track || !isMelodic(p, u))
+        if (!harmonySource(p, track, u, sources))
             continue;
         const int uTicks = trackSteps(p, u) * kTicksPerStep;
         if (uTicks <= 0)
@@ -2284,7 +2292,7 @@ static Harmony harmonyAt(const Sequencer::strPattern* p, int track, int tick)
 }
 
 // a bass note does not ring on into a chord it clashes with: cut where its note leaves the harmony
-static void cutAtChordChanges(Sequencer::strPattern* p, int track)
+static void cutAtChordChanges(Sequencer::strPattern* p, int track, uint8_t sources)
 {
     const int count = noteCount(p, track);
     for (int i = 0; i < count; i++)
@@ -2294,7 +2302,7 @@ static void cutAtChordChanges(Sequencer::strPattern* p, int track)
         const int end = n.start + n.length;
         for (int t = (n.start / kTicksPerStep + 1) * kTicksPerStep; t < end; t += kTicksPerStep)
         {
-            const Harmony h = harmonyAt(p, track, t);
+            const Harmony h = harmonyAt(p, track, t, sources);
             if (h.mask != 0 && !(h.mask & (1u << pc)))
             {
                 n.length = (uint16_t)(t - n.start);
@@ -2341,7 +2349,7 @@ void generateAcid(Sequencer::strPattern* p, int track, const AcidOptions& o)
         }
         else
         {
-            uint16_t mask = harmonyAt(p, track, step * kTicksPerStep).mask;
+            uint16_t mask = harmonyAt(p, track, step * kTicksPerStep, o.sources).mask;
             if (mask == 0)
             {
                 // nothing to follow: minor pentatonic on the base note
@@ -2389,7 +2397,7 @@ void generateAcid(Sequencer::strPattern* p, int track, const AcidOptions& o)
         prevIdx = idx;
     }
     if (follow)
-        cutAtChordChanges(p, track);
+        cutAtChordChanges(p, track, o.sources);
 }
 
 const char* const kBassStyleNames[kBassStyleCount] = { "Acid", "Bounce", "Garage", "Jungle", "Hiphop", "House", "Dub" };
@@ -2456,7 +2464,7 @@ void generateBassline(Sequencer::strPattern* p, int track, const AcidOptions& o)
     int pickedLow = 127;
     for (int i = 0; i < o.pickedCount; i++)
         pickedLow = o.picked[i] < pickedLow ? o.picked[i] : pickedLow;
-    const uint16_t anyMask = pitchClassesAt(p, track, 0, true);
+    const uint16_t anyMask = pitchClassesAt(p, track, 0, true, o.sources);
     // the root when nothing plays: the lowest note anywhere in the other tracks, else the base note
     int fallbackRoot = center % 12;
     for (int pc = 0; pc < 12; pc++)
@@ -2488,7 +2496,7 @@ void generateBassline(Sequencer::strPattern* p, int track, const AcidOptions& o)
         }
         else
         {
-            const Harmony h = harmonyAt(p, track, tick);
+            const Harmony h = harmonyAt(p, track, tick, o.sources);
             root = nearCenter(center, h.low >= 0 ? h.low % 12 : fallbackRoot);
             mask = h.mask;
             if (mask == 0)
@@ -2598,7 +2606,7 @@ void generateBassline(Sequencer::strPattern* p, int track, const AcidOptions& o)
         prevIdx = idx;
     }
     if (!pick)
-        cutAtChordChanges(p, track);
+        cutAtChordChanges(p, track, o.sources);
 }
 
 int renderArp(Sequencer::strPattern* p, int track)

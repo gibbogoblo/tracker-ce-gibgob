@@ -1870,6 +1870,7 @@ enum AcidRow
     kAcidDensity,
     kAcidSlide,
     kAcidNotes,
+    kAcidTracks, // "In use": which tracks the line listens to (Left/Right pick, +/- or Middle switch)
     kAcidAccent,
     kAcidEnvelope,
     kAcidApply,
@@ -2061,8 +2062,8 @@ void cPianoRoll::refreshMenu()
         m.cols = 1;
         m.rows = kAcidRowCount;
         snprintf(m.title, sizeof(m.title), "Bassline  -  track %d", track + 1);
-        static const char* const kLabels[kAcidRowCount] = { "Style", "Density", "Slide", "Notes", "Accent",
-                                                            "Envelope", "Apply" };
+        static const char* const kLabels[kAcidRowCount] = { "Style", "Density", "Slide", "Notes", "Tracks",
+                                                            "Accent", "Envelope", "Apply" };
         for (int r = 0; r < kAcidRowCount; r++)
         {
             snprintf(m.row[r].label, sizeof(m.row[r].label), "%s", kLabels[r]);
@@ -2076,6 +2077,23 @@ void cPianoRoll::refreshMenu()
             snprintf(m.row[kAcidNotes].value, 20, "Pick (%d)", acid.pickedCount);
         else
             snprintf(m.row[kAcidNotes].value, 20, "In use");
+        // the tracks: a number = listened to, "-" = a melodic track left out, "." = not melodic
+        {
+            char* v = m.row[kAcidTracks].value;
+            int len = 0;
+            const bool here = s_menuRow == kAcidTracks;
+            for (int u = 0; u < 8 && len < 17; u++)
+            {
+                const bool can = harmonySource(current(), track, u, 0xFF);
+                const char c = !can ? '.' : ((acid.sources & (1u << u)) ? (char)('1' + u) : '-');
+                if (here && u == s_toolCol)
+                    len += snprintf(v + len, 20 - len, "[%c]", c);
+                else
+                    len += snprintf(v + len, 20 - len, u ? " %c" : "%c", c);
+            }
+            if (acid.notes == AcidNotes::Pick)
+                snprintf(v, 20, "(Pick: not used)");
+        }
         snprintf(m.row[kAcidAccent].value, 20, "%d", acid.accent);
         snprintf(m.row[kAcidEnvelope].value, 20, "%d", acid.envelope);
         snprintf(m.row[kAcidApply].value, 20, "Middle");
@@ -2083,12 +2101,17 @@ void cPianoRoll::refreshMenu()
         m.accent = color::kInstrBtn;
         if (m.cursor == kAcidNotes)
             snprintf(m.hint, sizeof(m.hint), "+/-: In use / Pick   Middle: pick notes");
+        else if (m.cursor == kAcidTracks)
+            snprintf(m.hint, sizeof(m.hint), "Left/Right: track   +/- or Middle: listen to it or not");
         else if (m.cursor == kAcidApply)
             snprintf(m.hint, sizeof(m.hint), "Middle: generate (replaces this track's notes)");
         else if (m.cursor == kAcidStyle)
             snprintf(m.hint, sizeof(m.hint), "+/-: Acid Bounce Garage Jungle Hiphop House Dub");
         else
-            snprintf(m.hint, sizeof(m.hint), "Up/Down: setting   +/-: change");
+            snprintf(m.hint, sizeof(m.hint), "Up/Down: setting   +/-: change   7: OK");
+        view.bar.text[6] = "OK";
+        view.bar.fill[6] = color::kInstrBtn;
+        view.bar.highlighted[6] = true;
     }
     else if (menu == Menu::Impro)
     {
@@ -2171,7 +2194,24 @@ void cPianoRoll::menuMove(int dCol, int dRow)
                     s_toolCol = 3;
             }
             break;
-        case Menu::Acid: s_menuRow = clampInt(s_menuRow + dRow, 0, kAcidRowCount - 1); break;
+        case Menu::Acid:
+            s_menuRow = clampInt(s_menuRow + dRow, 0, kAcidRowCount - 1);
+            if (s_menuRow == kAcidTracks)
+            {
+                // the track cursor: on a track the line can listen to
+                const int dir = dCol < 0 ? -1 : 1;
+                int u = clampInt(s_toolCol, 0, 7);
+                if (dCol != 0 || !harmonySource(current(), track, u, 0xFF))
+                    for (int k = 0; k < 8; k++)
+                    {
+                        const int next = (u + (dCol != 0 || k > 0 ? dir : 0) + 8) % 8;
+                        u = next;
+                        if (harmonySource(current(), track, u, 0xFF))
+                            break;
+                    }
+                s_toolCol = u;
+            }
+            break;
         case Menu::Arp: s_menuRow = clampInt(s_menuRow + dRow, 0, kArpRowCount - 1); break;
         case Menu::Impro: s_menuRow = clampInt(s_menuRow + dRow, 0, kImproRowCount - 1); break;
         case Menu::Picker:
@@ -2203,6 +2243,10 @@ void cPianoRoll::menuChange(int delta, bool big)
             case kAcidDensity: acid.density = (uint8_t)clampInt(acid.density + delta * step, 1, 10); break;
             case kAcidSlide: acid.slide = (uint8_t)clampInt(acid.slide + delta * step, 0, 10); break;
             case kAcidNotes: acid.notes = delta > 0 ? AcidNotes::Pick : AcidNotes::InUse; break;
+            case kAcidTracks:
+                if (harmonySource(current(), track, s_toolCol, 0xFF))
+                    acid.sources ^= (uint8_t)(1u << s_toolCol);
+                break;
             case kAcidAccent: acid.accent = (uint8_t)clampInt(acid.accent + delta * step, 0, 10); break;
             case kAcidEnvelope: acid.envelope = (uint8_t)clampInt(acid.envelope + delta * step, 0, 10); break;
             default: break;
@@ -2262,6 +2306,11 @@ void cPianoRoll::menuMiddle()
     }
     if (menu == Menu::Acid)
     {
+        if (s_menuRow == kAcidTracks)
+        {
+            menuChange(1, false); // Middle switches the track too
+            return;
+        }
         if (s_menuRow == kAcidNotes)
         {
             // open the note picker on the notes picked so far
@@ -2417,7 +2466,15 @@ void cPianoRoll::menuTopButton(int button)
             else if (button == 6)
                 closeMenu(true);
             break;
-        default: break; // Acid applies from its own row, never from a top button
+        case Menu::Acid:
+            if (button == 6)
+            {
+                // OK: generate (as the Apply row does), wherever the cursor is
+                s_menuRow = kAcidApply;
+                menuMiddle();
+            }
+            break;
+        default: break;
     }
 }
 

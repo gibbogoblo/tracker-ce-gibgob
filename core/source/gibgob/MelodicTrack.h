@@ -440,7 +440,10 @@ struct AcidOptions
     uint8_t pickedCount = 0;
     uint8_t accent = 3;   // 0..10: chance of an accent, x10 %
     uint8_t envelope = 0; // 0..10: chance of a random filter envelope, x10 %
+    uint8_t sources = 0xFF; // "Notes in use": the tracks listened to (bit per track; only melodic ones count)
 };
+// a track whose notes the bassline follows: melodic (no Stretch / Slice loops), in `sources`, not `track`
+bool harmonySource(const Sequencer::strPattern* p, int track, int u, uint8_t sources);
 // replaces the track's notes with a random acid line over the track's length
 void generateAcid(Sequencer::strPattern* p, int track, const AcidOptions& o);
 // the Bassline menu: the line in o.style (Acid: generateAcid); notes follow what the other melodic
