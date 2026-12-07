@@ -7,6 +7,8 @@
 #include "gibgob/gibgobSynth.h"
 #include "gibgob/gibgobLibrary.h"
 #include "gibgob/gibgobSong.h"
+#include "gibgob/SongRecorder.h"
+#include "gibgob/gibgobUi.h"
 #include "gibgob/gibgobSample.h"
 #include "gibgob/gibgobPerc.h"
 #include "gibgob/MelodicTrack.h"
@@ -162,6 +164,14 @@ void Interface::update()
         gibgobSynthPoll(); // which synths sing syllables (LILITRON)
         gibgob::chordPoll((uint32_t)s_chordClock); // live chords: strum, arp, humanize
         pollCardReaderPrompt();
+        // song record: watch the take, write the card; when it ends, the song page asks what to do
+        gibgob::songrec::poll();
+        if (gibgob::songrec::state() == gibgob::songrec::State::Ask && onScreenModule != nullptr &&
+            onScreenModule != &gibgobSong && specialScreenMode == specialScreenModeDisabled)
+        {
+            deactivateModule(onScreenModule);
+            activateModule(&gibgobSong, gibgob::homeOptions(0));
+        }
     }
 
     if (onScreenModule != nullptr && onScreenModule->moduleRefresh)

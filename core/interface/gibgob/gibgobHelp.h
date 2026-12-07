@@ -49,6 +49,9 @@ static const char* const kHelpSong[] = {
     "Insert: copy the clip after it",
     "Delete: the clip (the next ones move up)",
     "Play: the song from this clip / stop",
+    "Hold Rec: song rec on/off; it waits for Play",
+    "  and ends at Stop or the song's end, then",
+    "  Middle saves it to the card, Delete deletes",
     "Shift+top row: CHIMP OUT FX",
     "Button 1: back to the main sequencer",
     "Picture: /GibGob/Vision/1.jpg and 2.jpg",
@@ -67,6 +70,7 @@ static const char* const kHelpLaunch[] = {
     "  Here: the playheads go on where they are",
     "Delete: empty the clip",
     "Play: play / stop the pattern",
+    "Hold Rec: song rec on/off (records to Stop)",
     "Shift+top row: CHIMP OUT FX",
     "Button 1: back to the main sequencer",
 };

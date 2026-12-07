@@ -29,6 +29,7 @@ g++ $FLAGS master_test.cpp $CORE/source/gibgob/MasterFx.cpp -o build/master_test
 g++ $FLAGS -O1 whistle_test.cpp $CORE/source/gibgob/Whistle.cpp -o build/whistle_test
 g++ $FLAGS -O1 -I $CORE/libs/Audio stretch_test.cpp -o build/stretch_test
 g++ $FLAGS -O1 autotune_test.cpp $CORE/source/gibgob/AutotuneFx.cpp -o build/autotune_test
+g++ $FLAGS songtake_test.cpp $CORE/source/gibgob/SongTake.cpp -o build/songtake_test
 g++ $FLAGS -O1 -I $CORE/libs starter_test.cpp $CORE/source/gibgob/Starter.cpp $CORE/source/gibgob/Library.cpp $CORE/source/gibgob/perc/Perc.cpp $LXR -o build/starter_test
 g++ $FLAGS -O1 -I $CORE/libs perc_test.cpp $CORE/source/gibgob/perc/Perc.cpp $LXR -o build/perc_test
 # the synth host's MIDI routing (chord locks reach the voices), against the real InstrumentImpl
@@ -50,3 +51,4 @@ g++ -std=c++20 -includecstdint -DPRODUCT=WAVE -DPRODUCT_WAVE -I $SYN/include -I 
 ./build/stretch_test
 ./build/instrument_cc_test
 ./build/autotune_test
+./build/songtake_test

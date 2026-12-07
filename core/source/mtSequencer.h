@@ -897,6 +897,8 @@ class Sequencer
         player.onPatternOrSelectionEnd = action;
     }
     void setOnSongEnd(void (*action)(void)) { player.onSongEnd = action; }
+    // GibGob OS song record: stops from inside the song end callback (the audio callback)
+    void stopAtSongEnd() { stop(StopContext::audioCallback); }
     void setOnGlobalStep(void (*action)(void)) { player.onGlobalStep = action; }
 
     void setPerformanceMidiTune(uint8_t tr, int8_t value);

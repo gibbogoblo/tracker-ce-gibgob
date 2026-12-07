@@ -13,11 +13,13 @@
 #include "gibgob/Offspring.h"
 #include "gibgob/Perform.h"
 #include "gibgob/PerformControl.h"
+#include "gibgob/SongRecorder.h"
 #include "gibgob/gibgobHelp.h"
 #include "gibgob/gibgobHome.h"
 #include "gibgob/gibgobUi.h"
 #include "mtStructs.h"
 
+#include <elapsedMillis.h>
 #include <new>
 #include <stdio.h>
 #include <string.h>
@@ -45,6 +47,7 @@ static void functSwitchModule(uint8_t button);
 static void functMenu(uint8_t state);
 static void functParams(uint8_t state);
 static void functPattern(uint8_t state);
+static void functRec(uint8_t state);
 
 namespace
 {
@@ -91,6 +94,71 @@ int songPlace()
     return mtProject.song.playlistPos;
 }
 } // namespace
+
+// song record (Rec held): the press, its timing and the last message (popups keep the text's address)
+constexpr uint32_t kRecHoldMs = 700;
+__BSS(SRAM_OC) static bool s_recDown;
+__BSS(SRAM_OC) static bool s_recHeldDone;
+__BSS(SRAM_OC) static elapsedMillis s_recClock;
+__BSS(SRAM_OC) static char s_takeMsg[48];
+__BSS(SRAM_OC) static int s_takeSig;
+
+// the take's question (save / delete) and the saving have the buttons
+static bool takeHasButtons()
+{
+    const songrec::State st = songrec::state();
+    return st == songrec::State::Ask || st == songrec::State::Saving;
+}
+
+// what changes the take's look: its state and whole seconds (and the save's progress)
+static int takeSignature()
+{
+    const songrec::State st = songrec::state();
+    return (int)st * 100000 + (st == songrec::State::Saving ? songrec::saveProgress() : (int)songrec::seconds());
+}
+
+static void takeTime(char* out, int len, float seconds)
+{
+    const int t = (int)seconds;
+    snprintf(out, (size_t)len, "%d:%02d", t / 60, t % 60);
+}
+
+// the take on the screen: the mode box (armed / recording), the question, the saving
+static void applyTake(VisionView& v)
+{
+    constexpr uint32_t kRed = 0xE8384A;
+    char t[12];
+    s_takeSig = takeSignature();
+    switch (songrec::state())
+    {
+        case songrec::State::Off: return;
+        case songrec::State::Armed:
+            snprintf(v.mode, sizeof(v.mode), "REC ARMED");
+            v.modeColor = kRed;
+            return;
+        case songrec::State::Recording:
+        case songrec::State::Tail:
+            takeTime(t, sizeof(t), songrec::seconds());
+            snprintf(v.mode, sizeof(v.mode), "REC %s", t);
+            v.modeColor = kRed;
+            return;
+        case songrec::State::Ask:
+            takeTime(t, sizeof(t), songrec::seconds());
+            v.pick = true;
+            snprintf(v.pickTitle, sizeof(v.pickTitle), "Song take  %s", t);
+            snprintf(v.pickValue, sizeof(v.pickValue), "Save to card?");
+            snprintf(v.pickInfo, sizeof(v.pickInfo), "Middle: save   Delete: delete");
+            v.pickColor = kRed;
+            return;
+        case songrec::State::Saving:
+            v.pick = true;
+            snprintf(v.pickTitle, sizeof(v.pickTitle), "Song take");
+            snprintf(v.pickValue, sizeof(v.pickValue), "Saving %d%%", songrec::saveProgress());
+            snprintf(v.pickInfo, sizeof(v.pickInfo), "to Export/<project>/Song takes");
+            v.pickColor = kRed;
+            return;
+    }
+}
 
 // the pictures stay in the display's memory until another screen loads one
 static bool s_picturesKept = false;
@@ -203,6 +271,7 @@ void cGibGobSong::setDefaultScreenFunct()
     bindModuleSwitchButtons(ip, functSwitchModule);
     ip->setButtonObj(interfaceButtonParams, functParams);
     ip->setButtonObj(interfaceButtonPattern, functPattern);
+    ip->setButtonObj(interfaceButtonRec, functRec);
     ip->setPotObj(interfacePot0, functEncoder, false);
 }
 
@@ -237,6 +306,17 @@ void cGibGobSong::update()
             pictureDone(false); // the load failed
         }
     }
+    // song record: Rec held arms it; the screen follows the take
+    if (s_recDown && !s_recHeldDone && s_recClock >= kRecHoldMs)
+    {
+        s_recHeldDone = true;
+        songrec::toggleArm(s_takeMsg, sizeof(s_takeMsg));
+        if (s_takeMsg[0])
+            mtPopups.show(0, s_takeMsg, 2);
+        refresh();
+    }
+    else if (takeSignature() != s_takeSig)
+        refresh();
     if (launchMode)
     {
         updateLaunch();
@@ -416,6 +496,7 @@ void cGibGobSong::refresh()
         v.bar.text[i] = barText[i];
     }
     lastPerfActive = active;
+    applyTake(v);
     display.refreshControl(control);
 }
 
@@ -994,6 +1075,8 @@ void cGibGobSong::refreshLaunch()
         }
         v.bar.text[i] = barText[i];
     }
+    v.pick = false;
+    applyTake(v);
     display.refreshControl(control);
 }
 
@@ -1001,8 +1084,25 @@ void cGibGobSong::refreshLaunch()
 // button handlers
 static void functPlay(uint8_t state)
 {
-    if (state == buttonPress)
+    if (state == buttonPress && !takeHasButtons())
         GS->play();
+}
+
+// Rec: held (0.7 s) arms song record (update() times it); a tap says how
+static void functRec(uint8_t state)
+{
+    if (state == buttonPress)
+    {
+        s_recDown = true;
+        s_recHeldDone = false;
+        s_recClock = 0;
+    }
+    else if (state == buttonRelease)
+    {
+        if (s_recDown && !s_recHeldDone && !takeHasButtons())
+            mtPopups.show(0, "Hold Rec: record the song", 2);
+        s_recDown = false;
+    }
 }
 
 static bool twisting(uint8_t state, int twist)
@@ -1019,6 +1119,8 @@ static bool pressOrRepeat(uint8_t s)
 }
 static void functUp(uint8_t s)
 {
+    if (takeHasButtons())
+        return;
     if (twisting(s, +1) || !pressOrRepeat(s))
         return;
     if (GS->launchMode)
@@ -1032,6 +1134,8 @@ static void functUp(uint8_t s)
 }
 static void functDown(uint8_t s)
 {
+    if (takeHasButtons())
+        return;
     if (twisting(s, -1) || !pressOrRepeat(s))
         return;
     if (GS->launchMode)
@@ -1045,6 +1149,8 @@ static void functDown(uint8_t s)
 }
 static void functLeft(uint8_t s)
 {
+    if (takeHasButtons())
+        return;
     if (twisting(s, -2) || !pressOrRepeat(s))
         return;
     if (GS->launchMode)
@@ -1058,6 +1164,8 @@ static void functLeft(uint8_t s)
 }
 static void functRight(uint8_t s)
 {
+    if (takeHasButtons())
+        return;
     if (twisting(s, 2) || !pressOrRepeat(s))
         return;
     if (GS->launchMode)
@@ -1074,6 +1182,12 @@ static void functMiddle(uint8_t state)
 {
     if (middleBlocked(state) || state != buttonPress)
         return;
+    if (takeHasButtons())
+    {
+        songrec::save();
+        GS->refresh();
+        return;
+    }
     if (GS->launchMode)
         GS->launchClip(GS->cursor);
     else if (GS->menuOpen)
@@ -1086,6 +1200,8 @@ static void functMiddle(uint8_t state)
 
 static void functInsert(uint8_t state)
 {
+    if (takeHasButtons())
+        return;
     if (state == buttonPress && GS->launchMode)
         GS->launchToggleMode();
     else if (state == buttonPress && !GS->picking && !GS->menuOpen)
@@ -1096,6 +1212,12 @@ static void functDelete(uint8_t state)
 {
     if (state != buttonPress)
         return;
+    if (takeHasButtons())
+    {
+        songrec::discard();
+        GS->refresh();
+        return;
+    }
     if (GS->launchMode)
         GS->launchClear();
     else if (GS->menuOpen)
@@ -1117,7 +1239,7 @@ static void functTopRow(uint8_t button, uint8_t state)
     const int i = button - interfaceButton0;
     if (i < 0 || i > 7)
         return;
-    if (state == buttonPress)
+    if (state == buttonPress && !takeHasButtons())
         GS->topButton(i, true);
     else if (state == buttonRelease)
         GS->topButton(i, false);
@@ -1125,6 +1247,8 @@ static void functTopRow(uint8_t button, uint8_t state)
 
 static void functEncoder(int16_t value)
 {
+    if (takeHasButtons())
+        return;
     if (perform::anyHeld())
     {
         if (perform::twist(perform::twistDir(value)))
@@ -1167,7 +1291,7 @@ static void functMenu(uint8_t state)
 // button 1: back to the main sequencer; Shift held + 1: between the song and clip launch
 static void functPattern(uint8_t state)
 {
-    if (state != buttonPress)
+    if (state != buttonPress || takeHasButtons())
         return;
     if (shiftHeld())
     {
