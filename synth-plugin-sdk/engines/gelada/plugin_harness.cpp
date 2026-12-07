@@ -411,6 +411,142 @@ int main(int argc, char** argv)
         fails++;
     }
     api->destroy_voice(voice);
+    // ---- the chord lock, as the Mini sends it (CC 14 = notes, CC 15.. = intervals, then the
+    // note) through the plugin's C bridge: the oscillators must play the lock, not the Type.
+    // Pure sines, no detune, no effects, so each oscillator is one clean partial to measure.
+    {
+        auto setNamed = [&](const char* name, float v)
+        {
+            for (int i = 0; i < g_meta.paramCount; i++)
+                if (g_meta.names[i] == name)
+                {
+                    g_patch.values[i] = v;
+                    g_patch.has[i] = true;
+                    return;
+                }
+            printf("FAIL: no parameter %s\n", name);
+            fails++;
+        };
+        setNamed("Wave", 0.0f);
+        setNamed("Wave spread", 0.0f);
+        setNamed("Wave env", 0.0f);
+        setNamed("Detune", 0.0f);
+        setNamed("Balance", 0.25f);
+        setNamed("Cutoff", 1.0f);
+        setNamed("Filter env", 0.0f);
+        setNamed("LFO1 amount", 0.0f);
+        setNamed("LFO2 amount", 0.0f);
+        setNamed("Chorus", 0.0f);
+        setNamed("Tape", 0.0f);
+        setNamed("Delay mix", 0.0f);
+        setNamed("Rev mix", 0.0f);
+        setNamed("Sustain", 1.0f);
+        setNamed("Glide", 0.0f);
+        void* lv = api->create_voice(2);
+        api->voice_set_patch(lv, &dummyPatch);
+        for (int i = 0; i < g_meta.paramCount; i++)
+            api->voice_on_param_change(lv, i, g_patch.has[i], g_patch.values[i]);
+        PsynVoiceContext lctx{ 120.0f, 2.0f };
+        // the level of one frequency (Goertzel) over a rendered note
+        auto play = [&](int count, const int* intervals, int note, const int* probe, double* level, int probes)
+        {
+            auto cc = [&](int id, int value)
+            {
+                PsynMidiEvent e{};
+                e.type = PSYN_MIDI_CONTROL_CHANGE;
+                e.data1 = (uint8_t)id;
+                e.data2 = (uint8_t)value;
+                api->voice_on_midi_event(lv, &lctx, &e);
+            };
+            for (int i = 1; i < count; i++)
+                cc(15 + i - 1, intervals[i - 1]);
+            cc(14, count);
+            PsynMidiEvent on{};
+            on.type = PSYN_MIDI_NOTE_ON;
+            on.data1 = (uint8_t)note;
+            on.data2 = 100;
+            api->voice_on_midi_event(lv, &lctx, &on);
+            const int bn = (int)polysynth::kAudioBufferSize;
+            std::vector<float> L(bn), R(bn), mono;
+            for (int b = 0; b < (int)(0.6f * 44100 / bn); b++)
+            {
+                api->voice_render_audio(lv, &lctx, L.data(), R.data(), nullptr, 0);
+                if (b >= (int)(0.2f * 44100 / bn)) // past the attack
+                    for (int k = 0; k < bn; k++)
+                        mono.push_back(0.5f * (L[k] + R[k]));
+            }
+            for (int q = 0; q < probes; q++)
+            {
+                const double f = 440.0 * std::pow(2.0, (probe[q] - 69) / 12.0);
+                const double w = 2.0 * M_PI * f / 44100.0, c = 2.0 * std::cos(w);
+                double s1 = 0, s2 = 0;
+                for (float x : mono)
+                {
+                    const double s0 = x + c * s1 - s2;
+                    s2 = s1;
+                    s1 = s0;
+                }
+                level[q] = std::sqrt(s1 * s1 + s2 * s2 - c * s1 * s2) / (double)mono.size();
+            }
+            PsynMidiEvent off{};
+            off.type = PSYN_MIDI_NOTE_OFF;
+            off.data1 = (uint8_t)note;
+            api->voice_on_midi_event(lv, &lctx, &off);
+            for (int b = 0; b < 400 && api->voice_is_active(lv); b++)
+                api->voice_render_audio(lv, &lctx, L.data(), R.data(), nullptr, 0);
+        };
+        // C3 minor (Eb G) vs C3 major (E G) vs C3 sus4 (F G): the third is where they differ
+        const int probe[4] = { 51, 52, 53, 55 }; // Eb E F G
+        const char* const kProbe[4] = { "Eb", "E", "F", "G" };
+        struct Case { const char* name; int count; int iv[2]; int strong; };
+        const Case cases[3] = { { "minor", 3, { 3, 7 }, 0 }, { "major", 3, { 4, 7 }, 1 }, { "sus4", 3, { 5, 7 }, 2 } };
+        for (const Case& k : cases)
+        {
+            double lv4[4];
+            play(k.count, k.iv, 48, probe, lv4, 4);
+            printf("lock %-5s:", k.name);
+            for (int q = 0; q < 4; q++)
+                printf("  %s %.4f", kProbe[q], lv4[q]);
+            printf("\n");
+            for (int q = 0; q < 3; q++)
+            {
+                const bool want = q == k.strong;
+                if (want && lv4[q] < 0.0005)
+                {
+                    printf("FAIL: lock %s does not sound its %s\n", k.name, kProbe[q]);
+                    fails++;
+                }
+                if (!want && lv4[q] > lv4[k.strong] * 0.1)
+                {
+                    printf("FAIL: lock %s sounds a %s it does not have\n", k.name, kProbe[q]);
+                    fails++;
+                }
+            }
+            if (lv4[3] < lv4[k.strong] * 0.3)
+            {
+                printf("FAIL: lock %s has no fifth\n", k.name);
+                fails++;
+            }
+        }
+        // no lock (count 0): the Type plays again, whatever the last lock was
+        {
+            double a[4], b[4];
+            play(0, nullptr, 48, probe, a, 4);
+            const int iv[2] = { 5, 7 };
+            play(3, iv, 48, probe, b, 4);
+            play(0, nullptr, 48, probe, b, 4);
+            bool same = true;
+            for (int q = 0; q < 4; q++)
+                same = same && std::fabs(a[q] - b[q]) < 0.0002;
+            if (!same)
+            {
+                printf("FAIL: a plain note after a locked one does not go back to the Type\n");
+                fails++;
+            }
+        }
+        api->destroy_voice(lv);
+    }
+
     printf(fails ? "GELADA PLUGIN HARNESS FAILED\n" : "GELADA PLUGIN HARNESS PASSED\n");
     return fails ? 1 : 0;
 }

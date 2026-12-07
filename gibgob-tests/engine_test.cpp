@@ -369,6 +369,25 @@ int main()
         for (size_t i = 0, c = 0; i < events.size(); i++)
             if (events[i].kind == 'C') { alone = alone && ccIndex[c] == 14 && events[i].b == 1; c++; }
         CHECK(alone);
+        // the night canopy (Harmonkey's own Canopy): auditionLocked plays ONE note (the lowest)
+        // carrying the whole shape as the lock, whatever order the chord came in
+        s_mode = kChordSynthLocks;
+        events.clear(); ccIndex.clear(); stopAll();
+        { uint8_t ch[3] = { 67, 60, 63 }; auditionLocked(5, ch, 3, 100); }
+        {
+            std::vector<std::pair<int, int>> lk;
+            int notes = 0, root = -1;
+            for (size_t i = 0, c = 0; i < events.size(); i++)
+            {
+                if (events[i].kind == 'C') lk.push_back({ ccIndex[c++], events[i].b });
+                if (events[i].kind == 'M') { notes++; if (root < 0) root = events[i].b; }
+            }
+            CHECK(notes == 1 && root == 60);
+            CHECK(lk.size() == 3 && lk[0] == std::make_pair(15, 3) && lk[1] == std::make_pair(16, 7) &&
+                  lk[2] == std::make_pair(14, 3));
+        }
+        auditionOff(5);
+        CHECK(stuckSynth() == 0);
         // other synths: no CC at all
         g_chordSynth = [](uint8_t) { return 0; };
         events.clear(); ccIndex.clear(); stopAll();

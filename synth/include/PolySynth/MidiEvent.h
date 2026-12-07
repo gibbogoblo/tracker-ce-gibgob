@@ -56,6 +56,10 @@ struct MidiEvent
             static constexpr uint8_t kBankChangeCC = 0;
             static constexpr uint8_t kAllNotesOffCC = 123;
             static constexpr uint8_t kSlideFromCC = 84; // portamento control: the next note glides from this note
+            // a chord synth's lock for the next note (GibGob OS, Harmonkey): CC 14 = how many notes,
+            // CC 15..19 = the intervals of notes 2..6. Handed to the voices when no parameter takes them.
+            static constexpr uint8_t kChordLockFirstCC = 14;
+            static constexpr uint8_t kChordLockLastCC = 19;
 
             bool operator==(const ControlChange&) const = default;
         } controlChange;

@@ -538,6 +538,19 @@ void InstrumentImpl::handleMidiCC(const MidiEvent::Data::ControlChange& controlC
           static_cast<int>(param - patchAssigned->getMetadata().params.begin()),
           value,
           Patch::ParamChangeSource::kMidiPort);
+        return;
+    }
+
+    // a chord lock (GibGob OS): no parameter of this patch takes these CCs, so they are for the
+    // voices themselves (a chord synth reads them before the next note; others ignore them).
+    // Without this the lock never reached Harmonkey and every note played its Type chord.
+    if (controlChange.id >= MidiEvent::Data::ControlChange::kChordLockFirstCC &&
+        controlChange.id <= MidiEvent::Data::ControlChange::kChordLockLastCC)
+    {
+        const MidiEvent event = { .type = MidiEvent::Type::kControlChange,
+                                  .channel = static_cast<uint8_t>(midiChannel),
+                                  .data = MidiEvent::Data{ .controlChange = controlChange } };
+        executeOnAllVoices([&event, this](auto& voice) { voice.voice->onMidiEvent({ getTempo() }, event); });
     }
 }
 
