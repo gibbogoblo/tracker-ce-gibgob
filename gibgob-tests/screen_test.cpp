@@ -1030,6 +1030,23 @@ int main()
             snprintf(cv.fields[5].label, 10, "Direction"); snprintf(cv.fields[5].value, 12, "Alt"); cv.fields[5].meterMax = 0; cv.fields[5].color = 0xB8AA53;
             for (int i = 0; i < 4; i++) { cv.fields[i].meterMax = 0; cv.fields[i].color = 0xFFC83A; }
             render(cc, "chord canopy, triad", kLimit, false);
+            // Harmonkey's Canopy after dark: night sky, stars, moon, fireflies
+            {
+                cv.night = true;
+                ct.shift = true;
+                render(cc, "chord canopy after dark, shift", kLimit);
+                ct.shift = false;
+                render(cc, "chord canopy after dark", kLimit, false);
+                if (const char* out = getenv("NIGHT_SVG"))
+                {
+                    g_svg = fopen(out, "w");
+                    fprintf(g_svg, "<svg xmlns='http://www.w3.org/2000/svg' width='800' height='480'>\n");
+                    render(cc, "chord canopy after dark (svg)", kLimit, false);
+                    fprintf(g_svg, "</svg>\n");
+                    fclose(g_svg); g_svg = nullptr;
+                }
+                cv.night = false;
+            }
             int lowC, oct;
             canopyKeyRange(wide, 8, lowC, oct); if (lowC != 36 || oct != 3) { printf("  canopy range wrong %d %d\n", lowC, oct); fails++; }
             canopyKeyRange(triad, 3, lowC, oct); if (lowC != 60 || oct != 2) { printf("  canopy range wrong %d %d\n", lowC, oct); fails++; }

@@ -43,6 +43,7 @@ struct CanopyView
     int cursor = 0;
 
     bool shift = false;
+    bool night = false; // a chord synth's own canopy (Chord Canopy after dark): one note = the chord
     BottomBar bar;
 
     // the chord list (Insert): ready-made progressions to load into 1-8

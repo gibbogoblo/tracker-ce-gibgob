@@ -3054,6 +3054,23 @@ int auditionSounding(int track, uint8_t* out, int max)
     return n;
 }
 
+// a chord synth: the chord's lowest note, the chord's shape locked on it (Chord Canopy after dark)
+void auditionLocked(int track, const uint8_t* chord, int count, uint8_t velocity)
+{
+    uint8_t sorted[kChordLockMax];
+    int n = 0;
+    for (int i = 0; i < count && n < kChordLockMax; i++)
+    {
+        int k = n++;
+        for (; k > 0 && sorted[k - 1] > chord[i]; k--)
+            sorted[k] = sorted[k - 1];
+        sorted[k] = chord[i];
+    }
+    if (n == 0)
+        return;
+    auditionChordWith(track, -1, sorted, 1, velocity, sorted, n);
+}
+
 void auditionChord(int track, const uint8_t* pitches, int count, uint8_t velocity)
 {
     auditionChordWith(track, -1, pitches, count, velocity);
@@ -3064,7 +3081,8 @@ void auditionSample(int track, uint8_t instrument, uint8_t pitch, uint8_t veloci
     auditionChordWith(track, instrument, &pitch, 1, velocity);
 }
 
-void auditionChordWith(int track, int forceInstrument, const uint8_t* pitches, int count, uint8_t velocity)
+void auditionChordWith(int track, int forceInstrument, const uint8_t* pitches, int count, uint8_t velocity,
+                       const uint8_t* lockShape, int lockShapeCount)
 {
     ensureInit();
     if (!validTrack(track) || count <= 0 || pitches == nullptr)
@@ -3112,8 +3130,15 @@ void auditionChordWith(int track, int forceInstrument, const uint8_t* pitches, i
             // a chord synth playing a Canopy chord as one note: the chord goes with it
             uint8_t lock[kChordLockMax];
             int lockCount = 0;
-            if (count == 1 && g_liveChordSlot > 0 && g_chordSynth != nullptr &&
-                g_chordSynth(instrument) == kChordSynthLocks)
+            if (count == 1 && lockShape != nullptr && lockShapeCount > 1)
+            {
+                // a chord that is not in the palette (the chord list): its own shape on this note
+                lockCount = lockShapeCount < kChordLockMax ? lockShapeCount : kChordLockMax;
+                for (int k = 0; k < lockCount; k++)
+                    lock[k] = (uint8_t)clampInt((int)pitch + lockShape[k] - lockShape[0], 0, 127);
+            }
+            else if (count == 1 && g_liveChordSlot > 0 && g_chordSynth != nullptr &&
+                     g_chordSynth(instrument) == kChordSynthLocks)
                 lockCount = chordLockNotes(p, g_liveChordSlot, pitch, lock);
             soundOnPoly(instrument, pitch, velocity, g_liveSyllable, lock, lockCount);
         }

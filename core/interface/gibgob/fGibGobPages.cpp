@@ -34,6 +34,9 @@ cGibGobPages gibgobPages;
 static cGibGobPages* GP = &gibgobPages;
 static elapsedMillis s_clock;
 static uint32_t s_auditionOffAt = 0;
+// after dark: the top button whose note is being recorded (reset in start())
+__NOINIT(EXTERNAL_RAM) static int8_t s_nightRecorded;
+__NOINIT(EXTERNAL_RAM) static uint8_t s_nightNote;
 // the Chord Canopy's chord list (Insert)
 static bool s_listOpen = false;
 static int s_listIndex = 0;
@@ -81,6 +84,7 @@ enum EditKind
     kEditBase,
     kEditLength,
     kEditPalette,
+    kEditRecord,
 };
 
 static char s_barText[8][16];
@@ -201,6 +205,24 @@ static void auditionBriefly(int track, const uint8_t* notes, int count)
     s_auditionOffAt = (uint32_t)s_clock + 350;
 }
 
+// the track's synth plays a whole chord from one note (Harmonkey): its canopy is the one after dark
+static bool nightCanopy(int track)
+{
+    return g_chordSynth != nullptr && g_chordSynth(getSound(current(), track)) == kChordSynthLocks;
+}
+
+// a chord on the canopy page, briefly: after dark one note carries it (the synth's oscillators play it)
+static void canopyAudition(int track, const uint8_t* notes, int count)
+{
+    if (count > 1 && nightCanopy(track))
+    {
+        auditionLocked(track, notes, count, 100);
+        s_auditionOffAt = (uint32_t)s_clock + 350;
+        return;
+    }
+    auditionBriefly(track, notes, count);
+}
+
 // ---------------------------------------------------------------------------
 void cGibGobPages::initDisplayControls()
 {
@@ -219,6 +241,7 @@ void cGibGobPages::start(uint32_t options)
     moduleRefresh = 1;
     screenOpened();
     view.help.active = false;
+    s_nightRecorded = -1;
     page = ((options >> 8) & 0xF) == kPagePalette ? kPagePalette : kPageTrack;
     uint32_t o = (options >> 4) & 0xF;
     origin = o == kFromPianoRoll          ? kFromPianoRoll
@@ -233,7 +256,8 @@ void cGibGobPages::start(uint32_t options)
     s_auditionOffAt = 0;
 
     songTimer.hide();
-    snprintf(titleText, sizeof(titleText), page == kPagePalette ? "Chord Canopy" : "Track settings");
+    snprintf(titleText, sizeof(titleText), page != kPagePalette ? "Track settings"
+                                           : (nightCanopy(track) ? "Chord Canopy after dark" : "Chord Canopy"));
     titleBar->show();
     titleBar->setTitle(titleText);
 
@@ -319,6 +343,8 @@ static void functColour(uint8_t button, uint8_t state)
 {
     if (state != buttonPress || GP->page != cGibGobPages::kPagePalette || GP->view.help.active)
         return;
+    if (nightCanopy(GP->track))
+        return; // after dark: one note plays the chord, no strum / arp / humanize
     if (button == interfaceButtonNote)
         GP->setFeelMode(kFeelChord);
     else if (button == interfaceButtonInstr)
@@ -444,10 +470,13 @@ void cGibGobPages::refresh()
         const ChordFeel& f = s.feel;
         row = clampInt(row, 0, 7);
         uint8_t ids[CanopyView::kMaxFields];
-        v.fieldCount = canopyFields(f.mode, ids);
+        const bool night = nightCanopy(track);
+        v.night = night;
+        // after dark there is no strum / arp / humanize: one note plays the chord
+        v.fieldCount = canopyFields(night ? (int)kFeelChord : f.mode, ids);
         col = clampInt(col, 0, v.fieldCount - 1);
         v.cursor = col;
-        v.mode = f.mode;
+        v.mode = night ? (int)kFeelChord : f.mode;
         v.shift = view.shift;
         v.chordIndex = row;
 
@@ -455,8 +484,12 @@ void cGibGobPages::refresh()
         paletteChordName(c, v.chordName, sizeof(v.chordName));
         v.noteCount = buildPaletteChord(c, v.notes, CanopyView::kMaxNotes);
         v.soundingCount = auditionSounding(track, v.sounding, CanopyView::kMaxNotes);
-        snprintf(v.title, sizeof(v.title), s_listOpen ? "Track %d   Insert: close the list" : "Track %d   Insert: Chord list",
-                 track + 1);
+        if (night)
+            snprintf(v.title, sizeof(v.title), s_listOpen ? "Track %d after dark  Insert: close" : "Track %d after dark  Insert: list",
+                     track + 1);
+        else
+            snprintf(v.title, sizeof(v.title), s_listOpen ? "Track %d   Insert: close the list" : "Track %d   Insert: Chord list",
+                     track + 1);
         v.listOpen = s_listOpen;
         if (s_listOpen)
         {
@@ -490,13 +523,24 @@ void cGibGobPages::refresh()
         snprintf(v.params[kFeelStrum].value, sizeof(v.params[0].value), "%d", f.strum);
         snprintf(v.params[kFeelArp].value, sizeof(v.params[0].value), "%s", kArpRateNames[clampInt(s.arpRate, 0, kArpRateCount - 1)]);
         snprintf(v.params[kFeelHuman].value, sizeof(v.params[0].value), "%d/%d", f.humTime, f.humVel);
+        if (night)
+        {
+            // after dark the coloured buttons have nothing to choose: what one note does instead
+            static const char* const kNightLabels[4] = { "One note", "Voices", "Oscs", "List" };
+            for (int m = 0; m < 4; m++)
+                snprintf(v.params[m].label, sizeof(v.params[m].label), "%s", kNightLabels[m]);
+            snprintf(v.params[0].value, sizeof(v.params[0].value), "chord");
+            snprintf(v.params[1].value, sizeof(v.params[0].value), "1");
+            snprintf(v.params[2].value, sizeof(v.params[0].value), "%d", v.noteCount);
+            snprintf(v.params[3].value, sizeof(v.params[0].value), "Insert");
+        }
 
         for (int i = 0; i < v.fieldCount; i++)
         {
             CanopyView::Field& fd = v.fields[i];
             fd.meter = 0;
             fd.meterMax = 0;
-            fd.color = i < 4 ? 0xFFC83A : kFeelColors[f.mode];
+            fd.color = i < 4 ? (night ? 0xEFFF7A : 0xFFC83A) : kFeelColors[f.mode];
             const int n = chordNoteCount(c.type, c.voicing) > 0 ? chordNoteCount(c.type, c.voicing) : 1;
             const bool j6 = isJ6ChordType(c.type);
             switch (ids[i])
@@ -728,7 +772,7 @@ void cGibGobPages::auditionListChord()
     uint8_t notes[kMaxChordNotes];
     const int n = buildPaletteChord(pc[0], notes, kMaxChordNotes);
     if (n > 0)
-        auditionBriefly(track, notes, n);
+        canopyAudition(track, notes, n);
 }
 
 // the highlighted progression into chords 1-8 (Shift + Rec undoes it)
@@ -747,7 +791,7 @@ void cGibGobPages::loadChordList()
     uint8_t notes[kMaxChordNotes];
     const int n = buildPaletteChord(pc[0], notes, kMaxChordNotes);
     if (n > 0)
-        auditionBriefly(track, notes, n);
+        canopyAudition(track, notes, n);
     refresh();
 }
 
@@ -887,7 +931,7 @@ void cGibGobPages::moveCursor(int dCol, int dRow)
             return;
         }
         uint8_t ids[CanopyView::kMaxFields];
-        const int n = canopyFields(getSettings(current(), track).feel.mode, ids);
+        const int n = canopyFields(nightCanopy(track) ? (int)kFeelChord : getSettings(current(), track).feel.mode, ids);
         row = clampInt(row + dRow, 0, 7); // Up/Down: the previous / next chord
         col = clampInt(col + dCol, 0, n - 1);
     }
@@ -911,7 +955,7 @@ void cGibGobPages::changeValue(int delta, bool big)
         ChordFeel& f = s.feel;
         PaletteChord c = getPaletteChord(p, row);
         uint8_t ids[CanopyView::kMaxFields];
-        const int n = canopyFields(f.mode, ids);
+        const int n = canopyFields(nightCanopy(track) ? (int)kFeelChord : f.mode, ids);
         const int field = ids[clampInt(col, 0, n - 1)];
         auto wrap = [](int v, int count) { return ((v % count) + count) % count; };
         beginEdit(kEditPalette);
@@ -951,7 +995,7 @@ void cGibGobPages::changeValue(int delta, bool big)
             uint8_t notes[kMaxChordNotes];
             const int count = buildPaletteChord(c, notes, kMaxChordNotes);
             if (count > 0)
-                auditionBriefly(track, notes, count);
+                canopyAudition(track, notes, count);
         }
         else
         {
@@ -1104,6 +1148,13 @@ void cGibGobPages::topButton(int button, bool pressed)
         if (!pressed)
         {
             auditioning = false;
+            if (s_nightRecorded == button)
+            {
+                // after dark: the recorded note ends where the button let go
+                liveRecordOff(track, &s_nightNote, 1);
+                s_nightRecorded = -1;
+                markChanged();
+            }
             if (chordHeld(track))
             {
                 chordRelease(track, button);
@@ -1119,6 +1170,30 @@ void cGibGobPages::topButton(int button, bool pressed)
         PaletteChord c = getPaletteChord(p, row);
         uint8_t notes[kMaxChordNotes];
         int n = buildPaletteChord(c, notes, kMaxChordNotes);
+        if (n > 0 && nightCanopy(track))
+        {
+            // after dark: ONE note, the chord's lowest, carrying the chord (recorded that way too)
+            uint8_t low = notes[0];
+            for (int i = 1; i < n; i++)
+                low = notes[i] < low ? notes[i] : low;
+            s_auditionOffAt = 0;
+            auditioning = true;
+            auditionOff(track);
+            g_liveChordSlot = row + 1;
+            auditionChord(track, &low, 1, 100);
+            if (g_recArmed && sequencer.isPlay())
+            {
+                beginEdit(kEditRecord);
+                if (liveRecordOn(track, &low, 1, 100, true))
+                {
+                    s_nightRecorded = (int8_t)button;
+                    s_nightNote = low;
+                }
+            }
+            g_liveChordSlot = 0;
+            refresh();
+            return;
+        }
         if (n > 0)
         {
             s_auditionOffAt = 0;

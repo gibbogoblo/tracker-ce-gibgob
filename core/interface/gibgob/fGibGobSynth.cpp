@@ -727,15 +727,9 @@ void gibgobSynthPoll()
             }
             s_sings[p] = sings;
         }
-        // a chord synth: "One note" (0) locks Canopy chords on one note, "All notes" plays them all
-        if (s_canopyParam[p] < 0)
-            s_chordMode[p] = 0;
-        else
-        {
-            const auto v = patch.getParamValue(s_canopyParam[p]);
-            s_chordMode[p] = (int8_t)((v.has_value() && *v >= 0.5f) ? gibgob::kChordSynthNotes
-                                                                     : gibgob::kChordSynthLocks);
-        }
+        // a chord synth (Harmonkey): its own Canopy after dark, one note locks the chord
+        // onto the oscillators (the old "All notes" setting is ignored)
+        s_chordMode[p] = (int8_t)(s_canopyParam[p] < 0 ? 0 : gibgob::kChordSynthLocks);
     }
     gibgob::g_chordSynth = chordSynthMode;
     gibgob::g_paletteChordNotes = paletteChordNotes;

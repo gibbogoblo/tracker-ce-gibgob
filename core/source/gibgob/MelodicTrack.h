@@ -537,9 +537,12 @@ bool chordHeld(int track);
 // ---- live playing (UI context) ----
 void auditionOn(int track, uint8_t pitch, uint8_t velocity);
 void auditionChord(int track, const uint8_t* pitches, int count, uint8_t velocity);
+// a chord synth: one note (the chord's lowest) carrying the whole chord (Chord Canopy after dark)
+void auditionLocked(int track, const uint8_t* chord, int count, uint8_t velocity);
 // a step's own sample (drum steps): played on the track like auditionOn
 void auditionSample(int track, uint8_t instrument, uint8_t pitch, uint8_t velocity);
-void auditionChordWith(int track, int forceInstrument, const uint8_t* pitches, int count, uint8_t velocity);
+void auditionChordWith(int track, int forceInstrument, const uint8_t* pitches, int count, uint8_t velocity,
+                       const uint8_t* lockShape = nullptr, int lockShapeCount = 0);
 void auditionOff(int track);
 // the notes the track's audition is playing right now (for the Chord Canopy)
 int auditionSounding(int track, uint8_t* out, int max);

@@ -11,22 +11,41 @@ namespace gibgob
 
 namespace
 {
-// the jungle
-constexpr uint32_t kSky = 0x0B1F14;       // deep under the canopy
-constexpr uint32_t kCanopyTop = 0x143D24;
-constexpr uint32_t kLeaf[4] = { 0x1D5530, 0x2A7340, 0x3B9150, 0x56B05F };
-constexpr uint32_t kVine = 0x4A8F3C;
-constexpr uint32_t kVineLeaf = 0x6DBF4E;
-constexpr uint32_t kFruit = 0xB8732A;      // a mango, waiting
-constexpr uint32_t kFruitLit = 0xFFC83A;   // ... ripe: the note sounds
-constexpr uint32_t kWood = 0x1E160F;       // behind the keys
-constexpr uint32_t kKeyWhite = 0xE6DDBF;   // bamboo
-constexpr uint32_t kKeyWhiteChord = 0x9BD46A;
-constexpr uint32_t kKeyWhiteLit = 0xD9FF7C;
-constexpr uint32_t kKeyBlack = 0x2B2119;
-constexpr uint32_t kKeyBlackChord = 0x3E8E41;
-constexpr uint32_t kKeyBlackLit = 0x86E05A;
-constexpr uint32_t kFieldBg = 0x16301F;
+// the jungle by day, and after dark (a chord synth's own canopy: moonlit leaves, silver
+// vines, fireflies for fruit)
+struct CanopyColours
+{
+    uint32_t sky, canopyTop, leaf[4], vine, vineLeaf, fruit, fruitLit, wood, keyWhite, keyWhiteChord,
+      keyWhiteLit, keyBlack, keyBlackChord, keyBlackLit, fieldBg;
+};
+constexpr CanopyColours kDay = {
+    0x0B1F14, 0x143D24, { 0x1D5530, 0x2A7340, 0x3B9150, 0x56B05F }, 0x4A8F3C, 0x6DBF4E,
+    0xB8732A, // a mango, waiting
+    0xFFC83A, // ... ripe: the note sounds
+    0x1E160F, 0xE6DDBF, 0x9BD46A, 0xD9FF7C, 0x2B2119, 0x3E8E41, 0x86E05A, 0x16301F,
+};
+constexpr CanopyColours kNight = {
+    0x05081A, 0x0C1330, { 0x0D1530, 0x131D40, 0x1B2752, 0x263468 }, 0x9AA8D6, 0x5C6FAE,
+    0x5E6A3C, // a firefly, resting
+    0xEFFF7A, // ... glowing: its oscillator sounds
+    0x090D1E, 0xC5CCE6, 0x8FA6FF, 0xE6EEFF, 0x12162A, 0x3B52B4, 0x8FA6FF, 0x111936,
+};
+const CanopyColours* C = &kDay;
+#define kSky (C->sky)
+#define kCanopyTop (C->canopyTop)
+#define kLeaf (C->leaf)
+#define kVine (C->vine)
+#define kVineLeaf (C->vineLeaf)
+#define kFruit (C->fruit)
+#define kFruitLit (C->fruitLit)
+#define kWood (C->wood)
+#define kKeyWhite (C->keyWhite)
+#define kKeyWhiteChord (C->keyWhiteChord)
+#define kKeyWhiteLit (C->keyWhiteLit)
+#define kKeyBlack (C->keyBlack)
+#define kKeyBlackChord (C->keyBlackChord)
+#define kKeyBlackLit (C->keyBlackLit)
+#define kFieldBg (C->fieldBg)
 
 constexpr int kCanopyY1 = kInfoY + kInfoH + 3; // 68
 constexpr int kCanopyY2 = 128;
@@ -115,6 +134,7 @@ void canopyKeyRange(const uint8_t* notes, int count, int& lowC, int& octaves)
 // and chords; the highlighted one in fruit gold
 void drawChordList(const CanopyView& v, int fRegular, int fBold)
 {
+    C = v.night ? &kNight : &kDay;
     static const uint32_t kStyleColor[5] = { 0xE88AC0, 0xFFC83A, 0x5AC8FA, 0xB69CFF, 0xFF7A3D };
     const int x1 = 12, x2 = kScreenW - 13, y1 = kCanopyY1 + 2, y2 = kFieldsY2;
     draw::color(kWood);
@@ -148,6 +168,7 @@ void drawChordList(const CanopyView& v, int fRegular, int fBold)
 
 void drawChordCanopy(const CanopyView& v, int fRegular, int fBold)
 {
+    C = v.night ? &kNight : &kDay;
     draw::color(kSky);
     draw::rect(0, kScreenTop, kScreenW - 1, kScreenTop + kScreenH - 1);
 
@@ -161,6 +182,19 @@ void drawChordCanopy(const CanopyView& v, int fRegular, int fBold)
 
     // ---- the canopy ----
     draw::fadeRect(0, kCanopyY1, kScreenW - 1, kFruitY + 20, kCanopyTop, kSky, true);
+    if (v.night)
+    {
+        // stars between the leaves and a crescent moon over the branch
+        static const int16_t kStars[30] = { 34, 140, 1, 96, 150, 2, 170, 136, 1, 250, 152, 1, 330, 140, 2,
+                                            418, 150, 1, 470, 138, 1, 556, 152, 2, 610, 140, 1, 700, 150, 1 };
+        draw::color(0xDDE6FF);
+        draw::dots(kStars, 10);
+        const int16_t moon[3] = { 730, 165, 14 }, bite[3] = { 737, 159, 13 };
+        draw::color(0xF4F0D2);
+        draw::dots(moon, 1);
+        draw::color(kCanopyTop);
+        draw::dots(bite, 1);
+    }
     int shade = -1;
     for (const Leaf& l : kLeaves)
     {
@@ -292,6 +326,7 @@ void drawChordCanopy(const CanopyView& v, int fRegular, int fBold)
     {
         char label[40];
         snprintf(label, sizeof(label), "%d  %s", v.chordIndex + 1, v.chordName);
+
         draw::color(kSky);
         draw::roundRect(kScreenW / 2 - 92, 84, kScreenW / 2 + 92, 118, 16);
         draw::color(kFruitLit);
