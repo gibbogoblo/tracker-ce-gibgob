@@ -64,6 +64,7 @@ static void functColour(uint8_t button, uint8_t state);
 static void functRec(uint8_t state);
 static void functEncoder(int16_t value);
 static void functPattern(uint8_t state);
+static void functInsert(uint8_t state);
 static void functParams(uint8_t state);
 static void functSwitchModule(uint8_t button);
 static void functMenu(uint8_t state);
@@ -872,6 +873,7 @@ void cGibGobSynth::setDefaultScreenFunct()
 
     bindModuleSwitchButtons(ip, functSwitchModule);
     ip->setButtonObj(interfaceButtonPattern, functPattern);
+    ip->setButtonObj(interfaceButtonInsert, functInsert);
     ip->setButtonObj(interfaceButtonParams, functParams);
     ip->setButtonObj(interfaceButtonRec, functRec);
 
@@ -2224,6 +2226,31 @@ static void functEncoder(int16_t value)
 static void functPads(uint8_t pad, uint8_t state, int16_t)
 {
     IE->playSynthNoteByPad(pad, state);
+}
+
+// Insert on the Main page: the project's next synth (its 3 parts; empty ones are skipped)
+static void functInsert(uint8_t state)
+{
+    if (state != buttonPress || GS->page != kPageMain)
+        return;
+    int next = -1;
+    for (int k = 1; k < kSynthParts && next < 0; k++)
+    {
+        const int p = (GS->part + k) % kSynthParts;
+        if (gsynth()->hasPatch(p))
+            next = p;
+    }
+    if (next < 0)
+    {
+        GS->say("This project uses one synth");
+        return;
+    }
+    GS->stop();
+    mtProject.values.lastUsedInstrument = (uint8_t)(SYNTH_INSTRUMENTS_START_IDX + next);
+    GS->start(0);
+    char text[32];
+    snprintf(text, sizeof(text), "Synth %d of %d", next + 1, kSynthParts);
+    GS->say(text);
 }
 
 static void functPattern(uint8_t state)

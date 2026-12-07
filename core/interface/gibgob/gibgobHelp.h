@@ -243,7 +243,7 @@ static const char* const kHelpSynth[] = {
     "Patch: Middle on Load/Save/Init/GO APE!",
     "Ape amount: how far Go Ape shakes it",
     "Main: engine list, Middle twice: switch",
-    "  (the patch starts clean)",
+    "  (patch starts clean)  Insert: next synth",
     "Main: voices, gain, pan, sends",
     "  (all synths share 8 voices)",
     "LFO: Up/Down a setting, +/- its list",
