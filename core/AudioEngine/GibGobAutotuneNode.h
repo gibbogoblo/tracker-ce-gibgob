@@ -27,6 +27,8 @@ class AudioEffectGibGobAutotune : public AudioStream
 // between its sample player and its bit depth), so the audio updates them in that order.
 AudioEffectGibGobAutotune* makeAutotuneNode(const void* owner);
 AudioEffectGibGobAutotune* autotuneNodeOf(const void* owner);
+// where the nodes live (the CPU breakdown counts them as the sample voices)
+void autotuneNodeMemory(const void** begin, unsigned* bytes);
 struct AutotuneNodeMaker
 {
     explicit AutotuneNodeMaker(const void* owner) { makeAutotuneNode(owner); }

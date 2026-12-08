@@ -29,6 +29,7 @@
  */
 
 #include "AudioStream.h"
+#include "AudioProfile.h"
 #include "config.h"
 #include "mtAudioEngine.h"
 #include <mtAudioExport.h>
@@ -347,6 +348,23 @@ AUDIO_CORE_RAM void AudioStream::update_all(void)
         return;
 
     AudioStream* p;
+
+    if (audioprof::enabled())
+    {
+        // GibGob OS: the time of each node goes to its part (the help window shows it)
+        uint32_t t0 = audioprof::now();
+        for (p = AudioStream::first_update; p; p = p->next_update)
+        {
+            if (p->active)
+            {
+                p->update();
+                const uint32_t t1 = audioprof::now();
+                audioprof::addCycles(audioprof::partOf(p), t1 - t0);
+                t0 = t1;
+            }
+        }
+        return;
+    }
 
     for (p = AudioStream::first_update; p; p = p->next_update)
     {

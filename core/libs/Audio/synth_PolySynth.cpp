@@ -10,6 +10,8 @@
 #include "Tracker.h"
 #include "config.h"
 #include "synth_part_clip.h"
+#include "AudioProfile.h"
+#include <cr_section_macros.h>
 #include <span>
 //#include "Audio.h"
 //#include "dspinst.h'
@@ -24,6 +26,9 @@ volatile uint32_t g_gibgobSynthLateUs = 0; // the longest synth update, microsec
 volatile float g_gibgobPartPost[kSynthParts] = {};   // after the part's volume
 volatile float g_gibgobPartGainDb[kSynthParts] = {}; // the volume used
 
+// what each part took to render lately, in cycles (the overload guard)
+__BSS(SRAM_OC) static uint32_t s_partCycles[kSynthParts];
+
 AUDIO_CORE_RAM void PolySynth::update(void)
 {
     if (isBlocked)
@@ -31,22 +36,17 @@ AUDIO_CORE_RAM void PolySynth::update(void)
         return;
     }
 
-    static constexpr uint32_t kMaxSynthRealtimeBudgetUs = 2100;
-    static constexpr uint8_t kOverloadCooldownBlocks = 32;
-
-    if (!AudioStream::renderMode && overloadCooldownBlocks > 0)
-    {
-        --overloadCooldownBlocks;
-        return;
-    }
-
-    Timer* timer = (!AudioStream::renderMode && Tracker::getInstance() != nullptr &&
-                    Tracker::getInstance()->getPlatform() != nullptr)
-                     ? Tracker::getInstance()->getPlatform()->getTimer()
-                     : nullptr;
-    const uint32_t maxCycles =
-      timer != nullptr ? kMaxSynthRealtimeBudgetUs * timer->clockCyclesPerUs() : 0;
-    const uint32_t startCycles = timer != nullptr ? timer->clockCycles() : 0;
+    // GibGob OS overload guard. The audio has one block (2.9 ms) to make a block of sound; if
+    // it takes longer, the sound breaks up, and when it keeps taking longer nothing else gets to
+    // run (the screen freezes). So a synth part is only started when it still fits: the time
+    // since the block began plus what the part took lately must leave room for what comes after
+    // the synths (the mixers, the effects, the master). A part that doesn't fit is left out of
+    // this one block only (it is quiet for 3 ms instead of everything breaking up).
+    static constexpr uint32_t kDeadlinePercent = 74;
+    const bool guard = !AudioStream::renderMode && audioprof::blockCycles() != 0;
+    const uint32_t blockStart = audioprof::blockStartCycles();
+    const uint32_t deadline = audioprof::blockCycles() / 100u * kDeadlinePercent;
+    const uint32_t startCycles = guard ? audioprof::now() : 0;
 
     static_assert(std::is_same<polysynth::sample_t, float>::value);
 
@@ -90,11 +90,19 @@ AUDIO_CORE_RAM void PolySynth::update(void)
         }
 #endif
 
-        if (partIdx > 0 && timer != nullptr && (timer->clockCycles() - startCycles) > maxCycles)
+        uint32_t partStart = 0;
+        if (guard)
         {
-            overloadCooldownBlocks = kOverloadCooldownBlocks;
-            g_gibgobSynthOverloads = g_gibgobSynthOverloads + 1;
-            return;
+            partStart = audioprof::now();
+            const uint32_t elapsed = partStart - blockStart;
+            if (elapsed + s_partCycles[partIdx] > deadline)
+            {
+                // (what it took lately fades, so it is tried again soon)
+                s_partCycles[partIdx] -= s_partCycles[partIdx] / 8u;
+                g_gibgobSynthOverloads = g_gibgobSynthOverloads + 1;
+                audioprof::countShed();
+                continue;
+            }
         }
 
         bool isStereo =
@@ -143,12 +151,12 @@ AUDIO_CORE_RAM void PolySynth::update(void)
           std::span<polysynth::AudioBufferRef>(tempSendsBufArray),
           partIdx);
 
-        bool budgetExceeded =
-          (timer != nullptr && (timer->clockCycles() - startCycles) > maxCycles);
-        if (budgetExceeded)
+        if (guard)
         {
-            overloadCooldownBlocks = kOverloadCooldownBlocks;
-            g_gibgobSynthOverloads = g_gibgobSynthOverloads + 1;
+            // what this part takes: the latest, or a slowly falling peak
+            const uint32_t took = audioprof::now() - partStart;
+            const uint32_t fading = s_partCycles[partIdx] - s_partCycles[partIdx] / 16u;
+            s_partCycles[partIdx] = took > fading ? took : fading;
         }
         {
             float peak = g_gibgobPartPeak[partIdx];
@@ -158,9 +166,9 @@ AUDIO_CORE_RAM void PolySynth::update(void)
                 peak = a > peak ? a : peak;
             }
             g_gibgobPartPeak[partIdx] = peak;
-            if (timer != nullptr)
+            if (guard)
             {
-                const uint32_t us = (timer->clockCycles() - startCycles) / timer->clockCyclesPerUs();
+                const uint32_t us = (audioprof::now() - startCycles) / (audioprof::blockCycles() / 2902u);
                 if (us > g_gibgobSynthLateUs)
                     g_gibgobSynthLateUs = us;
             }
@@ -295,10 +303,6 @@ AUDIO_CORE_RAM void PolySynth::update(void)
         if (blockPostFaderRight != NULL)
         {
             release(blockPostFaderRight);
-        }
-        if (budgetExceeded)
-        {
-            break;
         }
     }
 }

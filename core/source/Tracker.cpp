@@ -1,5 +1,6 @@
 #include "Platform.h"
 #include "Profiler.h"
+#include "AudioProfile.h"
 #include "TrackerImpl.h"
 #include "mtWavetableEnvelopes.h"
 #include "core/interface.h"
@@ -189,6 +190,7 @@ void TrackerImpl::updateAudioBuffers(void* left, void* right, int length)
         midiSetAudioBlockStartUs(platform->getTimer()->micros());
     }
     Profiler::getInstance()->startMeasuringAudio();
+    audioprof::blockStart();
     midiUpdate();
 
     // Exact hardware I2S sample rate:
@@ -204,9 +206,11 @@ void TrackerImpl::updateAudioBuffers(void* left, void* right, int length)
     sequencer.tick(updateIntervalSeconds);
 
     engine.update();
+    audioprof::sequencerDone();
 
     engine.updateAudioBuffers(left, right, length);
     Profiler::getInstance()->stopMeasuringAudio();
+    audioprof::blockEnd(audioprof::now() - audioprof::blockStartCycles());
 }
 
 void TrackerImpl::updateInputAudioBuffers(void* dataI2s, void* dataUsb, int length)

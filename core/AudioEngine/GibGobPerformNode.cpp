@@ -3,6 +3,7 @@
 #include "gibgob/Master.h"
 #include "gibgob/Perform.h"
 #include "gibgob/perc/PercDevice.h"
+#include "AudioProfile.h"
 #include "config.h"
 #include "mixer.h"
 #include <string.h>
@@ -83,6 +84,7 @@ AUDIO_CORE_RAM void AudioEffectGibGobPerform::update(void)
     static float s_duckPrev = 1.0f;
     const float duckNow = (float)g_gibgobDuckQ16 * (1.0f / 65536.0f);
     const int kick = gibgob::master::duckExemptTrack();
+    uint32_t t0 = audioprof::now();
     if (kick >= 0 || s_duckPrev < 1.0f || duckNow < 1.0f)
     {
         gibgob::perc::render(l, r, AUDIO_BLOCK_SAMPLES, s_duckPrev, duckNow, kick, awayL, awayR);
@@ -91,10 +93,15 @@ AUDIO_CORE_RAM void AudioEffectGibGobPerform::update(void)
     else
         gibgob::perc::render(l, r, AUDIO_BLOCK_SAMPLES);
     s_duckPrev = duckNow;
+    uint32_t t1 = audioprof::now();
+    audioprof::addSub(audioprof::kSubPerc, t1 - t0);
     engine.process(l, r, AUDIO_BLOCK_SAMPLES, gibgob::perform::currentClock());
+    t0 = audioprof::now();
+    audioprof::addSub(audioprof::kSubChimp, t0 - t1);
     // then the master effects (colour, glue: its detector hears the mix without the duck) and the
     // duck for the next block
     gibgob::master::audioBlock(l, r, AUDIO_BLOCK_SAMPLES, away ? awayL : nullptr, away ? awayR : nullptr);
+    audioprof::addSub(audioprof::kSubMaster, audioprof::now() - t0);
     for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
     {
         float a = l[i] * 32768.0f, b = r[i] * 32768.0f;

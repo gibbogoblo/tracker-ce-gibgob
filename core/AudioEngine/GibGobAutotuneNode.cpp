@@ -28,6 +28,12 @@ AudioEffectGibGobAutotune* makeAutotuneNode(const void* owner)
     return new (s_nodeMemory[k]) AudioEffectGibGobAutotune();
 }
 
+void autotuneNodeMemory(const void** begin, unsigned* bytes)
+{
+    *begin = s_nodeMemory;
+    *bytes = sizeof(s_nodeMemory);
+}
+
 AudioEffectGibGobAutotune* autotuneNodeOf(const void* owner)
 {
     for (int k = 0; k < s_made; k++)

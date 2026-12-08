@@ -21,7 +21,7 @@ g++ $FLAGS chord_test.cpp -o build/chord_test
 g++ $FLAGS impro_test.cpp $CORE/source/gibgob/Impro.cpp -o build/impro_test
 g++ $FLAGS automation_test.cpp $CORE/source/gibgob/Automation.cpp -o build/automation_test
 g++ $FLAGS library_test.cpp $CORE/source/gibgob/Library.cpp -o build/library_test
-g++ $FLAGS screen_test.cpp $G/PianoRollControl.cpp $G/TableControl.cpp $G/ChordCanopy.cpp $G/DrumSeqControl.cpp $G/PerformControl.cpp $G/VisionControl.cpp $G/MainSeqControl.cpp $G/GameMenuControl.cpp $G/SynthEditControl.cpp $G/gibgobUi.cpp $CORE/source/gibgob/SynthLayout.cpp \
+g++ $FLAGS screen_test.cpp $G/PianoRollControl.cpp $G/TableControl.cpp $G/ChordCanopy.cpp $G/DrumSeqControl.cpp $G/PerformControl.cpp $G/VisionControl.cpp $G/MainSeqControl.cpp $G/GameMenuControl.cpp $G/SynthEditControl.cpp $G/gibgobUi.cpp $CORE/libs/Audio/AudioProfile.cpp -I $CORE/libs/Audio $CORE/source/gibgob/SynthLayout.cpp \
     $CORE/source/gibgob/MelodicTrack.cpp $CORE/source/gibgob/Automation.cpp $CORE/source/gibgob/ChordFeel.cpp $CORE/source/gibgob/PerformFx.cpp \
     $G/PercEditView.cpp $G/SampleEditView.cpp $G/MasterEditView.cpp $CORE/source/gibgob/MasterFx.cpp $CORE/source/gibgob/perc/Perc.cpp -I $CORE/libs $LXR -o build/screen_test
 g++ $FLAGS -std=c++20 perform_test.cpp $CORE/source/gibgob/PerformFx.cpp -o build/perform_test

@@ -1,5 +1,7 @@
 #include "mtAudioEngine.h"
 #include "GibGobPerformNode.h"
+#include "AudioProfile.h"
+#include "GibGobAutotuneNode.h"
 #include "gibgob/Perform.h"
 #include "Platform.h"
 #include "VoiceStreamManager.h"
@@ -193,6 +195,22 @@ void audioEngine::init(Platform* platform, [[maybe_unused]] Synth* synth)
     for (int i = 0; i < 8; i++)
     {
         instrumentPlayer[i].init(platform->getTimer(), preDelayMixer, prePolyverbMixer);
+    }
+    // GibGob OS: the CPU breakdown (the main sequencer's help window) sorts the audio graph's
+    // nodes by the memory they live in
+    {
+        audioprof::init(platform->getTimer()->clockCyclesPerUs());
+        audioprof::addRange(instrumentPlayer, sizeof(instrumentPlayer), audioprof::kSamples);
+        const void* tuneMem = nullptr;
+        unsigned tuneBytes = 0;
+        autotuneNodeMemory(&tuneMem, &tuneBytes);
+        audioprof::addRange(tuneMem, tuneBytes, audioprof::kSamples);
+#ifdef FEATURE_SYNTH
+        audioprof::addRange(&synthVoice, sizeof(synthVoice), audioprof::kSynths);
+#endif
+        audioprof::addRange(&gibgobPerformNode(), sizeof(AudioEffectGibGobPerform), audioprof::kGibGob);
+        audioprof::addRange(polyverb, sizeof(*polyverb), audioprof::kEffects);
+        audioprof::addRange(delay, sizeof(*delay), audioprof::kEffects);
     }
     finalMixer[AudioOutput::OutputChannels::kLeft]->gain(AudioOutput::FinalMixInputs::kStream, 1.0);
     finalMixer[AudioOutput::OutputChannels::kRight]->gain(AudioOutput::FinalMixInputs::kStream,

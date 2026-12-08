@@ -572,9 +572,93 @@ class MorphOsc
         }
     }
 
+    // A run of n samples (n <= kControlRate) added to acc, its gain going g, g + gStep, ...
+    // The same sound as process() per sample: the shapes are chosen once for the run (the
+    // morph only changes at the control rate), then each shape is a tight loop.
+    inline void renderAdd(float dt, float morph, float g, float gStep, float* acc, int n)
+    {
+        float ph[kControlRate];
+        float p = phase;
+        for (int j = 0; j < n; ++j)
+        {
+            ph[j] = p;
+            p += dt;
+            if (p >= 1.0f)
+            {
+                p -= 1.0f;
+            }
+        }
+        phase = p;
+        morph = clampf(morph, 0.0f, 3.0f);
+        int idx = (int)morph;
+        if (idx > 2)
+        {
+            idx = 2;
+        }
+        const float frac = morph - (float)idx;
+        if (frac < 0.001f)
+        {
+            addShape(idx, ph, dt, g, gStep, acc, n);
+            return;
+        }
+        const float wa = 1.0f - frac;
+        addShape(idx, ph, dt, g * wa, gStep * wa, acc, n);
+        addShape(idx + 1, ph, dt, g * frac, gStep * frac, acc, n);
+    }
+
+    inline void skipN(float dt, int n)
+    {
+        phase += dt * (float)n;
+        phase -= floorf_(phase);
+    }
+
     float phase = 0.0f;
 
   private:
+    static inline void addShape(int s, const float* ph, float dt, float g, float gStep, float* acc, int n)
+    {
+        switch (s)
+        {
+            case kShapeSine:
+                for (int j = 0; j < n; ++j, g += gStep)
+                {
+                    acc[j] += g * sinTurns(ph[j]);
+                }
+                break;
+            case kShapeTri:
+                for (int j = 0; j < n; ++j, g += gStep)
+                {
+                    const float p = ph[j];
+                    acc[j] += g * 1.05f * (p < 0.25f ? 4.0f * p : (p < 0.75f ? 2.0f - 4.0f * p : 4.0f * p - 4.0f));
+                }
+                break;
+            case kShapeSaw:
+                for (int j = 0; j < n; ++j, g += gStep)
+                {
+                    float t = ph[j] + 0.5f;
+                    if (t >= 1.0f)
+                    {
+                        t -= 1.0f;
+                    }
+                    acc[j] += g * 0.9f * (2.0f * t - 1.0f - polyBlep(t, dt));
+                }
+                break;
+            default:
+                for (int j = 0; j < n; ++j, g += gStep)
+                {
+                    const float p = ph[j];
+                    float t2 = p + 0.5f;
+                    if (t2 >= 1.0f)
+                    {
+                        t2 -= 1.0f;
+                    }
+                    const float sq = (p < 0.5f ? 1.0f : -1.0f) + polyBlep(p, dt) - polyBlep(t2, dt);
+                    acc[j] += g * 0.7f * sq;
+                }
+                break;
+        }
+    }
+
     static inline float shape(int s, float p, float dt)
     {
         switch (s)
@@ -687,6 +771,26 @@ class Comb
 
 // ------------------------------------------------------------------ voice
 
+// the voice's runs (see Voice::render): 1 - 0.95^len and 1 / len for len = 1..kControlRate
+struct RunTables
+{
+    float smooth[kControlRate + 1];
+    float inv[kControlRate + 1];
+    constexpr RunTables()
+      : smooth{}
+      , inv{}
+    {
+        float keep = 1.0f;
+        for (int len = 1; len <= kControlRate; ++len)
+        {
+            keep *= 0.95f;
+            smooth[len] = 1.0f - keep;
+            inv[len] = 1.0f / (float)len;
+        }
+    }
+};
+inline constexpr RunTables kRunTables{};
+
 class Voice
 {
   public:
@@ -760,6 +864,11 @@ class Voice
 
     // Adds nothing: writes `n` samples to outL/outR. Also returns the mod
     // values the instrument FX use (only voice 0's are used).
+    //
+    // Worked in runs of up to kControlRate samples (between two control updates): what only
+    // changes at the control rate (the shapes, the filter type, which oscillators play) is
+    // decided once per run, and the gains glide along straight ramps that end exactly where the
+    // per-sample smoothing (5 % a sample) would be at the end of the run.
     void render(const Params& p, float tempo, float pitchBend, float* outL, float* outR, int n)
     {
         if (!active())
@@ -776,109 +885,179 @@ class Voice
         const float glideStep =
           p.glideTime > 0.001f ? (1.0f / (p.glideTime * kSampleRate)) * 24.0f : 1000.0f;
 
-        for (int i = 0; i < n; ++i)
+        float acc[kControlRate];
+        int i = 0;
+        while (i < n)
         {
             if (controlCountdown <= 0)
             {
                 controlUpdate(p, tempo, pitchBend);
                 controlCountdown = kControlRate;
             }
-            --controlCountdown;
+            const int len = controlCountdown < n - i ? controlCountdown : n - i;
+            controlCountdown -= len;
 
-            // glide (per sample for smoothness)
+            // glide (the next control update reads the note)
             if (currentNote != targetNote)
             {
                 const float d = targetNote - currentNote;
-                const float step = glideStep < absf(d) ? glideStep : absf(d);
-                currentNote += d > 0.0f ? step : -step;
+                const float step = glideStep * (float)len;
+                if (step >= absf(d))
+                {
+                    currentNote = targetNote;
+                }
+                else
+                {
+                    currentNote += d > 0.0f ? step : -step;
+                }
             }
 
-            // smooth gains towards their control-rate targets
-            gMama += (tMama - gMama) * 0.05f;
-            gBaby += (tBaby - gBaby) * 0.05f;
-            gPapa += (tPapa - gPapa) * 0.05f;
-            gNoise += (tNoise - gNoise) * 0.05f;
-            gAmp += (tAmp - gAmp) * 0.05f;
-            panL += (tPanL - panL) * 0.05f;
-            panR += (tPanR - panR) * 0.05f;
+            const float k = kRunTables.smooth[len];
+            const float inv = kRunTables.inv[len];
+            float g0, gs;
 
-            float s = 0.0f;
-            if (gMama > 0.0001f || tMama > 0.0f)
+            for (int j = 0; j < len; ++j)
             {
-                s += gMama * mama.process(dtMama, morphMama);
+                acc[j] = 0.0f;
+            }
+            const bool mamaOn = gMama > 0.0001f || tMama > 0.0f;
+            ramp(gMama, tMama, k, inv, g0, gs);
+            if (mamaOn)
+            {
+                mama.renderAdd(dtMama, morphMama, g0, gs, acc, len);
             }
             else
             {
-                mama.skip(dtMama);
+                mama.skipN(dtMama, len);
             }
-            if (gBaby > 0.0001f || tBaby > 0.0f)
+            const bool babyOn = gBaby > 0.0001f || tBaby > 0.0f;
+            ramp(gBaby, tBaby, k, inv, g0, gs);
+            if (babyOn)
             {
-                s += gBaby * baby.process(dtBaby, morphBaby);
+                baby.renderAdd(dtBaby, morphBaby, g0, gs, acc, len);
             }
             else
             {
-                baby.skip(dtBaby);
+                baby.skipN(dtBaby, len);
             }
-            if (gPapa > 0.0001f || tPapa > 0.0f)
+            const bool papaOn = gPapa > 0.0001f || tPapa > 0.0f;
+            ramp(gPapa, tPapa, k, inv, g0, gs);
+            if (papaOn)
             {
-                s += gPapa * papa.process(dtPapa, morphPapa);
+                papa.renderAdd(dtPapa, morphPapa, g0, gs, acc, len);
             }
-            if (gNoise > 0.0001f)
+            const bool noiseOn = gNoise > 0.0001f || tNoise > 0.0001f;
+            ramp(gNoise, tNoise, k, inv, g0, gs);
+            if (noiseOn)
             {
-                s += gNoise * rng.bipolar();
+                for (int j = 0; j < len; ++j, g0 += gs)
+                {
+                    acc[j] += g0 * rng.bipolar();
+                }
             }
-            s *= 0.5f;
+
+            // drive
+            if (driveGain > 1.01f)
+            {
+                const float dg = 0.5f * driveGain;
+                for (int j = 0; j < len; ++j)
+                {
+                    acc[j] = softClip(acc[j] * dg) * driveMakeup;
+                }
+            }
+            else
+            {
+                for (int j = 0; j < len; ++j)
+                {
+                    acc[j] *= 0.5f;
+                }
+            }
 #ifdef MORPH_DIAG
-            dbgS = absf(s) > dbgS ? absf(s) : dbgS;
-            if (!(s == s))
-                dbgNan = true;
+            for (int j = 0; j < len; ++j)
+            {
+                dbgS = absf(acc[j]) > dbgS ? absf(acc[j]) : dbgS;
+                if (!(acc[j] == acc[j]))
+                    dbgNan = true;
+            }
 #endif
 
             // filter
-            if (driveGain > 1.01f)
-            {
-                s = softClip(s * driveGain) * driveMakeup;
-            }
-            float y;
             float lo, bp, hp;
             switch (p.filterType)
             {
                 case kFilterLp12:
-                    svf1.process(s, lo, bp, hp);
-                    y = lo;
+                    for (int j = 0; j < len; ++j)
+                    {
+                        svf1.process(acc[j], lo, bp, hp);
+                        acc[j] = lo;
+                    }
                     break;
                 case kFilterLp24:
-                    svf1.process(s, lo, bp, hp);
-                    svf2.process(lo, lo, bp, hp);
-                    y = lo;
+                    for (int j = 0; j < len; ++j)
+                    {
+                        svf1.process(acc[j], lo, bp, hp);
+                        svf2.process(lo, lo, bp, hp);
+                        acc[j] = lo;
+                    }
                     break;
                 case kFilterBp:
-                    svf1.process(s, lo, bp, hp);
-                    y = bp * bpGain;
+                    for (int j = 0; j < len; ++j)
+                    {
+                        svf1.process(acc[j], lo, bp, hp);
+                        acc[j] = bp * bpGain;
+                    }
                     break;
                 case kFilterHp:
-                    svf1.process(s, lo, bp, hp);
-                    y = hp;
+                    for (int j = 0; j < len; ++j)
+                    {
+                        svf1.process(acc[j], lo, bp, hp);
+                        acc[j] = hp;
+                    }
                     break;
                 case kFilterCombPlus:
                 case kFilterCombMinus:
                 default:
-                    y = comb.process(s, combDelay, combFeedback, combDamp) * combGain;
+                    for (int j = 0; j < len; ++j)
+                    {
+                        acc[j] = comb.process(acc[j], combDelay, combFeedback, combDamp) * combGain;
+                    }
                     break;
             }
 
-            const float e = amp.process();
-            const float out = y * e * gAmp;
+            // amp envelope, volume, pan
+            float a0, as, l0, ls, r0, rs;
+            ramp(gAmp, tAmp, k, inv, a0, as);
+            ramp(panL, tPanL, k, inv, l0, ls);
+            ramp(panR, tPanR, k, inv, r0, rs);
+            float* oL = outL + i;
+            float* oR = outR + i;
+            if (amp.stage == Envelope::kSustain)
+            {
+                const float e = amp.process(); // (holds: the same level all run)
+                for (int j = 0; j < len; ++j, a0 += as, l0 += ls, r0 += rs)
+                {
+                    const float out = acc[j] * e * a0;
+                    oL[j] = out * l0;
+                    oR[j] = out * r0;
+                }
+            }
+            else
+            {
+                for (int j = 0; j < len; ++j, a0 += as, l0 += ls, r0 += rs)
+                {
+                    const float e = amp.process();
+                    const float out = acc[j] * e * a0;
 #ifdef MORPH_DIAG
-            dbgY = absf(y) > dbgY ? absf(y) : dbgY;
-            dbgE = e > dbgE ? e : dbgE;
-            dbgAmp = gAmp > dbgAmp ? gAmp : dbgAmp;
-            dbgPan = panL + panR > dbgPan ? panL + panR : dbgPan;
-            if (!(y == y) || !(e == e) || !(gAmp == gAmp))
-                dbgNan = true;
+                    dbgY = absf(acc[j]) > dbgY ? absf(acc[j]) : dbgY;
+                    dbgE = e > dbgE ? e : dbgE;
+                    dbgAmp = a0 > dbgAmp ? a0 : dbgAmp;
+                    dbgPan = l0 + r0 > dbgPan ? l0 + r0 : dbgPan;
 #endif
-            outL[i] = out * panL;
-            outR[i] = out * panR;
+                    oL[j] = out * l0;
+                    oR[j] = out * r0;
+                }
+            }
+            i += len;
         }
     }
 
@@ -1003,6 +1182,16 @@ class Voice
     }
 
     static float noteHz(float note) { return 440.0f * pow2((note - 69.0f) * (1.0f / 12.0f)); }
+
+    // a run of the one-pole smoothing: `g` goes to where 5 % a sample would take it after the
+    // run; start/step are the straight ramp there (the first sample already one step on)
+    static inline void ramp(float& g, float target, float k, float inv, float& start, float& step)
+    {
+        const float end = g + (target - g) * k;
+        step = (end - g) * inv;
+        start = g + step;
+        g = end;
+    }
 
     MorphOsc mama, baby, papa;
     Svf svf1, svf2;

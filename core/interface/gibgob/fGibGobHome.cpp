@@ -25,6 +25,7 @@
 #include "gibgob/gibgobUi.h"
 #include "gibgob/perc/PercDevice.h"
 #include "gibgob/pianoRoll.h"
+#include "AudioProfile.h"
 #include "mtAudioEngine.h"
 #include "mtStructs.h"
 
@@ -38,6 +39,7 @@
 cGibGobHome gibgobHome;
 static cGibGobHome* GH = &gibgobHome;
 static elapsedMillis s_clock;
+__BSS(SRAM_OC) static uint32_t s_cpuShownAt; // the help window's CPU figures, last shown
 
 using namespace gibgob;
 
@@ -267,6 +269,7 @@ void cGibGobHome::start(uint32_t options)
         onName = false;
     }
     view->help.active = false;
+    audioprof::enable(false);
     view->help.title = "Main sequencer - shortcuts";
     view->help.lines = kHelpMain;
     view->help.count = (int)(sizeof(kHelpMain) / sizeof(kHelpMain[0]));
@@ -917,6 +920,13 @@ int cGibGobHome::stepNotes(int t, int step, int* out, int maxOut)
 void cGibGobHome::update()
 {
     perform::uiTick();
+    // the help window's CPU figures, twice a second
+    if (view->help.active && audioprof::enabled() && (uint32_t)s_clock - s_cpuShownAt >= 500)
+    {
+        s_cpuShownAt = (uint32_t)s_clock;
+        audioprof::refresh();
+        display.refreshControl(control);
+    }
     if (starterPoll())
         refresh();
     if (shakePoll())
@@ -2506,6 +2516,8 @@ static void functMenu(uint8_t state)
     if (state == buttonPress && !mtMenuPopup.isPopupVisible() && (shiftActive() || GH->view->help.active))
     {
         toggleHelp(GH->view->help, GH->ip);
+        // the help window also shows where the audio time goes (measured while it is open)
+        audioprof::enable(GH->view->help.active);
         GH->refresh();
         return;
     }
