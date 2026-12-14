@@ -1,0 +1,204 @@
+// Project model, defaults, validation and persistence.
+import { DRUM, FM, NTRACKS, MAXSTEPS, NP, defaultParams, MASTER_DEFAULTS, SPEEDS, DELAY_TIMES, clamp01 } from './params.js';
+import { FACTORY, findPreset } from './presets.js';
+import { defaultGen, defaultMask, genDrumRhythm, genFM, refreshNotes, degToNote } from './gen.js';
+
+export const COLORS = [
+  '#ff4d6d', '#ff8a3d', '#ffc83d', '#c6f432', '#4ef08a', '#2ee6c9', '#36c5ff', '#4d8bff',
+  '#8f6bff', '#c86bff', '#ff6bd6', '#ff6b8f', '#ffa96b', '#e7ff6b', '#6bffb4', '#6be4ff',
+];
+
+export const newStep = () => ({ on: 0, vel: 0.8, prob: 1, rat: 1, deg: 0, note: 48, len: 0.5, slide: 0, frz: 0, locks: null });
+
+export function newTrack(type, presetName, i) {
+  const pr = findPreset(presetName, type) || FACTORY.find((p) => p.type === type);
+  const t = {
+    type,
+    cat: pr.cat,
+    preset: pr.name,
+    params: pr.p.slice(),
+    length: 16,
+    speed: 3,
+    mute: false,
+    solo: false,
+    choke: 0,
+    steps: Array.from({ length: MAXSTEPS }, newStep),
+    gen: defaultGen(),
+    mask: defaultMask(type),
+    color: COLORS[i % 16],
+  };
+  if (type === FM) applyCatGen(t);
+  refreshNotes(t);
+  return t;
+}
+
+// sensible generator defaults per FM category
+export function applyCatGen(t) {
+  const g = t.gen;
+  const set = (oct, density, slide, range) => {
+    g.oct = (oct - 1 + 0.5) / 6; g.density = density; g.slide = slide; g.range = (range - 1 + 0.5) / 3; g.spice = 0.25;
+  };
+  switch (t.cat) {
+    case 'BASS': set(2, 0.6, 0.25, 1); break;
+    case 'LEAD': set(4, 0.5, 0.2, 2); break;
+    case 'BELL': set(4, 0.35, 0, 2); break;
+    case 'PLUCK': set(4, 0.6, 0.05, 2); break;
+    case 'PAD': set(3, 0.25, 0.1, 1); break;
+    default: set(3, 0.4, 0.1, 3);
+  }
+}
+
+const LAYOUT = [
+  [DRUM, '909 Punch'], [DRUM, '909 Snare'], [DRUM, '909 Clap'], [DRUM, '808 Closed'],
+  [DRUM, '808 Open'], [DRUM, '808 Tom'], [DRUM, 'Rim'], [DRUM, 'Ride'],
+  [FM, 'Rubber Bass'], [FM, 'Glass Lead'], [FM, 'Crystal Bell'], [FM, 'Kalimba'],
+  [FM, 'Soft Pad'], [FM, 'Zap'], [DRUM, 'Shaker'], [DRUM, 'Cowbell'],
+];
+
+export function newProject(demo) {
+  const p = {
+    v: 1,
+    name: demo ? 'Demo' : 'Untitled',
+    bpm: 122,
+    swing: 0.12,
+    master: { ...MASTER_DEFAULTS },
+    tracks: LAYOUT.map(([type, name], i) => newTrack(type, name, i)),
+  };
+  p.tracks[3].choke = 1; p.tracks[4].choke = 1; // hats choke each other
+  if (demo) {
+    const on = (t, idx, vel = 0.9) => idx.forEach((i) => { const s = p.tracks[t].steps[i]; s.on = 1; s.vel = vel; });
+    on(0, [0, 4, 8, 12], 1);
+    on(1, [4, 12], 0.9);
+    on(3, [0, 2, 4, 6, 8, 10, 12, 14, 1, 9], 0.7);
+    p.tracks[3].steps[1].vel = 0.35; p.tracks[3].steps[9].vel = 0.35;
+    on(4, [6, 14], 0.6);
+    on(6, [3, 11], 0.5);
+    p.tracks[6].steps[11].prob = 0.5;
+    const b = p.tracks[8];
+    b.gen.root = 9.5 / 12; b.gen.scale = 1.5 / 13; // A minor
+    genFM(b, 'all');
+    const l = p.tracks[9];
+    l.gen.root = 9.5 / 12; l.gen.scale = 7.5 / 13; // A minor pentatonic
+    l.length = 32;
+    genFM(l, 'all');
+    l.steps.forEach((s, i) => { if (i % 3 === 1) s.on = 0; });
+  }
+  return p;
+}
+
+// ---------- validation (never trust stored data) ----------
+const num = (v, d, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
+
+function cleanStep(s, gen, type) {
+  const o = newStep();
+  if (!s || typeof s !== 'object') return o;
+  o.on = s.on ? 1 : 0;
+  o.vel = num(s.vel, 0.8, 0, 1);
+  o.prob = num(s.prob, 1, 0, 1);
+  o.rat = Math.round(num(s.rat, 1, 1, 4));
+  o.deg = Math.round(num(s.deg, 0, -48, 96));
+  o.len = num(s.len, 0.5, 0.05, 16);
+  o.slide = s.slide ? 1 : 0;
+  o.frz = s.frz ? 1 : 0;
+  if (s.locks && typeof s.locks === 'object') {
+    const l = {};
+    let n = 0;
+    for (const k in s.locks) {
+      const ki = +k;
+      if (Number.isInteger(ki) && ki >= 0 && ki < NP && typeof s.locks[k] === 'number' && Number.isFinite(s.locks[k])) {
+        l[ki] = clamp01(s.locks[k]); n++;
+      }
+    }
+    o.locks = n ? l : null;
+  }
+  o.note = type === FM ? degToNote(gen, o.deg) : 48;
+  return o;
+}
+
+export function cleanTrack(t, i) {
+  const type = t && t.type === FM ? FM : DRUM;
+  const base = newTrack(type, null, i);
+  if (!t || typeof t !== 'object') return base;
+  if (typeof t.cat === 'string') base.cat = t.cat;
+  if (typeof t.preset === 'string') base.preset = t.preset.slice(0, 40);
+  if (Array.isArray(t.params) && t.params.length === NP) base.params = t.params.map((v, k) => num(v, base.params[k], 0, 1));
+  base.length = Math.round(num(t.length, 16, 1, MAXSTEPS));
+  base.speed = Math.round(num(t.speed, 3, 0, SPEEDS.length - 1));
+  base.mute = !!t.mute;
+  base.solo = !!t.solo;
+  base.choke = Math.round(num(t.choke, 0, 0, 4));
+  if (t.gen && typeof t.gen === 'object') for (const k in base.gen) base.gen[k] = num(t.gen[k], base.gen[k], 0, 1);
+  if (Array.isArray(t.mask)) base.mask = t.mask.filter((k) => Number.isInteger(k) && k >= 0 && k < NP);
+  if (typeof t.color === 'string' && /^#[0-9a-f]{6}$/i.test(t.color)) base.color = t.color;
+  if (Array.isArray(t.steps)) base.steps = Array.from({ length: MAXSTEPS }, (_, k) => cleanStep(t.steps[k], base.gen, type));
+  return base;
+}
+
+export function cleanProject(p) {
+  if (!p || typeof p !== 'object' || !Array.isArray(p.tracks)) return null;
+  const o = newProject(false);
+  o.name = typeof p.name === 'string' ? p.name.slice(0, 40) : 'Untitled';
+  o.bpm = num(p.bpm, 120, 40, 300);
+  o.swing = num(p.swing, 0, 0, 1);
+  if (p.master && typeof p.master === 'object') {
+    for (const k in o.master) o.master[k] = num(p.master[k], o.master[k], 0, k === 'dTime' ? DELAY_TIMES.length - 1 : 1);
+  }
+  o.tracks = Array.from({ length: NTRACKS }, (_, i) => cleanTrack(p.tracks[i], i));
+  return o;
+}
+
+// ---------- persistence ----------
+const KEY_AUTO = 'fizzbox.autosave.v1';
+const KEY_PROJ = 'fizzbox.projects.v1';
+const KEY_USER = 'fizzbox.userpresets.v1';
+
+const readJSON = (k, d) => {
+  try { const s = localStorage.getItem(k); return s ? JSON.parse(s) : d; } catch { return d; }
+};
+const writeJSON = (k, v) => {
+  try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; }
+};
+
+export const loadAutosave = () => cleanProject(readJSON(KEY_AUTO, null));
+export const saveAutosave = (p) => writeJSON(KEY_AUTO, p);
+export const listProjects = () => {
+  const m = readJSON(KEY_PROJ, {});
+  return m && typeof m === 'object' ? Object.keys(m).sort() : [];
+};
+export const saveProjectAs = (name, p) => {
+  const m = readJSON(KEY_PROJ, {}) || {};
+  m[name] = { ...p, name };
+  return writeJSON(KEY_PROJ, m);
+};
+export const loadProject = (name) => {
+  const m = readJSON(KEY_PROJ, {}) || {};
+  return cleanProject(m[name]);
+};
+export const deleteProject = (name) => {
+  const m = readJSON(KEY_PROJ, {}) || {};
+  delete m[name];
+  writeJSON(KEY_PROJ, m);
+};
+export const loadUserPresets = () => {
+  const a = readJSON(KEY_USER, []);
+  if (!Array.isArray(a)) return [];
+  return a.filter((x) => x && (x.type === DRUM || x.type === FM) && typeof x.cat === 'string' && typeof x.name === 'string'
+    && Array.isArray(x.p) && x.p.length === NP).map((x) => ({ type: x.type, cat: x.cat, name: x.name.slice(0, 24), p: x.p.map((v) => num(v, 0.5, 0, 1)), user: true }));
+};
+export const saveUserPresets = (a) => writeJSON(KEY_USER, a.map(({ type, cat, name, p }) => ({ type, cat, name, p })));
+
+// Data the audio thread needs for one track.
+export function trackMsg(t, effMute) {
+  return {
+    type: t.type,
+    params: t.params,
+    steps: t.steps.map((s) => ({ on: s.on, vel: s.vel, prob: s.prob, rat: s.rat, note: s.note, len: s.len, slide: s.slide, locks: s.locks })),
+    length: t.length,
+    speed: t.speed,
+    mute: effMute,
+    choke: t.choke,
+  };
+}
+export const stepMsg = (s) => ({ on: s.on, vel: s.vel, prob: s.prob, rat: s.rat, note: s.note, len: s.len, slide: s.slide, locks: s.locks });
+
+export { genDrumRhythm };

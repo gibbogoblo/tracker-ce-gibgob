@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.fizzbox.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.fizzbox.app'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    // A fixed key for sideloading, so new builds install over old ones
+    // (and keep your saved projects). Not meant for store publishing.
+    signingConfigs {
+        sideload {
+            storeFile file('fizzbox-sideload.jks')
+            storePassword 'fizzbox'
+            keyAlias 'fizzbox'
+            keyPassword 'fizzbox'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.sideload
+        }
+        debug {
+            signingConfig signingConfigs.sideload
+        }
+    }
+
+    // The app UI + audio engine live in groovebox/web and are bundled as assets.
+    sourceSets {
+        main {
+            assets.srcDirs = ['../../web']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

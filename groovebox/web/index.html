@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d0e12">
+<meta name="mobile-web-app-capable" content="yes">
+<title>FizzBox</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <button id="play" class="btn play" aria-label="Play">▶</button>
+    <div id="bpm" class="tile mini"></div>
+    <div id="swing" class="tile mini"></div>
+    <div class="seg" id="views">
+      <button class="btn" data-v="seq">SEQ</button>
+      <button class="btn" data-v="mix">MIX</button>
+    </div>
+    <button id="muteMode" class="btn">MUTE</button>
+    <div class="spacer"></div>
+    <button id="undo" class="btn" aria-label="Undo">↶</button>
+    <button id="dice" class="btn accent" aria-label="Roll current track">🎲 ROLL</button>
+    <button id="groove" class="btn accent2" aria-label="New groove">✨ GROOVE</button>
+    <button id="menu" class="btn" aria-label="Menu">☰</button>
+  </header>
+  <nav id="pads"></nav>
+  <main id="seq">
+    <div id="grid"></div>
+    <div id="gridbar">
+      <button id="freeze" class="btn small">❄ FREEZE</button>
+      <canvas id="minimap"></canvas>
+      <button id="follow" class="btn small on">FOLLOW</button>
+    </div>
+    <div id="tabs"></div>
+    <div id="panel"></div>
+  </main>
+  <main id="mix" hidden></main>
+</div>
+<div id="overlay" hidden><div id="sheet"></div></div>
+<div id="toast"></div>
+<div id="rotate">↻ Turn your phone sideways</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
