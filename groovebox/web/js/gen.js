@@ -1,5 +1,5 @@
 // Generative helpers: rhythm/melody dice, euclid, per-loop mutation, sound dice.
-import { DRUM, FM, NP, PARAMS, P_VOL, P_PAN, clamp01, enumIndex } from './params.js';
+import { DRUM, FM, NPARAMS, PARAMS, P_VOL, P_PAN, LFO_BASE, clamp01, enumIndex } from './params.js';
 import { presetsFor } from './presets.js';
 
 export const SCALES = [
@@ -51,7 +51,7 @@ export const defaultGen = () => {
 };
 
 // Default per-step dice targets (param indices that SPICE randomizes per step).
-export const defaultMask = (type) => (type === FM ? [3, 12, 16] : [0, 13]);
+export const defaultMask = (type) => (type === FM ? [3, 24, 29] : [0, 13]);
 
 const R = Math.random;
 const pick = (a) => a[Math.floor(R() * a.length)];
@@ -264,9 +264,11 @@ export function diceSound(track, userPresets) {
   const a = pick(list), b = pick(list);
   const t = R();
   const defs = PARAMS[track.type];
-  const p = new Array(NP);
-  for (let i = 0; i < NP; i++) {
-    if (i === P_VOL) { p[i] = track.params[i]; continue; }
+  const np = NPARAMS[track.type];
+  const p = new Array(np);
+  for (let i = 0; i < np; i++) {
+    // keep the level and (on FM) the LFO setup the player dialled in
+    if (i === P_VOL || (track.type === FM && i >= LFO_BASE)) { p[i] = track.params[i]; continue; }
     if (defs[i].options) p[i] = chance(0.5) ? a.p[i] : b.p[i];
     else {
       const jitter = i === P_PAN ? 0.15 : 0.12;

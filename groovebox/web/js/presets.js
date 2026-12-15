@@ -1,6 +1,7 @@
 // Factory presets. Written in physical units, converted to normalized params.
 import {
-  DRUM, FM, NP, defaultParams, DRUM_WAVES, DRUM_RATIOS, FILTER_TYPES, FM_ALGOS, FM_RATIOS, enumValue,
+  DRUM, FM, NPARAMS, defaultParams, DRUM_WAVES, DRUM_RATIOS, FILTER_TYPES, FM_ALGOS, FM_RATIOS, enumValue,
+  FM_MODWAVES, FM_DIRT, FM_FILTERS, LFO_WAVES, LFO_RATES, LFO_MODES, LFO_DESTS, lfoIdx,
 } from './params.js';
 
 const inv = (x, lo, hi) => Math.max(0, Math.min(1, Math.log(x / lo) / Math.log(hi / lo)));
@@ -47,18 +48,37 @@ function fm(s) {
   set(0, s.algo ? opt(FM_ALGOS, s.algo) : undefined);
   set(1, s.r2 !== undefined ? nearest(FM_RATIOS, s.r2) : undefined);
   set(2, s.r3 !== undefined ? nearest(FM_RATIOS, s.r3) : undefined);
-  set(3, s.i2); set(4, s.i3); set(5, s.fb); set(6, s.det); set(7, s.fold);
-  set(8, s.atk !== undefined ? inv(s.atk, 0.001, 2) : undefined);
-  set(9, s.dec !== undefined ? inv(s.dec, 0.005, 4) : undefined);
-  set(10, s.sus);
-  set(11, s.rel !== undefined ? inv(s.rel, 0.005, 4) : undefined);
-  set(12, s.mdec !== undefined ? inv(s.mdec, 0.005, 3) : undefined);
-  set(13, s.menv);
-  set(14, s.glide !== undefined ? inv(s.glide, 0.005, 1) : undefined);
-  set(15, s.sub);
-  set(16, s.cut !== undefined ? inv(s.cut, 40, 20000) : undefined);
-  set(17, s.res); set(18, s.fenv); set(19, s.drive);
+  set(3, s.i2); set(4, s.i3); set(5, s.fb);
+  set(6, s.mw ? opt(FM_MODWAVES, s.mw) : undefined);
+  set(7, s.det);
+  set(8, s.sub); set(9, s.noise); set(10, s.fold); set(11, s.drive);
+  set(12, s.dirt ? opt(FM_DIRT, s.dirt) : undefined);
+  set(13, s.crush); set(14, s.width); set(15, s.drift);
+  set(16, s.atk !== undefined ? inv(s.atk, 0.001, 2) : undefined);
+  set(17, s.dec !== undefined ? inv(s.dec, 0.005, 6) : undefined);
+  set(18, s.sus);
+  set(19, s.rel !== undefined ? inv(s.rel, 0.005, 6) : undefined);
   set(20, s.vol); set(21, s.pan); set(22, s.dly); set(23, s.rev);
+  set(24, s.mdec !== undefined ? inv(s.mdec, 0.005, 4) : undefined);
+  set(25, s.menv);
+  set(26, s.glide !== undefined ? inv(s.glide, 0.005, 1) : undefined);
+  set(27, s.vel);
+  set(28, s.filt ? opt(FM_FILTERS, s.filt) : undefined);
+  set(29, s.cut !== undefined ? inv(s.cut, 30, 18000) : undefined);
+  set(30, s.res);
+  set(31, s.fenv !== undefined ? Math.max(0, Math.min(1, 0.5 + s.fenv / 12)) : undefined);
+  set(32, s.fdec !== undefined ? inv(s.fdec, 0.005, 4) : undefined);
+  set(33, s.ktrk);
+  (s.lfo || []).forEach((l, j) => {
+    if (!l) return;
+    const d = LFO_DESTS.findIndex((x) => x.label === l.dest);
+    if (d < 0) throw new Error(`bad lfo dest ${l.dest}`);
+    p[lfoIdx(j, 0)] = opt(LFO_WAVES, l.wave);
+    p[lfoIdx(j, 1)] = nearest(LFO_RATES, l.rate);
+    p[lfoIdx(j, 2)] = 0.5 + l.depth / 2;
+    p[lfoIdx(j, 3)] = enumValue(d, LFO_DESTS.length);
+    p[lfoIdx(j, 4)] = opt(LFO_MODES, l.mode);
+  });
   return p;
 }
 
@@ -125,33 +145,38 @@ export const FACTORY = [
   D('CYMBAL', 'Swell', { tune: 650, wave: 'METAL', pamt: 0, atk: 0.35, dec: 0.15, click: 0, filter: 'HP', cut: 3500, rev: 0.5, vol: 0.55 }),
 
   // ---- FM bass
-  M('BASS', 'Rubber Bass', { algo: 'STACK', r2: 1, r3: 2, i2: 0.45, i3: 0.15, atk: 0.002, dec: 0.25, sus: 0.3, rel: 0.08, mdec: 0.12, menv: 0.8, sub: 0.4, cut: 900, res: 0.3, fenv: 0.35, drive: 0.2, glide: 0.06 }),
-  M('BASS', 'Acid FM', { algo: 'STACK', r2: 2, r3: 1, i2: 0.55, i3: 0.3, fb: 0.2, atk: 0.001, dec: 0.2, sus: 0.2, rel: 0.05, mdec: 0.1, menv: 0.9, cut: 500, res: 0.75, fenv: 0.6, drive: 0.45, glide: 0.05 }),
-  M('BASS', 'Sub Pulse', { algo: 'FORK', r2: 0.5, r3: 1, i2: 0.25, i3: 0.1, sub: 0.7, cut: 400, dec: 0.5, sus: 0.6, rel: 0.1, res: 0.1, fenv: 0.2 }),
-  M('BASS', 'Growl', { algo: 'BLEND', r2: 1, r3: 1.5, i2: 0.6, i3: 0.5, fb: 0.5, fold: 0.3, cut: 1500, drive: 0.5, dec: 0.3, sus: 0.5, rel: 0.1, mdec: 0.25 }),
+  M('BASS', 'Dirt Bass', { algo: 'STACK', r2: 1, r3: 2, i2: 0.5, i3: 0.2, sub: 0.5, drive: 0.45, dirt: 'TAPE', cut: 700, res: 0.35, fenv: 3, fdec: 0.18, atk: 0.002, dec: 0.3, sus: 0.5, rel: 0.08, mdec: 0.15, menv: 0.7, ktrk: 0.3, drift: 0.2, width: 0.1, glide: 0.06 }),
+  M('BASS', 'Reese Grind', { algo: 'FORK', r2: 1, r3: 1, det: 0.55, mw: 'SAW', i2: 0.35, i3: 0.45, fb: 0.3, sub: 0.3, drive: 0.55, dirt: 'FUZZ', cut: 900, res: 0.25, fenv: 1.5, fdec: 0.4, width: 0.6, dec: 1, sus: 0.9, rel: 0.15, menv: 0.2, lfo: [{ wave: 'SMOOTH', rate: 32, depth: 0.2, dest: 'CUTOFF', mode: 'FREE' }] }),
+  M('BASS', 'Acid FM', { algo: 'STACK', r2: 2, r3: 1, i2: 0.55, i3: 0.3, fb: 0.25, cut: 380, res: 0.8, fenv: 4.5, fdec: 0.15, drive: 0.5, dirt: 'TAPE', atk: 0.001, dec: 0.2, sus: 0.2, rel: 0.05, mdec: 0.1, menv: 0.9, glide: 0.06, ktrk: 0.4, lfo: [{ wave: 'S&H', rate: 1, depth: 0.14, dest: 'CUTOFF', mode: 'STEP' }] }),
+  M('BASS', 'Sub Thump', { algo: 'FORK', r2: 0.5, r3: 1, i2: 0.2, i3: 0.05, sub: 0.8, cut: 300, res: 0.1, fenv: 2, fdec: 0.08, dec: 0.4, sus: 0.5, rel: 0.1, drive: 0.25, width: 0 }),
+  M('BASS', 'Rust Bass', { algo: 'RING', r2: 1.5, r3: 0.5, mw: 'SQR', i2: 0.45, i3: 0.6, vol: 1, drive: 0.8, dirt: 'RECT', cut: 2000, res: 0.3, fenv: 2, crush: 0.15, dec: 0.35, sus: 0.6, rel: 0.1, width: 0.15 }),
   // ---- FM lead
-  M('LEAD', 'Glass Lead', { algo: 'STACK', r2: 2, r3: 3, i2: 0.35, i3: 0.2, atk: 0.005, dec: 0.4, sus: 0.6, rel: 0.2, mdec: 0.3, menv: 0.5, cut: 6000, dly: 0.3, rev: 0.2 }),
-  M('LEAD', 'Squelch', { algo: 'STACK', r2: 1, r3: 3.5, i2: 0.6, i3: 0.25, fb: 0.3, cut: 1600, res: 0.6, fenv: 0.5, dec: 0.3, sus: 0.4, rel: 0.12, dly: 0.25 }),
-  M('LEAD', 'Hollow', { algo: 'PAIR', r2: 3, r3: 2, i2: 0.3, i3: 0.5, cut: 5000, dec: 0.5, sus: 0.6, rel: 0.25, rev: 0.3 }),
-  M('LEAD', 'FB Saw', { algo: 'STACK', r2: 1, r3: 1, i2: 0.55, i3: 0.3, fb: 0.55, cut: 4000, res: 0.2, dec: 0.4, sus: 0.7, rel: 0.15, dly: 0.2 }),
+  M('LEAD', 'Rust Lead', { algo: 'STACK', r2: 2, r3: 3, mw: 'SAW', i2: 0.45, i3: 0.2, fb: 0.3, drive: 0.5, dirt: 'TAPE', cut: 2500, res: 0.4, fenv: 2, fdec: 0.3, width: 0.5, dec: 0.5, sus: 0.6, rel: 0.2, dly: 0.3, rev: 0.15, drift: 0.25 }),
+  M('LEAD', 'Glass Lead', { algo: 'STACK', r2: 2, r3: 3, i2: 0.35, i3: 0.2, atk: 0.005, dec: 0.4, sus: 0.6, rel: 0.2, mdec: 0.3, menv: 0.5, cut: 7000, res: 0.1, fenv: 1, width: 0.4, drive: 0.15, dly: 0.3, rev: 0.2 }),
+  M('LEAD', 'Screamer', { algo: 'CHAOS', r2: 1, r3: 2, i2: 0.5, i3: 0.4, fb: 0.4, drive: 0.7, dirt: 'FUZZ', cut: 3000, res: 0.5, fenv: 1.5, width: 0.3, dec: 0.4, sus: 0.7, rel: 0.15, dly: 0.2 }),
+  M('LEAD', 'FB Saw', { algo: 'STACK', r2: 1, r3: 1, i2: 0.55, i3: 0.3, fb: 0.6, cut: 4000, res: 0.2, width: 0.5, drive: 0.3, dec: 0.4, sus: 0.7, rel: 0.15, dly: 0.2 }),
   // ---- FM bells
-  M('BELL', 'Crystal Bell', { algo: 'FORK', r2: 3.5, r3: 14, i2: 0.45, i3: 0.15, atk: 0.001, dec: 1.8, sus: 0, rel: 1.5, mdec: 1.0, menv: 0.7, cut: 12000, rev: 0.35, dly: 0.2 }),
-  M('BELL', 'Tine', { algo: 'FORK', r2: 1, r3: 14, i2: 0.3, i3: 0.25, mdec: 0.25, menv: 0.8, dec: 1.2, sus: 0, rel: 0.8, cut: 9000, rev: 0.2 }),
-  M('BELL', 'Gamelan', { algo: 'STACK', r2: 5.4, r3: 3.14, i2: 0.5, i3: 0.3, det: 0.4, dec: 1.5, sus: 0, rel: 1.2, mdec: 0.8, cut: 10000, rev: 0.4 }),
+  M('BELL', 'Crystal Bell', { algo: 'FORK', r2: 3.5, r3: 14, i2: 0.45, i3: 0.15, atk: 0.001, dec: 1.8, sus: 0, rel: 1.5, mdec: 1.0, menv: 0.7, filt: 'LP12', cut: 12000, fenv: 0, width: 0.4, rev: 0.35, dly: 0.2, drive: 0 }),
+  M('BELL', 'Tape Bell', { algo: 'FORK', r2: 3.5, r3: 7, i2: 0.4, i3: 0.2, dec: 1.4, sus: 0, rel: 1.2, mdec: 0.6, filt: 'LP12', cut: 6000, fenv: 0.5, crush: 0.12, drift: 0.5, width: 0.4, rev: 0.4, drive: 0.25 }),
+  M('BELL', 'Tine', { algo: 'FORK', r2: 1, r3: 14, i2: 0.3, i3: 0.25, mdec: 0.25, menv: 0.8, dec: 1.2, sus: 0, rel: 0.8, filt: 'LP12', cut: 9000, fenv: 0, width: 0.3, rev: 0.2, drive: 0.1 }),
+  M('BELL', 'Gamelan', { algo: 'STACK', r2: 5.4, r3: 3.14, i2: 0.5, i3: 0.3, det: 0.4, dec: 1.5, sus: 0, rel: 1.2, mdec: 0.8, filt: 'LP12', cut: 10000, fenv: 0, rev: 0.4, width: 0.3 }),
   // ---- FM plucks
-  M('PLUCK', 'Kalimba', { algo: 'STACK', r2: 7, r3: 1, i2: 0.4, i3: 0.1, dec: 0.4, sus: 0, rel: 0.3, mdec: 0.05, menv: 1, cut: 8000, rev: 0.2 }),
-  M('PLUCK', 'Pluck', { algo: 'STACK', r2: 1, r3: 2, i2: 0.5, i3: 0.2, dec: 0.25, sus: 0, rel: 0.2, mdec: 0.08, menv: 1, cut: 3000, fenv: 0.5, dly: 0.3 }),
-  M('PLUCK', 'Marimba', { algo: 'FORK', r2: 4, r3: 10, i2: 0.35, i3: 0.15, dec: 0.5, sus: 0, rel: 0.3, mdec: 0.03, menv: 1, cut: 9000 }),
+  M('PLUCK', 'Kalimba', { algo: 'STACK', r2: 7, r3: 1, i2: 0.4, i3: 0.1, dec: 0.4, sus: 0, rel: 0.3, mdec: 0.05, menv: 1, filt: 'LP12', cut: 8000, fenv: 0, rev: 0.2, width: 0.2 }),
+  M('PLUCK', 'Dark Pluck', { algo: 'STACK', r2: 1, r3: 2, mw: 'TRI', i2: 0.5, i3: 0.2, dec: 0.3, sus: 0, rel: 0.2, mdec: 0.08, menv: 1, cut: 450, res: 0.45, fenv: 5, fdec: 0.12, drive: 0.4, dly: 0.3, width: 0.3 }),
+  M('PLUCK', 'Pluck', { algo: 'STACK', r2: 1, r3: 2, vol: 0.92, i2: 0.5, i3: 0.2, dec: 0.25, sus: 0, rel: 0.2, mdec: 0.08, menv: 1, cut: 2500, fenv: 3, fdec: 0.15, dly: 0.3, width: 0.3 }),
+  M('PLUCK', 'Marimba', { algo: 'FORK', r2: 4, r3: 10, i2: 0.35, i3: 0.15, dec: 0.5, sus: 0, rel: 0.3, mdec: 0.03, menv: 1, filt: 'LP12', cut: 9000, fenv: 0 }),
   // ---- FM pads
-  M('PAD', 'Soft Pad', { algo: 'PAIR', r2: 1, r3: 2, i2: 0.25, i3: 0.35, det: 0.6, atk: 0.6, dec: 1.5, sus: 0.7, rel: 1.5, mdec: 1.5, menv: 0.3, cut: 3000, rev: 0.5 }),
-  M('PAD', 'Choir-ish', { algo: 'FORK', r2: 2, r3: 3, i2: 0.2, i3: 0.15, det: 0.7, atk: 0.4, dec: 2, sus: 0.8, rel: 1.2, cut: 2500, res: 0.2, rev: 0.6 }),
+  M('PAD', 'Soft Pad', { algo: 'PAIR', r2: 1, r3: 2, i2: 0.25, i3: 0.35, det: 0.6, atk: 0.6, dec: 1.5, sus: 0.7, rel: 1.5, mdec: 1.5, menv: 0.3, cut: 3000, fenv: 0.5, fdec: 1, width: 0.8, rev: 0.5 }),
+  M('PAD', 'Grit Pad', { algo: 'PAIR', r2: 1, r3: 2, mw: 'TRI', i2: 0.3, i3: 0.4, det: 0.5, noise: 0.15, drive: 0.35, atk: 0.7, dec: 2, sus: 0.8, rel: 1.6, cut: 1400, res: 0.3, fenv: 0.5, width: 0.85, rev: 0.45, lfo: [{ wave: 'SINE', rate: 64, depth: 0.25, dest: 'CUTOFF', mode: 'FREE' }] }),
+  M('PAD', 'Choir-ish', { algo: 'FORK', r2: 2, r3: 3, i2: 0.2, i3: 0.15, det: 0.7, atk: 0.4, dec: 2, sus: 0.8, rel: 1.2, cut: 2500, res: 0.2, fenv: 0.3, width: 0.9, rev: 0.6 }),
   // ---- FM fx
-  M('FX', 'Zap', { algo: 'STACK', r2: 8, r3: 11, i2: 0.8, i3: 0.6, fb: 0.6, mdec: 0.05, menv: 1, dec: 0.15, sus: 0, rel: 0.1, fenv: 0.8, cut: 800, dly: 0.4 }),
-  M('FX', 'Robot', { algo: 'PAIR', r2: 1.5, r3: 0.5, i2: 0.7, i3: 0.4, fold: 0.7, dec: 0.3, sus: 0.5, rel: 0.1, cut: 3000, drive: 0.3 }),
-  M('FX', 'Glitch', { algo: 'BLEND', r2: 11, r3: 0.25, i2: 0.9, i3: 0.7, fb: 0.8, mdec: 0.02, menv: 1, dec: 0.06, sus: 0, rel: 0.05, cut: 6000, dly: 0.35 }),
+  M('FX', 'Zap', { algo: 'STACK', r2: 8, r3: 11, vol: 1, drive: 0.35, i2: 0.8, i3: 0.6, fb: 0.6, mdec: 0.05, menv: 1, dec: 0.15, sus: 0, rel: 0.1, fenv: 4, fdec: 0.06, cut: 1400, dly: 0.4 }),
+  M('FX', 'Robot', { algo: 'PAIR', r2: 1.5, r3: 0.5, i2: 0.7, i3: 0.4, fold: 0.7, dec: 0.3, sus: 0.5, rel: 0.1, cut: 3000, drive: 0.3, dirt: 'CLIP' }),
+  M('FX', 'Glitch', { algo: 'BLEND', r2: 11, vol: 1, drive: 0.3, r3: 0.25, i2: 0.9, i3: 0.7, fb: 0.8, mdec: 0.02, menv: 1, dec: 0.1, sus: 0, rel: 0.06, cut: 6000, crush: 0.3, dly: 0.35, lfo: [{ wave: 'S&H', rate: 1, depth: 0.4, dest: 'RATIO 2', mode: 'STEP' }] }),
+  M('FX', 'Noise Sweep', { algo: 'FORK', r2: 0.5, r3: 14, i2: 0.3, i3: 0.3, noise: 0.7, atk: 0.3, dec: 1, sus: 0.6, rel: 0.6, filt: 'BP', cut: 600, res: 0.6, fenv: 0, dly: 0.3, rev: 0.4, lfo: [{ wave: 'TRI', rate: 32, depth: 0.45, dest: 'CUTOFF', mode: 'FREE' }] }),
 ];
 
-for (const pr of FACTORY) if (pr.p.length !== NP) throw new Error(`bad preset ${pr.name}`);
+for (const pr of FACTORY) if (pr.p.length !== NPARAMS[pr.type]) throw new Error(`bad preset ${pr.name}`);
 
 export const presetsFor = (type, cat, user = []) =>
   FACTORY.filter((p) => p.type === type && p.cat === cat).concat(user.filter((p) => p.type === type && p.cat === cat));

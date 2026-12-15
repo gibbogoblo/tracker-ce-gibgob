@@ -6,6 +6,8 @@ const DOUBLE_MS = 330;
 const MOVE_PX = 7;
 
 export class Tile {
+  // optional global listener (label, valueText) while a tile is being touched
+  static hook = null;
   // o: { label, get, set(v), fmt(v), def, n, begin(), end(), reset(), state(), die:{get,toggle}, range(px), cls }
   constructor(o, el) {
     this.o = o;
@@ -46,6 +48,7 @@ export class Tile {
     this.moved = false;
     this.began = false;
     this.el.classList.add('active');
+    if (Tile.hook) Tile.hook(this.lb.textContent, this.vl.textContent);
   }
   move(e) {
     if (e.pointerId !== this.pid) return;
@@ -94,6 +97,7 @@ export class Tile {
         if (o.tap) o.tap();
       }
       this.refresh();
+      if (Tile.hook) Tile.hook(this.lb.textContent, this.vl.textContent);
       return;
     }
     if (this.began && o.end) o.end();
@@ -101,8 +105,11 @@ export class Tile {
   refresh() {
     const o = this.o;
     const v = o.get();
-    this.bar.style.height = `${(o.n ? (enumIndex(v, o.n) + 1) / o.n : v) * 100}%`;
-    this.vl.textContent = o.fmt(v);
+    const f = o.n ? (o.n === 1 ? 1 : enumIndex(v, o.n) / (o.n - 1)) : v;
+    this.el.style.setProperty('--v', f.toFixed(4));
+    const txt = o.fmt(v);
+    this.vl.textContent = txt;
+    if (this.pid !== null && Tile.hook) Tile.hook(this.lb.textContent, txt);
     const st = o.state ? o.state() : '';
     this.el.classList.toggle('lock', st === 'lock');
     this.el.classList.toggle('ghost', st === 'ghost');
