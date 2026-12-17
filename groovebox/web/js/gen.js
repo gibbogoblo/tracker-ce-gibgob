@@ -1,5 +1,6 @@
 // Generative helpers: rhythm/melody dice, euclid, per-loop mutation, sound dice.
-import { DRUM, FM, NPARAMS, PARAMS, P_VOL, P_PAN, LFO_BASE, clamp01, enumIndex } from './params.js';
+import { DRUM, FM, BREAK, CHORD, NPARAMS, PARAMS, P_VOL, P_PAN, LFO_BASE, clamp01, enumIndex, BRK_FIT } from './params.js';
+import { BSTYLES, CSTYLES, CHANGE_LBL, CORDERS, genBreak, mutateBreak, genChords, mutateChords } from './breakgen.js';
 import { presetsFor } from './presets.js';
 
 export const SCALES = [
@@ -43,15 +44,35 @@ export const GEN_FM = [
   g('spice', 'SPICE', 0.25, pct),
   g('mutate', 'EVOLVE', 0, (v) => (v < 0.01 ? 'OFF' : pct(v))),
 ];
-export const GEN_DEFS = [GEN_DRUM, GEN_FM];
+export const GEN_BREAK = [
+  g('bstyle', 'STYLE', 0.5 / BSTYLES.length, (v) => BSTYLES[enumIndex(v, BSTYLES.length)], BSTYLES.length),
+  g('edits', 'EDITS', 0.5, pct),
+  g('density', 'DENSITY', 0.5, pct),
+  g('ghosts', 'GHOSTS', 0.25, pct),
+  g('ratchet', 'ROLLS', 0.1, pct),
+  g('bfx', 'FX', 0.4, (v) => (v < 0.01 ? 'OFF' : pct(v))),
+  g('fills', 'FILLS', 0.6, pct),
+  g('mutate', 'EVOLVE', 0, (v) => (v < 0.01 ? 'OFF' : pct(v))),
+];
+export const GEN_CHORD = [
+  g('cstyle', 'RHYTHM', 0.5 / CSTYLES.length, (v) => CSTYLES[enumIndex(v, CSTYLES.length)], CSTYLES.length),
+  g('changes', 'CHANGE', 2.5 / 4, (v) => CHANGE_LBL[enumIndex(v, 4)], 4),
+  g('pads', 'PADS', 2.5 / 11, (v) => String(enumIndex(v, 11) + 2), 11),
+  g('order', 'ORDER', 0.5 / CORDERS.length, (v) => CORDERS[enumIndex(v, CORDERS.length)], CORDERS.length),
+  g('density', 'DENSITY', 0.5, pct),
+  g('variation', 'CHANCE', 0.2, pct),
+  g('spice', 'SPICE', 0, pct),
+  g('mutate', 'EVOLVE', 0, (v) => (v < 0.01 ? 'OFF' : pct(v))),
+];
+export const GEN_DEFS = [GEN_DRUM, GEN_FM, GEN_BREAK, GEN_CHORD];
 export const defaultGen = () => {
   const o = {};
-  for (const d of GEN_DRUM.concat(GEN_FM)) if (!(d.key in o)) o[d.key] = d.def;
+  for (const d of GEN_DRUM.concat(GEN_FM, GEN_BREAK, GEN_CHORD)) if (!(d.key in o)) o[d.key] = d.def;
   return o;
 };
 
 // Default per-step dice targets (param indices that SPICE randomizes per step).
-export const defaultMask = (type) => (type === FM ? [3, 24, 29] : [0, 13]);
+export const defaultMask = (type) => (type === FM ? [3, 24, 29] : type === DRUM ? [0, 13] : type === CHORD ? [1, 9] : []);
 
 const R = Math.random;
 const pick = (a) => a[Math.floor(R() * a.length)];
@@ -225,6 +246,8 @@ export function genFM(track, mode) {
 
 // ---------- per-loop evolution ----------
 export function mutate(track) {
+  if (track.type === BREAK) return mutateBreak(track);
+  if (track.type === CHORD) { const c = mutateChords(track); if (c && track.gen.spice > 0.01) for (const s of track.steps) if (s.on && chance(0.2)) spiceStep(track, s); return c; }
   const amt = track.gen.mutate;
   if (amt < 0.01) return false;
   const len = track.length;
@@ -268,7 +291,9 @@ export function diceSound(track, userPresets) {
   const p = new Array(np);
   for (let i = 0; i < np; i++) {
     // keep the level and (on FM) the LFO setup the player dialled in
-    if (i === P_VOL || (track.type === FM && i >= LFO_BASE)) { p[i] = track.params[i]; continue; }
+    // keep the level, the FM LFO setup, the break's tempo fit and the chord FEEL page
+    if (i === P_VOL || (track.type === FM && i >= LFO_BASE) || (track.type === BREAK && i === BRK_FIT)
+      || (track.type === CHORD && i >= 24)) { p[i] = track.params[i]; continue; }
     if (defs[i].options) p[i] = chance(0.5) ? a.p[i] : b.p[i];
     else {
       const jitter = i === P_PAN ? 0.15 : 0.12;
@@ -279,3 +304,10 @@ export function diceSound(track, userPresets) {
 }
 
 export { pick, chance };
+
+// chord rhythm + spice on the masked params
+export function genChordSteps(track) {
+  genChords(track);
+  for (let i = 0; i < track.length; i++) spiceStep(track, track.steps[i]);
+}
+export { genBreak, BSTYLES, CSTYLES };

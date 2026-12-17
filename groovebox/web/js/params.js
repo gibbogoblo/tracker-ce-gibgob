@@ -3,6 +3,9 @@
 
 export const DRUM = 0;
 export const FM = 1;
+export const BREAK = 2; // RAZOR: breakbeat chopper
+export const CHORD = 3; // CANOPY: wavetable chord machine
+export const NTYPES = 4;
 export const NTRACKS = 16;
 export const MAXSTEPS = 128;
 export const NP_MAX = 64; // size of param buffers in the audio thread
@@ -135,8 +138,87 @@ for (let j = 0; j < LFO_N; j++) {
   );
 }
 
-export const PARAMS = [DRUM_PARAMS, FM_PARAMS];
-export const NPARAMS = [DRUM_PARAMS.length, FM_PARAMS.length];
+// ---------- RAZOR (breaks) ----------
+const NOTE_N = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const semis = (n) => Array.from({ length: 2 * n + 1 }, (_, i) => i - n);
+const fmtSt = (x) => (x > 0 ? `+${x}st` : x < 0 ? `${x}st` : '0');
+const semiOpt = (label, n) => {
+  const o = semis(n);
+  return mk(label, enumValue(n, o.length), (v) => o[enumIndex(v, o.length)], (v) => fmtSt(o[enumIndex(v, o.length)]), o);
+};
+export const BRK_PITCH = 0, BRK_FIT = 1, BRK_REV = 2, BRK_BEND = 3, BRK_COMB = 14, BRK_CTUNE = 15, BRK_BITS = 12;
+export const COMB_NOTES = 48; // C2 .. B5
+export const BREAK_PARAMS = [
+  /* 0 */ semiOpt('PITCH', 24),
+  /* 1 */ opt('FIT', enumValue(1, 2), ['OFF', 'TEMPO']),
+  /* 2 */ opt('REVERSE', enumValue(0, 2), ['OFF', 'ON']),
+  /* 3 */ semiOpt('BEND', 24),
+  /* 4 */ mk('LENGTH', 1, (v) => 0.05 + v * 0.95, (v) => `${Math.round((0.05 + v * 0.95) * 100)}%`),
+  /* 5 */ time('ATTACK', 0, 0.0005, 0.08),
+  /* 6 */ time('RELEASE', 0.3, 0.002, 0.4),
+  /* 7 */ mk('START', 0, (v) => v * 0.5, (v) => `${Math.round(v * 50)}%`),
+  /* 8 */ opt('FILTER', enumValue(0, 3), FILTER_TYPES),
+  /* 9 */ mk('CUTOFF', 1, (v) => expMap(v, 40, 20000), (v) => (v > 0.995 ? 'OPEN' : fmtHz(expMap(v, 40, 20000)))),
+  /* 10 */ mk('RESO', 0.1, (v) => v * 0.95, fmtPct),
+  /* 11 */ mk('DRIVE', 0, (v) => v, fmtPct),
+  /* 12 */ mk('BITS', 0, (v) => v, (v) => (v < 0.01 ? 'OFF' : `${Math.round(16 - v * 12)}bit`)),
+  /* 13 */ mk('DOWNSMP', 0, (v) => 1 + Math.round(v * v * 31), (v) => (v < 0.01 ? 'OFF' : `/${1 + Math.round(v * v * 31)}`)),
+  /* 14 */ mk('COMB', 0, (v) => v, (v) => (v < 0.01 ? 'OFF' : fmtPct(v))),
+  /* 15 */ mk('C.TUNE', enumValue(21, COMB_NOTES), (v) => 36 + enumIndex(v, COMB_NOTES),
+    (v) => { const m = 36 + enumIndex(v, COMB_NOTES); return `${NOTE_N[m % 12]}${Math.floor(m / 12) - 1}`; }, Array.from({ length: COMB_NOTES }, (_, i) => i)),
+  /* 16 */ mk('C.FDBK', 0.65, (v) => v * 0.96, fmtPct),
+  /* 17 */ opt('TAIL', enumValue(0, 2), ['CUT', 'RING']),
+  /* 18 */ mk('BASS', 0.5, (v) => (v - 0.5) * 24, (v) => { const d = Math.round((v - 0.5) * 24); return d > 0 ? `+${d}dB` : `${d}dB`; }),
+  /* 19 */ mk('TAPE', 0, (v) => v, (v) => (v < 0.01 ? 'OFF' : fmtPct(v))),
+  ...MIX,
+];
+
+// ---------- CANOPY (wavetable chord synth) ----------
+export const WT_NAMES = ['ANALOG', 'PWM', 'VOCAL', 'GLASS', 'ORGAN', 'STRINGS', 'SYNC', 'FOLD'];
+export const FEELS = ['CHORD', 'STRUM', 'ARP', 'HUMAN'];
+export const STRUM_DIRS = ['UP', 'DOWN', 'ALT'];
+export const ARP_MODES = ['UP', 'DOWN', 'UP-DN', 'RANDOM', 'PLACED'];
+export const ARP_RATES = [0.5, 2 / 3, 1, 4 / 3, 2, 4]; // steps per arp note
+export const ARP_RATE_LBL = ['1/32', '1/16T', '1/16', '1/8T', '1/8', '1/4'];
+export const CH_FEEL = 24;
+export const CHORD_PARAMS = [
+  /* 0 */ opt('TABLE', enumValue(0, 8), WT_NAMES),
+  /* 1 */ mk('MORPH', 0.3, (v) => v, fmtPct),
+  /* 2 */ mk('M.ENV', 0.5, (v) => (v - 0.5) * 2, fmtBi),
+  /* 3 */ time('M.DECAY', 0.45, 0.01, 6),
+  /* 4 */ mk('M.LFO', 0, (v) => v, fmtPct),
+  /* 5 */ mk('M.RATE', enumValue(9, LFO_RATES.length), (v) => LFO_RATES[enumIndex(v, LFO_RATES.length)],
+    (v) => `${['1/4', '1/2'][enumIndex(v, LFO_RATES.length)] || LFO_RATES[enumIndex(v, LFO_RATES.length)]} st`, LFO_RATES),
+  /* 6 */ mk('DETUNE', 0.25, (v) => v * v * 40, (v) => `${(v * v * 40).toFixed(1)}c`),
+  /* 7 */ mk('SPREAD', 0.5, (v) => v, fmtPct),
+  /* 8 */ opt('FILTER', enumValue(0, 4), FM_FILTERS),
+  /* 9 */ mk('CUTOFF', 0.62, (v) => expMap(v, 40, 18000), (v) => fmtHz(expMap(v, 40, 18000))),
+  /* 10 */ mk('RESO', 0.15, (v) => v, fmtPct),
+  /* 11 */ mk('F.ENV', 0.65, (v) => (v - 0.5) * 12, (v) => `${(v - 0.5) * 12 >= 0 ? '+' : ''}${((v - 0.5) * 12).toFixed(1)}oct`),
+  /* 12 */ time('F.DECAY', 0.4, 0.01, 6),
+  /* 13 */ mk('DRIVE', 0.1, (v) => v, fmtPct),
+  /* 14 */ mk('CHORUS', 0.35, (v) => v, fmtPct),
+  /* 15 */ mk('SUB', 0, (v) => v, fmtPct),
+  /* 16 */ time('ATTACK', 0.12, 0.001, 4),
+  /* 17 */ time('DECAY', 0.5, 0.01, 8),
+  /* 18 */ mk('SUSTAIN', 0.7, (v) => v, fmtPct),
+  /* 19 */ time('RELEASE', 0.42, 0.005, 8),
+  ...MIX,
+  /* 24 */ opt('FEEL', enumValue(0, 4), FEELS),
+  /* 25 */ mk('STRUM', enumValue(4, 10), (v) => enumIndex(v, 10) + 1, (v) => String(enumIndex(v, 10) + 1), Array.from({ length: 10 }, (_, i) => i + 1)),
+  /* 26 */ opt('DIRECTION', enumValue(0, 3), STRUM_DIRS),
+  /* 27 */ opt('ARP', enumValue(0, 5), ARP_MODES),
+  /* 28 */ mk('ARP RATE', enumValue(2, 6), (v) => ARP_RATES[enumIndex(v, 6)], (v) => ARP_RATE_LBL[enumIndex(v, 6)], ARP_RATES),
+  /* 29 */ opt('ARP OCT', enumValue(0, 4), [1, 2, 3, 4]),
+  /* 30 */ mk('ARP GATE', 0.6, (v) => 0.1 + v * 0.9, (v) => `${Math.round((0.1 + v * 0.9) * 100)}%`),
+  /* 31 */ opt('H.TIME', enumValue(2, 6), [0, 1, 2, 3, 4, 5]),
+  /* 32 */ opt('H.VEL', enumValue(2, 6), [0, 1, 2, 3, 4, 5]),
+];
+// the strum spacing of setting 1 (slow, harp) .. 10 (tight)
+export const strumMs = (s) => 4 + 116 * Math.pow((10 - s) / 9, 1.6);
+
+export const PARAMS = [DRUM_PARAMS, FM_PARAMS, BREAK_PARAMS, CHORD_PARAMS];
+export const NPARAMS = PARAMS.map((p) => p.length);
 
 export const PAGES = [
   [
@@ -150,6 +232,17 @@ export const PAGES = [
     { name: 'ENV', idx: [16, 17, 18, 19, 24, 25, 26, 27] },
     { name: 'FILTER', idx: [28, 29, 30, 33, 31, 32, 22, 23] },
     { name: 'LFO', idx: Array.from({ length: 15 }, (_, i) => LFO_BASE + i), cols: 5 },
+  ],
+  [
+    { name: 'SLICE', idx: [0, 1, 2, 3, 4, 5, 6, 7] },
+    { name: 'COLOR', idx: [8, 9, 10, 11, 12, 13, 19, 18] },
+    { name: 'FX', idx: [14, 15, 16, 17, 20, 21, 22, 23] },
+  ],
+  [
+    { name: 'WAVE', idx: [0, 1, 2, 3, 4, 5, 6, 7] },
+    { name: 'FILTER', idx: [8, 9, 10, 11, 12, 13, 14, 15] },
+    { name: 'AMP', idx: [16, 17, 18, 19, 20, 21, 22, 23] },
+    { name: 'FEEL', idx: [24, 25, 26, 27, 28, 29, 30, 31, 32], cols: 3 },
   ],
 ];
 

@@ -1,6 +1,6 @@
 // Factory presets. Written in physical units, converted to normalized params.
 import {
-  DRUM, FM, NPARAMS, defaultParams, DRUM_WAVES, DRUM_RATIOS, FILTER_TYPES, FM_ALGOS, FM_RATIOS, enumValue,
+  DRUM, FM, BREAK, CHORD, NPARAMS, WT_NAMES, FEELS, STRUM_DIRS, ARP_MODES, defaultParams, DRUM_WAVES, DRUM_RATIOS, FILTER_TYPES, FM_ALGOS, FM_RATIOS, enumValue,
   FM_MODWAVES, FM_DIRT, FM_FILTERS, LFO_WAVES, LFO_RATES, LFO_MODES, LFO_DESTS, lfoIdx,
 } from './params.js';
 
@@ -90,6 +90,11 @@ export const DRUM_CAT_LABEL = {
 export const FM_CATS = ['BASS', 'LEAD', 'BELL', 'PLUCK', 'PAD', 'FX'];
 export const FM_CAT_LABEL = { BASS: 'Bass', LEAD: 'Leads', BELL: 'Bells', PLUCK: 'Plucks', PAD: 'Pads', FX: 'Weird FX' };
 
+export const BREAK_CATS = ['JUNGLE', 'DNB', 'BREAKCORE', 'HALFTIME', 'RAW'];
+export const BREAK_CAT_LABEL = { JUNGLE: 'Jungle', DNB: 'Drum & bass', BREAKCORE: 'Breakcore', HALFTIME: 'Halftime', RAW: 'Raw break' };
+export const CHORD_CATS = ['PAD', 'KEYS', 'STAB', 'PLUCK', 'DREAM'];
+export const CHORD_CAT_LABEL = { PAD: 'Pads', KEYS: 'Keys', STAB: 'Stabs', PLUCK: 'Plucks · strums', DREAM: 'Dream · arps' };
+
 const D = (cat, name, s) => ({ type: DRUM, cat, name, p: drum(s) });
 const M = (cat, name, s) => ({ type: FM, cat, name, p: fm(s) });
 
@@ -175,6 +180,109 @@ export const FACTORY = [
   M('FX', 'Glitch', { algo: 'BLEND', r2: 11, vol: 1, drive: 0.3, r3: 0.25, i2: 0.9, i3: 0.7, fb: 0.8, mdec: 0.02, menv: 1, dec: 0.1, sus: 0, rel: 0.06, cut: 6000, crush: 0.3, dly: 0.35, lfo: [{ wave: 'S&H', rate: 1, depth: 0.4, dest: 'RATIO 2', mode: 'STEP' }] }),
   M('FX', 'Noise Sweep', { algo: 'FORK', r2: 0.5, r3: 14, i2: 0.3, i3: 0.3, noise: 0.7, atk: 0.3, dec: 1, sus: 0.6, rel: 0.6, filt: 'BP', cut: 600, res: 0.6, fenv: 0, dly: 0.3, rev: 0.4, lfo: [{ wave: 'TRI', rate: 32, depth: 0.45, dest: 'CUTOFF', mode: 'FREE' }] }),
 ];
+
+// ---- RAZOR (breaks): physical units ----
+function brk(s) {
+  const p = defaultParams(BREAK);
+  const set = (i, v) => { if (v !== undefined) p[i] = Math.max(0, Math.min(1, v)); };
+  set(0, s.pitch !== undefined ? enumValue(s.pitch + 24, 49) : undefined);
+  set(1, s.fit !== undefined ? enumValue(s.fit ? 1 : 0, 2) : undefined);
+  set(3, s.bend !== undefined ? enumValue(s.bend + 24, 49) : undefined);
+  set(4, s.len !== undefined ? (s.len - 0.05) / 0.95 : undefined);
+  set(5, s.atk !== undefined ? inv(s.atk, 0.0005, 0.08) : undefined);
+  set(6, s.rel !== undefined ? inv(s.rel, 0.002, 0.4) : undefined);
+  set(8, s.filter ? opt(FILTER_TYPES, s.filter) : undefined);
+  set(9, s.cut !== undefined ? inv(s.cut, 40, 20000) : undefined);
+  set(10, s.res !== undefined ? s.res / 0.95 : undefined);
+  set(11, s.drive);
+  set(12, s.bits !== undefined ? (16 - s.bits) / 12 : undefined);
+  set(13, s.ds !== undefined ? Math.sqrt((s.ds - 1) / 31) : undefined);
+  set(14, s.comb);
+  set(16, s.cfb !== undefined ? s.cfb / 0.96 : undefined);
+  set(17, s.ring !== undefined ? enumValue(s.ring ? 1 : 0, 2) : undefined);
+  set(18, s.bass !== undefined ? s.bass / 24 + 0.5 : undefined);
+  set(19, s.tape);
+  set(20, s.vol);
+  set(22, s.dly);
+  set(23, s.rev);
+  return p;
+}
+const B = (cat, name, s) => ({ type: BREAK, cat, name, p: brk(s), brk: s.brk ?? 0 });
+
+// ---- CANOPY (chords) ----
+function chd(s) {
+  const p = defaultParams(CHORD);
+  const set = (i, v) => { if (v !== undefined) p[i] = Math.max(0, Math.min(1, v)); };
+  set(0, s.table ? opt(WT_NAMES, s.table) : undefined);
+  set(1, s.morph);
+  set(2, s.menv !== undefined ? s.menv / 2 + 0.5 : undefined);
+  set(3, s.mdec !== undefined ? inv(s.mdec, 0.01, 6) : undefined);
+  set(4, s.mlfo);
+  set(5, s.mrate !== undefined ? nearest(LFO_RATES, s.mrate) : undefined);
+  set(6, s.det !== undefined ? Math.sqrt(s.det / 40) : undefined);
+  set(7, s.spread);
+  set(8, s.filt ? opt(FM_FILTERS, s.filt) : undefined);
+  set(9, s.cut !== undefined ? inv(s.cut, 40, 18000) : undefined);
+  set(10, s.res);
+  set(11, s.fenv !== undefined ? s.fenv / 12 + 0.5 : undefined);
+  set(12, s.fdec !== undefined ? inv(s.fdec, 0.01, 6) : undefined);
+  set(13, s.drive);
+  set(14, s.chorus);
+  set(15, s.sub);
+  set(16, s.atk !== undefined ? inv(s.atk, 0.001, 4) : undefined);
+  set(17, s.dec !== undefined ? inv(s.dec, 0.01, 8) : undefined);
+  set(18, s.sus);
+  set(19, s.rel !== undefined ? inv(s.rel, 0.005, 8) : undefined);
+  set(20, s.vol);
+  set(22, s.dly);
+  set(23, s.rev);
+  set(24, s.feel ? opt(FEELS, s.feel) : undefined);
+  set(25, s.strum !== undefined ? enumValue(s.strum - 1, 10) : undefined);
+  set(26, s.dir ? opt(STRUM_DIRS, s.dir) : undefined);
+  set(27, s.arp ? opt(ARP_MODES, s.arp) : undefined);
+  set(28, s.arate !== undefined ? enumValue(s.arate, 6) : undefined);
+  set(29, s.aoct !== undefined ? enumValue(s.aoct - 1, 4) : undefined);
+  set(30, s.agate !== undefined ? (s.agate - 0.1) / 0.9 : undefined);
+  return p;
+}
+const C = (cat, name, s) => ({ type: CHORD, cat, name, p: chd(s) });
+
+FACTORY.push(
+  // ---- breaks (brk = which built-in break the category starts with)
+  B('JUNGLE', 'Classic Chop', { brk: 0, rel: 0.012, cut: 20000, drive: 0.15, bass: 3, rev: 0.05 }),
+  B('JUNGLE', 'Dusty Pitch', { brk: 1, pitch: -2, rel: 0.02, cut: 9000, drive: 0.25, tape: 0.35, bass: 4, bits: 12 }),
+  B('JUNGLE', 'Ragga Room', { brk: 0, rel: 0.03, ring: 1, cut: 12000, drive: 0.2, rev: 0.18, dly: 0.12, bass: 2 }),
+  B('JUNGLE', 'Hardstep', { brk: 4, rel: 0.008, drive: 0.4, bass: 5, cut: 16000, res: 0.15 }),
+  B('DNB', 'Rolling', { brk: 5, rel: 0.012, cut: 20000, drive: 0.2, bass: 4, rev: 0.06 }),
+  B('DNB', 'Liquid Air', { brk: 1, rel: 0.03, ring: 1, cut: 7000, res: 0.15, tape: 0.2, rev: 0.22, dly: 0.1 }),
+  B('DNB', 'Neuro Tight', { brk: 2, rel: 0.006, drive: 0.55, bass: 6, filter: 'LP', cut: 11000, res: 0.3, bits: 13 }),
+  B('BREAKCORE', 'Shredder', { brk: 4, rel: 0.004, drive: 0.7, bits: 9, ds: 3, bass: 4, cut: 20000 }),
+  B('BREAKCORE', 'Storm Chop', { brk: 2, rel: 0.006, drive: 0.5, comb: 0.15, cfb: 0.7, bass: 3, dly: 0.08 }),
+  B('BREAKCORE', 'Glitch Grind', { brk: 0, rel: 0.004, drive: 0.85, bits: 7, ds: 6, tape: 0.3, bass: 5 }),
+  B('HALFTIME', 'Heavy Half', { brk: 3, rel: 0.02, pitch: -3, drive: 0.35, bass: 6, cut: 14000, rev: 0.1 }),
+  B('HALFTIME', 'Murk', { brk: 3, rel: 0.03, pitch: -5, cut: 3500, res: 0.25, tape: 0.5, bass: 5, rev: 0.15 }),
+  B('RAW', 'Straight', { brk: 1, rel: 0.012 }),
+  B('RAW', 'Lo-Fi Sampler', { brk: 1, rel: 0.015, bits: 12, ds: 2, cut: 10000, tape: 0.25 }),
+  B('RAW', 'Tape Warm', { brk: 3, rel: 0.02, tape: 0.6, drive: 0.2, bass: 2 }),
+  // ---- chords
+  C('PAD', 'Canopy Pad', { table: 'STRINGS', morph: 0.35, menv: 0.2, mdec: 2, mlfo: 0.25, mrate: 64, det: 9, spread: 0.7, cut: 2600, res: 0.15, fenv: 1, fdec: 1.5, chorus: 0.55, atk: 0.6, dec: 2, sus: 0.8, rel: 1.6, rev: 0.4, dly: 0.1 }),
+  C('PAD', 'Glass Haze', { table: 'GLASS', morph: 0.2, menv: 0.4, mdec: 3, mlfo: 0.3, mrate: 32, det: 6, spread: 0.8, filt: 'LP12', cut: 6000, fenv: 0.5, chorus: 0.6, atk: 0.9, dec: 2.5, sus: 0.7, rel: 2.2, rev: 0.5 }),
+  C('PAD', 'Choir Moss', { table: 'VOCAL', morph: 0.25, menv: 0.25, mdec: 2.5, mlfo: 0.35, mrate: 64, det: 11, spread: 0.75, cut: 3200, res: 0.1, chorus: 0.5, atk: 0.7, dec: 2, sus: 0.85, rel: 1.8, rev: 0.5, vol: 0.78 }),
+  C('PAD', 'Dark Bloom', { table: 'ANALOG', morph: 0.55, menv: -0.3, mdec: 3, det: 14, spread: 0.6, cut: 900, res: 0.3, fenv: 2, fdec: 2.5, drive: 0.35, sub: 0.3, chorus: 0.4, atk: 0.5, dec: 3, sus: 0.7, rel: 1.5, rev: 0.35 }),
+  C('KEYS', 'Velvet Keys', { table: 'ORGAN', morph: 0.3, menv: 0.15, mdec: 0.6, det: 4, spread: 0.5, filt: 'LP12', cut: 4200, fenv: 1.5, fdec: 0.5, chorus: 0.35, atk: 0.004, dec: 1.4, sus: 0.45, rel: 0.5, rev: 0.2, feel: 'HUMAN' }),
+  C('KEYS', 'Tine Rhodes', { table: 'GLASS', morph: 0.15, menv: 0.35, mdec: 0.4, det: 3, spread: 0.55, filt: 'LP12', cut: 5000, fenv: 1, fdec: 0.6, drive: 0.2, chorus: 0.45, atk: 0.002, dec: 1.8, sus: 0.3, rel: 0.6, rev: 0.2, feel: 'HUMAN' }),
+  C('KEYS', 'Organ Bar', { table: 'ORGAN', morph: 0.6, det: 2, spread: 0.4, filt: 'LP12', cut: 9000, drive: 0.25, chorus: 0.6, atk: 0.003, dec: 0.5, sus: 0.9, rel: 0.12, rev: 0.15 }),
+  C('STAB', 'Rave Stab', { table: 'ANALOG', morph: 0.45, menv: 0.3, mdec: 0.15, det: 18, spread: 0.6, cut: 1800, res: 0.35, fenv: 3.5, fdec: 0.18, drive: 0.4, chorus: 0.3, atk: 0.001, dec: 0.35, sus: 0.2, rel: 0.15, dly: 0.25, rev: 0.15 }),
+  C('STAB', 'Garage Organ', { table: 'ORGAN', morph: 0.7, det: 5, spread: 0.45, filt: 'BP', cut: 1600, res: 0.25, fenv: 1, fdec: 0.15, drive: 0.3, chorus: 0.25, atk: 0.001, dec: 0.25, sus: 0.3, rel: 0.1, dly: 0.2 }),
+  C('STAB', 'Dub Chord', { table: 'PWM', morph: 0.3, menv: 0.2, mdec: 0.2, det: 8, spread: 0.5, cut: 1200, res: 0.45, fenv: 2.5, fdec: 0.2, drive: 0.3, atk: 0.002, dec: 0.3, sus: 0.15, rel: 0.25, dly: 0.45, rev: 0.25 }),
+  C('STAB', 'Grit Stab', { table: 'FOLD', morph: 0.4, menv: 0.4, mdec: 0.12, det: 12, spread: 0.5, cut: 2200, res: 0.3, fenv: 2, fdec: 0.15, drive: 0.65, sub: 0.25, atk: 0.001, dec: 0.3, sus: 0.25, rel: 0.12, vol: 0.62 }),
+  C('PLUCK', 'Harp Strum', { table: 'GLASS', morph: 0.3, menv: 0.3, mdec: 0.3, det: 4, spread: 0.85, filt: 'LP12', cut: 5000, fenv: 2, fdec: 0.35, chorus: 0.3, atk: 0.001, dec: 0.9, sus: 0, rel: 0.8, rev: 0.35, feel: 'STRUM', strum: 3, dir: 'UP' }),
+  C('PLUCK', 'Arp Glass', { table: 'SYNC', morph: 0.2, menv: 0.4, mdec: 0.15, det: 6, spread: 0.7, cut: 3000, res: 0.3, fenv: 3, fdec: 0.15, atk: 0.001, dec: 0.35, sus: 0, rel: 0.3, dly: 0.35, rev: 0.2, feel: 'ARP', arp: 'UP', arate: 2, aoct: 2, agate: 0.5 }),
+  C('PLUCK', 'Guitar Strum', { table: 'STRINGS', morph: 0.5, menv: 0.3, mdec: 0.25, det: 5, spread: 0.6, cut: 2800, res: 0.15, fenv: 2, fdec: 0.3, drive: 0.25, atk: 0.001, dec: 0.8, sus: 0.1, rel: 0.4, rev: 0.15, feel: 'STRUM', strum: 7, dir: 'ALT' }),
+  C('DREAM', 'Morph Drift', { table: 'VOCAL', morph: 0.1, menv: 0.6, mdec: 4, mlfo: 0.5, mrate: 32, det: 10, spread: 0.85, cut: 4000, res: 0.15, chorus: 0.6, atk: 1.2, dec: 3, sus: 0.8, rel: 2.5, rev: 0.6, dly: 0.2 }),
+  C('DREAM', 'Sync Sweep', { table: 'SYNC', morph: 0.0, menv: 0.8, mdec: 2.5, det: 9, spread: 0.7, cut: 3500, res: 0.25, fenv: 1, fdec: 2, drive: 0.2, chorus: 0.4, atk: 0.3, dec: 2.5, sus: 0.6, rel: 1.8, rev: 0.45, dly: 0.25 }),
+  C('DREAM', 'Arp Rain', { table: 'GLASS', morph: 0.4, mlfo: 0.4, mrate: 16, det: 5, spread: 0.9, filt: 'LP12', cut: 6000, fenv: 1, fdec: 0.3, chorus: 0.45, atk: 0.002, dec: 0.6, sus: 0.2, rel: 0.7, rev: 0.5, dly: 0.35, feel: 'ARP', arp: 'UP-DN', arate: 0, aoct: 3, agate: 0.7 }),
+);
 
 for (const pr of FACTORY) if (pr.p.length !== NPARAMS[pr.type]) throw new Error(`bad preset ${pr.name}`);
 

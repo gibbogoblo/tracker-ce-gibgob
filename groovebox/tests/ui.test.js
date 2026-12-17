@@ -75,7 +75,7 @@ await shot('home-empty');
 // ---------- empty square -> machine picker -> drum machine
 await page.tap('.clip:nth-child(1)');
 await page.waitForSelector('.mcard');
-assert.equal(await page.locator('.mcard').count(), 2);
+assert.equal(await page.locator('.mcard').count(), 4);
 await layoutOK('picker');
 await shot('picker');
 await page.tap('.mcard.th-drum .mcat:has-text("Kicks")');
@@ -223,6 +223,118 @@ assert.ok(await F(() => window.__sent.some((m) => m.t === 'mutes' && m.mutes[0] 
 await page.tap('.strip:nth-child(2) .btn:has-text("S")');
 await page.tap('#mixBack');
 
+// ---------- RAZOR break chopper
+await page.tap('.clip:nth-child(3)');
+await page.tap('.mcard.th-razor .mcat:has-text("Jungle")');
+assert.ok(await F(() => document.querySelector('#machine').classList.contains('th-razor')), 'razor theme');
+await page.waitForFunction(() => window.__fizz.P.tracks[2].slices.length >= 16, null, { timeout: 8000 });
+let rz = await F(() => { const t = window.__fizz.P.tracks[2]; return { type: t.type, smp: t.smp, n: t.slices.length, on: t.steps.filter((s) => s.on).length, len: t.length, bars: t.chop.bars }; });
+assert.equal(rz.type, 2);
+assert.ok(rz.on > 16 && rz.len === 64, 'programmed 4 bars');
+await page.waitForFunction(() => window.__sent.some((m) => m.t === 'sample' && m.i === 2 && m.L && m.L.length > 1000));
+assert.ok(await F(() => document.querySelector('.tab.chops.on') !== null), 'opens on CHOPS');
+await page.waitForTimeout(100);
+await layoutOK('razor chops');
+await shot('razor-chops');
+await page.evaluate(() => { window.__sent.length = 0; });
+const wv = await box('#panel .wave canvas');
+await page.mouse.click(wv.x + wv.w * 0.3, wv.y);
+assert.ok(await F(() => window.__sent.some((m) => m.t === 'preview' && m.i === 2 && m.sl > 0)), 'tap waveform auditions a slice');
+const n0 = rz.n;
+await drag('#panel .tile:nth-child(3)', -120); // SLICES down
+await page.waitForTimeout(100);
+assert.ok(await F(() => window.__fizz.P.tracks[2].slices.length) < n0, 're-chop with fewer slices');
+assert.ok(await F(() => window.__sent.some((m) => m.t === 'slices' && m.i === 2)), 'slices sent');
+await page.tap('#panel .btn:has-text("ROLE")');
+await page.tap('.tab.gen');
+await layoutOK('razor gen');
+for (const b of ['SHUFFLE', 'FX', 'CLEAN', 'BREAK']) await page.tap(`#panel .btn:has-text("${b}")`);
+await shot('razor-gen');
+// a step: SLICE + PITCH / REVERSE / DELAY locks
+const firstOn = await F(() => window.__fizz.P.tracks[2].steps.findIndex((s) => s.on));
+await hold(`#grid .cell:nth-child(${(firstOn % 16) + 1})`, 600);
+assert.ok(await page.isVisible('#panel .tile:has-text("SLICE")'), 'slice tile on the step');
+await layoutOK('razor step');
+await shot('razor-step');
+await page.evaluate(() => window.fizzBack());
+// load a break from the phone (generated WAV: 2 bars of clicks at 100 BPM)
+{
+  const sr = 22050, secs = 4.8, n = Math.round(sr * secs);
+  const pcm = new Int16Array(n);
+  for (let k = 0; k < 32; k++) {
+    const at = Math.round((k * n) / 32), kick = k % 8 === 0, snare = k % 8 === 4;
+    for (let i = 0; i < 4000 && at + i < n; i++) {
+      const e = Math.exp(-i / (kick ? 1500 : 500));
+      pcm[at + i] += Math.round((kick ? Math.sin(i * 0.02) : (Math.random() * 2 - 1) * (snare ? 1 : 0.25)) * e * 12000);
+    }
+  }
+  const buf = Buffer.alloc(44 + n * 2);
+  buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write('WAVE', 8); buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(sr, 24); buf.writeUInt32LE(sr * 2, 28);
+  buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write('data', 36); buf.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) buf.writeInt16LE(pcm[i], 44 + i * 2);
+  const f = path.join(process.env.TMPDIR || '/tmp', 'fizz-test-break.wav');
+  fs.writeFileSync(f, buf);
+  await page.tap('.tab:has-text("CHOPS")');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.tap('#panel .btn:has-text("LOAD")')]);
+  await chooser.setFiles(f);
+  await page.waitForFunction(() => { const t = window.__fizz.P.tracks[2]; return t.smp && t.smp.id.startsWith('u:'); }, null, { timeout: 8000 }).catch(async (e) => { console.log('TOAST', await F(() => document.querySelector('#toast').textContent), errors); throw e; });
+  rz = await F(() => { const t = window.__fizz.P.tracks[2]; return { name: t.smp.name, bars: t.chop.bars, bpm: t.chop.bpm, n: t.slices.length }; });
+  assert.equal(rz.name, 'fizz-test-break');
+  assert.ok(rz.bars === 2 && Math.abs(rz.bpm - 100) < 1, `loaded break analysed ${JSON.stringify(rz)}`);
+  await shot('razor-loaded');
+}
+await page.evaluate(() => window.fizzBack());
+
+// ---------- CANOPY chord machine
+await page.tap('.clip:nth-child(4)');
+await page.tap('.mcard.th-canopy .mcat:has-text("Pads")');
+assert.ok(await F(() => document.querySelector('#machine').classList.contains('th-canopy')), 'canopy theme');
+assert.ok(await page.isVisible('#pads'), 'pads view');
+assert.equal(await page.locator('#pads .pad').count(), 12);
+assert.ok(await F(() => document.querySelector('.tab.chops.on').textContent === 'CHORD'), 'opens on CHORD');
+await layoutOK('canopy pads');
+await shot('canopy');
+await page.evaluate(() => { window.__sent.length = 0; });
+await hold('#pads .pad:nth-child(3)', 300);
+let sent = await F(() => window.__sent.filter((m) => m.t === 'chordOn' || m.t === 'chordOff'));
+assert.equal(sent[0].t, 'chordOn'); assert.ok(sent[0].notes.length >= 4, 'at least 4 voices');
+assert.equal(sent[sent.length - 1].t, 'chordOff');
+assert.equal(await F(() => window.__fizz.P.tracks[3].pad), 2, 'pressed pad is the one edited');
+const v0 = sent[0].notes.length;
+await drag('#panel .tile:nth-child(5)', 120); // THICKEN up
+const v1 = await F(() => window.__sent.filter((m) => m.t === 'chords').pop().chords[2].n.length);
+assert.ok(v1 > v0, `thicken adds voices ${v0} -> ${v1}`);
+await page.tap('#panel .btn:has-text("LIST")');
+assert.ok(await page.locator('.clist .btn').count() >= 3, 'chord list');
+await layoutOK('chord list');
+await shot('canopy-list');
+await page.tap('#sheet .chips .btn:has-text("J-6")');
+await page.tap('.clist .btn:nth-child(5)');
+assert.ok(await page.isHidden('#overlay'));
+assert.equal(await F(() => window.__fizz.P.tracks[3].pads[0].j6), 4, 'J-6 set 5 on the pads');
+// record while playing
+await page.tap('#machine .playbtn');
+await page.tap('#recBtn');
+await page.waitForTimeout(400);
+await hold('#pads .pad:nth-child(7)', 500);
+await page.waitForTimeout(300);
+assert.ok(await F(() => window.__fizz.P.tracks[3].steps.some((s) => s.on && s.ch === 6 && s.len >= 1)), 'recorded a held chord');
+await page.tap('#recBtn');
+await page.tap('#machine .playbtn');
+await page.tap('#padsBtn');
+assert.ok(await page.isVisible('#grid') && await page.isHidden('#pads'), 'steps view');
+await layoutOK('canopy steps');
+await shot('canopy-steps');
+await page.tap('.tab:has-text("FEEL")');
+assert.equal(await page.locator('#panel .tile').count(), 9);
+await layoutOK('canopy feel');
+await page.tap('.tab:has-text("WAVE")');
+await shot('canopy-wave');
+await page.tap('#padsBtn');
+await page.evaluate(() => window.fizzBack());
+await shot('home-4machines');
+
 // ---------- new empty project + ✨ sets up a starter kit
 await page.tap('#menu');
 await page.tap('#sheet .btn:has-text("New empty")');
@@ -234,7 +346,7 @@ await shot('home-groove');
 await page.tap('#home .undo');
 assert.equal(await page.locator('.clip.empty').count(), 16, 'undo groove');
 await page.tap('#home .undo');
-assert.equal(await F(() => window.__fizz.P.tracks.filter((t) => t.used).length), 2, 'undo new project');
+assert.equal(await F(() => window.__fizz.P.tracks.filter((t) => t.used).length), 4, 'undo new project');
 
 // evolve at loop ends runs without errors
 await page.evaluate(() => { window.__fizz.P.tracks.forEach((t) => (t.gen.mutate = 1)); });

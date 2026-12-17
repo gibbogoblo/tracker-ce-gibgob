@@ -1,17 +1,27 @@
 // FizzBox: views (home clips + punch FX, machine pages, mixer), state handling and engine bridge.
 import {
-  DRUM, FM, NTRACKS, MAXSTEPS, PARAMS, PAGES, SPEEDS, SPEED_LABELS, DELAY_LABELS, MASTER_DEFAULTS,
-  P_VOL, P_PAN, enumIndex, enumValue,
+  DRUM, FM, BREAK, CHORD, NTRACKS, MAXSTEPS, PARAMS, PAGES, SPEEDS, SPEED_LABELS, DELAY_LABELS, MASTER_DEFAULTS,
+  P_VOL, P_PAN, P_DLY, enumIndex, enumValue, BRK_PITCH, BRK_REV, BRK_COMB,
 } from './params.js';
-import { FACTORY, DRUM_CATS, FM_CATS, DRUM_CAT_LABEL, FM_CAT_LABEL, presetsFor } from './presets.js';
+import {
+  FACTORY, DRUM_CATS, FM_CATS, DRUM_CAT_LABEL, FM_CAT_LABEL, BREAK_CATS, BREAK_CAT_LABEL, CHORD_CATS, CHORD_CAT_LABEL, presetsFor,
+} from './presets.js';
 import {
   GEN_DEFS, SCALES, NOTE_NAMES, genDrumRhythm, genFM, euclid, mutate, diceSound, refreshNotes, degToNote, noteName,
-  scaleOf, defaultMask, pick,
+  scaleOf, defaultMask, pick, genBreak, genChordSteps,
 } from './gen.js';
+import { CHANGES } from './breakgen.js';
 import {
-  newProject, newStep, newTrack, applyCatGen, cleanTrack, trackMsg, stepMsg, STARTER,
+  newProject, newStep, newTrack, applyCatGen, cleanTrack, trackMsg, stepMsg, STARTER, chordsMsg, slicesMsg, padMsg,
   loadAutosave, saveAutosave, listProjects, saveProjectAs, loadProject, deleteProject, loadUserPresets, saveUserPresets,
 } from './state.js';
+import {
+  BUILTIN, SLICE_COUNTS, BARS_OPTS, CHOP_MODES, defaultChop, prepare, chop, peaks, synthBreak, storeSample, loadSample,
+} from './breaks.js';
+import {
+  POOL, VOICINGS, THICKEN, NPADS, PC, noteLabel, padNotes, padName, typeLabel, LIST_STYLES, LIST_TOTAL, PROGRESSIONS,
+  listRow, listPads,
+} from './chords.js';
 import { Tile } from './tile.js';
 import { PunchPads } from './punch.js';
 
@@ -35,7 +45,10 @@ const escapeHTML = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&l
 const MACHINES = [
   { type: DRUM, brand: 'PULSE', model: 'DR-8', blurb: 'Analog-style drum voice', cats: DRUM_CATS, label: DRUM_CAT_LABEL, theme: 'th-drum' },
   { type: FM, brand: 'GRIT', model: 'FM-3', blurb: '3-op FM · fold · dirt · 3 LFOs', cats: FM_CATS, label: FM_CAT_LABEL, theme: 'th-fm' },
+  { type: BREAK, brand: 'RAZOR', model: 'BR-1', blurb: 'Break chopper · auto-slice · jungle brain', cats: BREAK_CATS, label: BREAK_CAT_LABEL, theme: 'th-razor' },
+  { type: CHORD, brand: 'CANOPY', model: 'CH-12', blurb: 'Wavetable chords · 12 pads · J-6 sets', cats: CHORD_CATS, label: CHORD_CAT_LABEL, theme: 'th-canopy' },
 ];
+const THEMES = MACHINES.map((m) => m.theme);
 
 // ---------------------------------------------------------------- state
 let P = loadAutosave() || newProject(false);
@@ -52,6 +65,7 @@ let clip = null;
 let stepClip = null;
 const undoStack = [];
 const playPos = new Int16Array(NTRACKS).fill(-1);
+const posTime = new Float64Array(NTRACKS); // audio time of each track's last step
 const flashAt = new Float64Array(NTRACKS);
 const T = () => P.tracks[cur];
 
@@ -73,6 +87,7 @@ async function initAudio() {
     eng.node = node;
     eng.an = an;
     eng.ready = true;
+    sentSmp.fill(null);
     sendProject();
     if (playing) post({ t: 'play' });
   } catch (err) {
@@ -88,7 +103,9 @@ document.addEventListener('pointerdown', resumeAudio, true);
 
 const anySolo = () => P.tracks.some((t) => t.used && t.solo);
 const effMute = (i) => { const t = P.tracks[i]; return !t.used || t.mute || (anySolo() && !t.solo); };
-const syncTrack = (i) => post({ t: 'track', i, track: trackMsg(P.tracks[i], effMute(i)) });
+const syncTrack = (i) => { post({ t: 'track', i, track: trackMsg(P.tracks[i], effMute(i)) }); syncSample(i); };
+const syncChords = (i) => post({ t: 'chords', i, chords: chordsMsg(P.tracks[i]) });
+const syncSlices = (i) => { const t = P.tracks[i]; post({ t: 'slices', i, slices: slicesMsg(t), obpm: t.chop.bpm }); };
 const syncStep = (i, s) => post({ t: 'step', i, s, step: stepMsg(P.tracks[i].steps[s]) });
 const syncParam = (i, p) => post({ t: 'param', i, p, v: P.tracks[i].params[p] });
 const syncMeta = (i) => {
@@ -99,6 +116,37 @@ const syncMutes = () => post({ t: 'mutes', mutes: P.tracks.map((_, i) => effMute
 const syncTransport = () => post({ t: 'transport', bpm: P.bpm, swing: P.swing, master: P.master });
 function sendProject() {
   post({ t: 'project', bpm: P.bpm, swing: P.swing, master: P.master, tracks: P.tracks.map((t, i) => trackMsg(t, effMute(i))) });
+  for (let i = 0; i < NTRACKS; i++) syncSample(i);
+}
+
+// ---------------------------------------------------------------- RAZOR samples
+// Built-in breaks are synthesised on demand; loaded ones live in IndexedDB. The engine gets each track's
+// sample once (sentSmp remembers which one it holds).
+const smpCache = new Map();
+const sentSmp = new Array(NTRACKS).fill(null);
+async function getSample(id) {
+  if (smpCache.has(id)) return smpCache.get(id);
+  let s = null;
+  if (id.startsWith('b:')) {
+    const k = +id.slice(2);
+    if (BUILTIN[k]) { const b = synthBreak(k); s = { L: b.L, R: b.R, sr: b.sr, name: BUILTIN[k].name }; }
+  } else {
+    try { s = await loadSample(id); } catch { s = null; }
+  }
+  if (s) smpCache.set(id, s);
+  return s;
+}
+async function syncSample(i) {
+  const t = P.tracks[i];
+  const want = t.type === BREAK && t.smp ? t.smp.id : null;
+  if (sentSmp[i] === want || !eng.ready) return;
+  sentSmp[i] = want;
+  if (!want) { post({ t: 'sample', i, L: null }); return; }
+  const s = await getSample(want);
+  if (sentSmp[i] !== want) return;
+  if (!s) { sentSmp[i] = null; toast(`Break “${t.smp.name}” is not on this phone any more`, 2600); return; }
+  post({ t: 'sample', i, L: s.L, R: s.R === s.L ? null : s.R, sr: s.sr });
+  if (view === 'machine' && i === cur && tab === 'chops') drawWave();
 }
 
 let meterPeak = 0;
@@ -138,8 +186,11 @@ function preview(i = cur, s = -1) {
   const t = P.tracks[i];
   const st = s >= 0 ? t.steps[s] : null;
   const note = st ? st.note : degToNote(t.gen, 0);
-  post({ t: 'preview', i, note, vel: st ? Math.max(0.5, st.vel) : 0.9, locks: st ? st.locks : null });
+  const sl = st ? st.sl : t.type === BREAK ? auditSlice : 0;
+  const ch = st ? st.ch : t.pad || 0;
+  post({ t: 'preview', i, note, vel: st ? Math.max(0.5, st.vel) : 0.9, locks: st ? st.locks : null, sl, ch });
   flashAt[i] = performance.now();
+  if (t.type === CHORD && i === cur) lightPad(ch);
 }
 
 // ---------------------------------------------------------------- persistence / undo
@@ -272,6 +323,8 @@ function renderClips() {
     cl.toggle('empty', !t.used);
     cl.toggle('drum', t.used && t.type === DRUM);
     cl.toggle('fm', t.used && t.type === FM);
+    cl.toggle('brk', t.used && t.type === BREAK);
+    cl.toggle('chd', t.used && t.type === CHORD);
     cl.toggle('muted', t.used && effMute(i));
     cl.toggle('solo', t.used && t.solo);
     c.mk.textContent = t.used ? MACHINES[t.type].brand : '';
@@ -350,7 +403,7 @@ function openPicker(i, change = false) {
       card.append(top, cats);
       wrap.append(card);
     }
-    sheet.append(wrap, h('div', 'hint', 'Pick a sound type: you get a random sound of that kind and a fresh pattern. Browse more sounds with ‹ › on the machine.'));
+    sheet.append(wrap, h('div', 'hint', 'Pick a sound type: you get a sound of that kind and a fresh pattern.'));
   });
 }
 
@@ -363,32 +416,51 @@ function createTrack(i, type, cat, keepPattern) {
   t.cat = pr.cat; t.preset = pr.name; t.params = pr.p.slice();
   t.mask = defaultMask(type);
   t.color = old.color;
-  if (type === FM) {
+  if (type !== DRUM) {
     applyCatGen(t);
-    // play in the same key as the other synths
-    const other = P.tracks.find((x, k) => k !== i && x.used && x.type === FM);
+    // play in the same key as the other melodic tracks
+    const other = P.tracks.find((x, k) => k !== i && x.used && (x.type === FM || x.type === CHORD || x.type === BREAK));
     if (other) { t.gen.root = other.gen.root; t.gen.scale = other.gen.scale; }
   }
-  if (keepPattern && old.used) {
+  if (type === CHORD) {
+    // pads in the project's key: a J-6 set or a voice-led progression
+    const key = enumIndex(t.gen.root, 12);
+    const minorish = [1, 2, 3, 7, 9, 10].includes(enumIndex(t.gen.scale, SCALES.length));
+    applyList(t, minorish ? PROGRESSIONS.length + 12 : 0, key);
+  }
+  const simple = (x) => x === DRUM || x === FM;
+  if (keepPattern && old.used && (old.type === type || (simple(old.type) && simple(type)))) {
+    // same pattern, new machine
     t.steps = old.steps; t.length = old.length; t.speed = old.speed;
     t.mute = old.mute; t.solo = old.solo;
     if (type === DRUM) t.choke = old.choke;
+    if (type === BREAK && old.type === BREAK) { t.smp = old.smp; t.chop = old.chop; t.slices = old.slices; t.gen = old.gen; }
+    if (type === CHORD && old.type === CHORD) { t.pads = old.pads; t.pad = old.pad; t.gen = old.gen; }
     refreshNotes(t);
-  } else if (type === DRUM) genDrumRhythm(t);
-  else genFM(t, 'all');
+  } else {
+    if (keepPattern && old.used) { t.mute = old.mute; t.solo = old.solo; }
+    if (type === DRUM) genDrumRhythm(t);
+    else if (type === FM) genFM(t, 'all');
+    else if (type === CHORD) genChordSteps(t);
+    // BREAK: programmed once its break is loaded and chopped (below)
+  }
   if (type === DRUM && (cat === 'HAT' || cat === 'OHAT')) {
     // open and closed hats cut each other off
     const partner = P.tracks.find((x, k) => k !== i && x.used && x.type === DRUM && (x.cat === 'HAT' || x.cat === 'OHAT') && x.cat !== cat);
     if (partner) { if (!partner.choke) { partner.choke = 1; syncMeta(P.tracks.indexOf(partner)); } t.choke = partner.choke; }
   }
   P.tracks[i] = t;
-  syncTrack(i);
+  tab = type === BREAK ? 'chops' : type === CHORD ? 'chord' : 0;
+  page = 0;
+  if (type === BREAK && !t.smp) {
+    // start with the built-in break that suits the sound, chopped and programmed
+    useBreak(i, `b:${pr.brk ?? 0}`, BUILTIN[pr.brk ?? 0].name, false).then(() => { if (!playing) preview(i, -1); });
+    syncTrack(i);
+  } else syncTrack(i);
   syncMutes();
   dirty();
-  tab = 0;
-  page = 0;
   openMachine(i);
-  if (!playing) preview(i);
+  if (!playing && type !== BREAK) preview(i);
 }
 
 function ejectTrack() {
@@ -412,6 +484,7 @@ function openMachine(i) {
   const t = T();
   page = playing && follow && playPos[i] >= 0 ? Math.floor(playPos[i] / 16) : 0;
   if (typeof tab === 'number' && tab >= PAGES[t.type].length) tab = 0;
+  if ((tab === 'chops' && t.type !== BREAK) || (tab === 'chord' && t.type !== CHORD)) tab = 0;
   showView('machine');
 }
 $('#mBack').addEventListener('click', () => showView('home'));
@@ -433,13 +506,25 @@ function renderMachineHead() {
   const t = T();
   const m = MACHINES[t.type];
   const root = $('#machine');
-  root.classList.remove('th-drum', 'th-fm');
+  root.classList.remove(...THEMES);
   root.classList.add(m.theme);
+  root.classList.toggle('padsview', t.type === CHORD && padsView);
   root.style.setProperty('--tc', t.color);
   $('#mBrand').textContent = m.brand;
   $('#mModel').textContent = m.model;
   $('#mTrack').textContent = String(cur + 1);
-  $('#scrCat').textContent = `${m.label[t.cat] || t.cat} · ${t.type === FM ? keyName(t) : `${t.length} STEPS`}`;
+  $('#scrCat').textContent = `${m.label[t.cat] || t.cat} · ${t.type === FM ? keyName(t)
+    : t.type === BREAK ? (t.smp ? `${t.smp.name} · ${Math.round(t.chop.bpm)} BPM` : 'NO BREAK')
+      : t.type === CHORD ? `PAD ${t.pad + 1} ${padName(t.pads[t.pad])}` : `${t.length} STEPS`}`;
+  $('#freeze').hidden = t.type === CHORD && padsView;
+  $('#follow').hidden = t.type === CHORD;
+  $('#padsBtn').hidden = t.type !== CHORD;
+  $('#recBtn').hidden = t.type !== CHORD;
+  $('#padsBtn').textContent = padsView ? '▦ STEPS' : '◉ PADS';
+  $('#recBtn').classList.toggle('rec', rec);
+  $('#grid').hidden = t.type === CHORD && padsView;
+  $('#pads').hidden = !(t.type === CHORD && padsView);
+  if (t.type === CHORD) renderPads();
   $('#scrName').textContent = t.preset;
   scrIdle();
 }
@@ -474,7 +559,7 @@ for (let c = 0; c < 16; c++) {
 
 function renderGrid() {
   const t = T();
-  const isFM = t.type === FM;
+  const isFM = t.type === FM, isBrk = t.type === BREAK, isChd = t.type === CHORD;
   const top = scaleOf(t.gen).length * (enumIndex(t.gen.range, 3) + 1);
   grid.classList.toggle('fm', isFM);
   for (let c = 0; c < 16; c++) {
@@ -491,8 +576,12 @@ function renderGrid() {
     cl.toggle('slide', isFM && s.on && !!s.slide);
     cl.toggle('sel', idx === selStep);
     ce.el.style.setProperty('--v', String(0.3 + 0.7 * s.vel));
-    ce.nt.textContent = isFM && s.on ? noteName(s.note) : '';
-    ce.rt.textContent = s.on ? (s.rat > 1 ? `×${s.rat}` : '') + (s.prob < 1 ? ` ${Math.round(s.prob * 100)}%` : '') : '';
+    ce.nt.textContent = !s.on ? '' : isFM ? noteName(s.note) : isBrk ? sliceTag(t, s) : isChd ? `${s.ch + 1} ${padName(t.pads[s.ch])}` : '';
+    if (isBrk) ce.el.style.setProperty('--rc', s.on ? ROLE_COLOR[sliceRole(t, s)] : 'transparent');
+    else ce.el.style.removeProperty('--rc');
+    cl.toggle('fxl', isBrk && s.on && !!s.locks && (s.locks[BRK_REV] >= 0.5 || s.locks[BRK_PITCH] !== undefined || s.locks[BRK_COMB] > 0.01));
+    ce.rt.textContent = s.on ? (s.rat > 1 ? `×${s.rat}` : '') + (s.prob < 1 ? ` ${Math.round(s.prob * 100)}%` : '')
+      + (isBrk && s.locks ? fxTag(s.locks) : '') + (isChd && s.len >= 1 ? ` ${+s.len.toFixed(2)}st` : '') : '';
     ce.ix.textContent = String(idx + 1);
     if (isFM && s.on) {
       const y = 1 - Math.max(0, Math.min(1, s.deg / Math.max(1, top)));
@@ -568,11 +657,22 @@ function applyPaint(idx, on) {
   if (freezeMode) s.frz = on ? 1 : 0;
   else {
     s.on = on ? 1 : 0;
-    if (on && t.type === FM) s.note = degToNote(t.gen, s.deg);
+    if (on) newHitDefaults(t, s, idx);
     syncStep(cur, idx);
   }
   renderGrid();
   dirty();
+}
+// a freshly switched-on step on RAZOR plays the slice that sat there in the break; on CANOPY the current pad
+function newHitDefaults(t, s, idx) {
+  if (t.type === FM) s.note = degToNote(t.gen, s.deg);
+  else if (t.type === BREAK && t.slices.length) {
+    const loop = Math.max(1, Math.round(t.chop.bars * 16));
+    const want = idx % loop;
+    let best = 0, bd = 1e9;
+    t.slices.forEach((x, k) => { const d = Math.abs(x.pos - want); if (d < bd) { bd = d; best = k; } });
+    s.sl = best;
+  } else if (t.type === CHORD) { s.ch = t.pad || 0; if (s.len < 0.5) s.len = 2; }
 }
 function tapStep(idx) {
   const t = T();
@@ -581,7 +681,7 @@ function tapStep(idx) {
   else {
     s.on = s.on ? 0 : 1;
     if (s.on) {
-      if (t.type === FM) s.note = degToNote(t.gen, s.deg);
+      newHitDefaults(t, s, idx);
       if (!playing) preview(cur, idx);
     }
     syncStep(cur, idx);
@@ -594,7 +694,7 @@ function longPressStep(idx) {
   const t = T();
   if (selStep === idx) { selStep = -1; if (tab === 'step') tab = 0; renderMachine(); return; }
   const s = t.steps[idx];
-  if (!s.on && !freezeMode) { s.on = 1; if (t.type === FM) s.note = degToNote(t.gen, s.deg); syncStep(cur, idx); }
+  if (!s.on && !freezeMode) { s.on = 1; newHitDefaults(t, s, idx); syncStep(cur, idx); }
   selStep = idx;
   if (typeof tab !== 'number') tab = 'step';
   if (navigator.vibrate) navigator.vibrate(12);
@@ -676,6 +776,8 @@ function renderTabs() {
     tabs.appendChild(b);
   };
   if (selStep >= 0) add(`STEP ${selStep + 1}`, 'step', 'step');
+  if (t.type === BREAK) add('CHOPS', 'chops', 'chops');
+  if (t.type === CHORD) add('CHORD', 'chord', 'chops');
   PAGES[t.type].forEach((pg, i) => add(pg.name, i));
   add('GEN', 'gen', 'gen');
   add('TRACK', 'track');
@@ -724,7 +826,7 @@ function paramTile(k, spice = true) {
       } else { t.params[k] = def.def; syncParam(cur, k); }
       dirty();
     },
-    end: () => { if (!playing && selStep < 0 && t.type === DRUM) preview(cur); },
+    end: () => { if (!playing && selStep < 0 && (t.type === DRUM || t.type === BREAK || t.type === CHORD)) preview(cur); },
     state: () => {
       if (selStep < 0) return '';
       const l = t.steps[selStep].locks;
@@ -782,14 +884,28 @@ function renderPanel() {
   const ab = (label, fn, cls = '') => { const b = btn(label, fn, `act ${cls}`); panel.appendChild(b); return b; };
   if (typeof tab === 'number') {
     const pg = PAGES[t.type][tab];
-    panel.className = pg.cols === 5 ? 'p-lfo' : 'p-sound';
-    for (const k of pg.idx) add(paramTile(k, pg.cols !== 5));
+    panel.className = pg.cols === 5 ? 'p-lfo' : pg.cols === 3 ? 'p-feel' : 'p-sound';
+    for (const k of pg.idx) add(paramTile(k, pg.cols !== 5 && pg.cols !== 3 && !(t.type === BREAK && k === 1)));
+  } else if (tab === 'chops') {
+    renderChops(panel, add, ab);
+  } else if (tab === 'chord') {
+    renderChordTab(panel, add, ab);
   } else if (tab === 'gen') {
     panel.className = 'p-gen';
     if (t.type === DRUM) {
       ab('<b>🎲</b>BEAT', () => rollTrack(cur), 'hot');
       ab('<b>🔊</b>SOUND', () => rollSound(cur));
       ab('<b>◎</b>EUCLID', () => { pushUndo('Euclid'); euclid(t); afterGen(); toast('Euclid: drag E.HITS / E.ROT'); });
+      ab('<b>🧬</b>MUTATE', () => { pushUndo('Mutate'); const m = t.gen.mutate; t.gen.mutate = Math.max(m, 0.6); mutate(t); t.gen.mutate = m; afterGen(); });
+    } else if (t.type === BREAK) {
+      ab('<b>🎲</b>BREAK', () => rollTrack(cur), 'hot');
+      ab('<b>🔀</b>SHUFFLE', () => { pushUndo('Shuffle'); genBreak(t, 'shuffle'); afterGen(); toast('The break’s own beats, re-ordered'); });
+      ab('<b>✨</b>FX', () => { pushUndo('Roll FX'); genBreak(t, 'fx'); afterGen(); toast('New reverse / pitch / comb / delay / stutter spots'); });
+      ab('<b>🧽</b>CLEAN', () => { pushUndo('Clean'); genBreak(t, 'clean'); afterGen(); toast('Effects and rolls removed'); });
+    } else if (t.type === CHORD) {
+      ab('<b>🎲</b>RHYTHM', () => rollTrack(cur), 'hot');
+      ab('<b>📜</b>CHORDS', openChordList);
+      ab('<b>🔊</b>SOUND', () => rollSound(cur));
       ab('<b>🧬</b>MUTATE', () => { pushUndo('Mutate'); const m = t.gen.mutate; t.gen.mutate = Math.max(m, 0.6); mutate(t); t.gen.mutate = m; afterGen(); });
     } else {
       ab('<b>🎲</b>ALL', () => rollTrack(cur), 'hot');
@@ -848,6 +964,21 @@ function renderPanel() {
         (v) => { s.len = STEP_LENS[enumIndex(v, STEP_LENS.length)]; },
         (v) => `${STEP_LENS[enumIndex(v, STEP_LENS.length)]} st`, STEP_LENS.length));
       add(stepTile('SLIDE', () => enumValue(s.slide, 2), (v) => { s.slide = enumIndex(v, 2); }, (v) => (enumIndex(v, 2) ? 'ON ⌒' : 'OFF'), 2));
+    } else if (t.type === BREAK) {
+      const n = Math.max(1, t.slices.length);
+      add(stepTile('SLICE', () => enumValue(Math.min(n - 1, s.sl), n), (v) => { s.sl = enumIndex(v, n); auditSlice = s.sl; if (tab === 'step') drawWave(); },
+        (v) => { const k = enumIndex(v, n); const x = t.slices[k]; return x ? `${k + 1} ${ROLE_NAME[x.role] || ''}` : '–'; }, n));
+      add(paramTile(BRK_PITCH, false));
+      add(paramTile(BRK_REV, false));
+      add(paramTile(P_DLY, false));
+    } else if (t.type === CHORD) {
+      add(stepTile('CHORD', () => enumValue(s.ch, NPADS), (v) => { s.ch = enumIndex(v, NPADS); },
+        (v) => { const k = enumIndex(v, NPADS); return `${k + 1} ${padName(t.pads[k])}`; }, NPADS));
+      add(stepTile('GATE', () => enumValue(nearestIdx(STEP_LENS, s.len), STEP_LENS.length),
+        (v) => { s.len = STEP_LENS[enumIndex(v, STEP_LENS.length)]; },
+        (v) => `${STEP_LENS[enumIndex(v, STEP_LENS.length)]} st`, STEP_LENS.length));
+      add(paramTile(1, false));
+      add(paramTile(9, false));
     } else {
       const tl = add(paramTile(0));
       tl.lb.textContent = 'PITCH';
@@ -872,6 +1003,7 @@ function pasteStep() {
   Object.assign(s, src, { frz: s.frz });
   if (s.locks) for (const k in s.locks) if (+k >= PARAMS[t.type].length) delete s.locks[k];
   s.note = t.type === FM ? degToNote(t.gen, s.deg) : s.note;
+  if (t.type === BREAK && t.slices.length) s.sl = Math.min(s.sl, t.slices.length - 1);
   syncStep(cur, selStep); renderGrid(); renderPanel(); dirty();
 }
 function moveSel(d) {
@@ -903,9 +1035,12 @@ function rollTrack(i) {
   const t = P.tracks[i];
   const prev = cur;
   cur = i;
-  pushUndo(t.type === DRUM ? 'Roll beat' : 'Roll melody');
+  pushUndo(t.type === DRUM || t.type === BREAK ? 'Roll beat' : t.type === CHORD ? 'Roll chords' : 'Roll melody');
   cur = prev;
-  if (t.type === DRUM) genDrumRhythm(t); else genFM(t, 'all');
+  if (t.type === DRUM) genDrumRhythm(t);
+  else if (t.type === BREAK) { if (!genBreak(t, 'all')) { toast('Load a break first (CHOPS)'); return; } }
+  else if (t.type === CHORD) genChordSteps(t);
+  else genFM(t, 'all');
   syncTrack(i);
   clipDirty[i] = 1;
   if (i === cur && view === 'machine') { renderGrid(); renderMinimap(); refreshTiles(); }
@@ -933,6 +1068,7 @@ function loadPreset(pr) {
   t.preset = pr.name;
   t.params = pr.p.slice();
   if (t.type === FM && catChanged) { applyCatGen(t); refreshNotes(t); }
+  if (t.type === BREAK && catChanged) { const k = t.gen.root; applyCatGen(t); t.gen.root = k; }
   syncTrack(cur);
   if (!playing) preview(cur);
   renderClips();
@@ -1016,6 +1152,17 @@ function newGroove() {
         if (pr) { t.params = pr.p.slice(); t.preset = pr.name; }
       }
       genDrumRhythm(t);
+    } else if (t.type === BREAK) {
+      t.gen.root = root;
+      genBreak(t, 'all');
+    } else if (t.type === CHORD) {
+      t.gen.root = root;
+      t.gen.scale = scale;
+      const minorish = [1, 2, 3, 7, 9, 10].includes(enumIndex(scale, SCALES.length));
+      // a fresh harmony in the new key: a progression or a J-6 set of the right colour
+      const sets = minorish ? [PROGRESSIONS.length + 12, 3, 5, PROGRESSIONS.length + Math.floor(Math.random() * 100)] : [0, 1, 2, 9, 10, 11, 13, 14, 15];
+      applyList(t, pick(sets), enumIndex(root, 12));
+      genChordSteps(t);
     } else {
       t.gen.root = root;
       t.gen.scale = scale;
@@ -1180,9 +1327,479 @@ function openHelp() {
 <p><b>GEN tab:</b> DENSITY, CHANCE, key and SCALE shape what the dice make. <b>SPICE</b> varies controls marked with the small 🎲 on every step. <b>EVOLVE</b> mutates the pattern a little every loop.</p>
 <p><b>❄ FREEZE:</b> tap steps in freeze mode to protect them from dice and evolve.</p>
 <p><b>TRACK tab:</b> LENGTH up to 128 steps (pages in the strip above the steps), SPEED for polyrhythms, CHOKE groups, shift, double, copy/paste, change or remove the machine.</p>
+<p><b>RAZOR break chopper:</b> CHOPS shows the break, its slices coloured by what they are (red kick, yellow snare, dark yellow ghost, blue hat). <b>📂 LOAD</b> any loop from the phone or pick a <b>🥁</b> built-in one: RAZOR finds the hits, guesses bars and tempo and programs a beat. Tap the waveform to hear a slice; with a step held, the tapped slice goes on that step. <b>⟳ ROLE</b> fixes a slice the analysis got wrong. MODE GRID cuts even slices, HITS cuts at every hit.</p>
+<p><b>RAZOR GEN:</b> STYLE (jungle, drum &amp; bass, breakcore, halftime, original) decides the groove; EDITS how far it strays from the original break; FX how often reversed, pitched-down, comb, delay, stutter and tape-stop hits appear. <b>🔀</b> re-orders the break's own beats, <b>✨</b> re-rolls just the effects, <b>🧽</b> removes them. Lock PITCH, REVERSE, COMB etc. on any step like any other control.</p>
+<p><b>CANOPY chord machine:</b> 12 pads, each a chord of at least four voices (THICKEN adds more). Play them live; <b>● REC</b> while playing drops what you play on the nearest step (hold = longer chord); when stopped it writes step by step. The CHORD tab edits the last pad you touched; <b>📜 LIST</b> loads the 100 J-6 sets or voice-led progressions in any key. <b>▦ STEPS</b> shows the sequence.</p>
+<p><b>CANOPY sound:</b> a wavetable synth: MORPH sweeps smoothly through 8 waves of the TABLE, with its own envelope and LFO. FEEL plays chords at once, strummed, arpeggiated or humanised.</p>
 <p><b>MIX:</b> levels, pans, mute/solo, swing and the master delay, reverb and drive.</p>`;
     sheet.append(d);
   });
+}
+
+// ================================================================ RAZOR: chops, break loading
+const ROLE_COLOR = { K: '#ff5a36', S: '#ffd400', G: '#b89a2a', H: '#36d6ff', O: '#9aa0a6' };
+const ROLE_NAME = { K: 'KICK', S: 'SNARE', G: 'GHOST', H: 'HAT', O: 'OTHER' };
+const ROLE_CYCLE = ['K', 'S', 'G', 'H', 'O'];
+let auditSlice = 0;
+const sliceRole = (t, s) => (t.slices[s.sl] ? t.slices[s.sl].role : 'O');
+const sliceTag = (t, s) => `${s.sl + 1}${t.slices[s.sl] ? t.slices[s.sl].role : ''}`;
+function fxTag(l) {
+  let o = '';
+  if (l[BRK_REV] >= 0.5) o += ' ◀';
+  if (l[BRK_PITCH] !== undefined) { const st = PARAMS[BREAK][BRK_PITCH].map(l[BRK_PITCH]); if (st) o += ` ${st > 0 ? '+' : ''}${st}`; }
+  if (l[3] !== undefined && PARAMS[BREAK][3].map(l[3]) < 0) o += ' ↘';
+  if (l[BRK_COMB] > 0.01) o += ' ≋';
+  if (l[P_DLY] > 0.3) o += ' ∞';
+  return o;
+}
+
+// load a break into track i, chop it and program a beat
+async function useBreak(i, id, name, undoable = true) {
+  const t = P.tracks[i];
+  if (t.type !== BREAK) return false;
+  const s = await getSample(id);
+  if (!s) { toast('Could not load that break'); return false; }
+  if (P.tracks[i] !== t) return false; // the track changed meanwhile
+  if (undoable) { const c = cur; cur = i; pushUndo('Load break'); cur = c; }
+  t.smp = { id, name };
+  t.chop = defaultChop();
+  t.slices = chop(s, t.chop);
+  auditSlice = 0;
+  genBreak(t, 'all');
+  syncTrack(i);
+  clipDirty[i] = 1;
+  if (view === 'machine' && i === cur) renderMachine();
+  dirty();
+  toast(`${name}: ${t.chop.bars} bar${t.chop.bars === 1 ? '' : 's'} · ${Math.round(t.chop.bpm)} BPM · ${t.slices.length} slices`, 2200);
+  return true;
+}
+async function rechop() {
+  const t = T();
+  if (!t.smp) return;
+  const s = await getSample(t.smp.id);
+  if (!s) return;
+  t.slices = chop(s, t.chop);
+  for (const st of t.steps) if (st.sl >= t.slices.length) st.sl %= Math.max(1, t.slices.length);
+  syncSlices(cur);
+  syncTrack(cur);
+  drawWave(); renderGrid(); renderMachineHead();
+  dirty();
+}
+let rechopQ = false;
+const rechopSoon = () => { if (rechopQ) return; rechopQ = true; requestAnimationFrame(() => { rechopQ = false; rechop(); }); };
+
+let loadTarget = 0;
+function pickFile(i) { loadTarget = i; $('#fileIn').click(); }
+$('#fileIn').addEventListener('change', async (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  toast('Reading the break…', 4000);
+  try {
+    const buf = await f.arrayBuffer();
+    const ctx = eng.ctx || new OfflineAudioContext(2, 1, 44100);
+    const ab = await ctx.decodeAudioData(buf);
+    const ch = [ab.getChannelData(0)];
+    if (ab.numberOfChannels > 1) ch.push(ab.getChannelData(1));
+    const s = prepare(ch, ab.sampleRate);
+    if (!s) { toast('That file is silent'); return; }
+    s.name = f.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Break';
+    const id = `u:${Date.now().toString(36)}`;
+    try { await storeSample(id, s); } catch { toast('Phone storage refused the break: it plays until the app closes', 3000); }
+    smpCache.set(id, s);
+    await useBreak(loadTarget, id, s.name);
+  } catch (err) {
+    console.error(err);
+    toast('Could not read that file: try WAV, MP3, OGG or FLAC', 3000);
+  }
+});
+
+function openBreaks() {
+  openSheet((sheet) => {
+    sheet.className = 'th-razor';
+    header(sheet, `RAZOR BREAKS · TRACK ${cur + 1}`);
+    const l = h('div', 'plist');
+    BUILTIN.forEach((b, k) => {
+      const id = `b:${k}`;
+      l.append(btn(`${escapeHTML(b.name)}<small>${b.bpm} BPM</small>`, () => { closeSheet(); useBreak(cur, id, b.name); },
+        T().smp && T().smp.id === id ? 'cur' : ''));
+    });
+    sheet.append(
+      btn('📂 Load a break from the phone…', () => { closeSheet(); pickFile(cur); }, 'on wide'),
+      h('div', 'hint', 'Built-in breaks are made right here, not sampled. Load any loop (WAV, MP3, OGG, FLAC): RAZOR finds the hits, guesses bars and tempo, and programs a beat. Loaded breaks stay on the phone.'),
+      l,
+    );
+  });
+}
+
+function renderChops(panel, add, ab) {
+  const t = T();
+  panel.className = 'p-chops';
+  const wrap = h('div', 'wave');
+  const cv = h('canvas');
+  wrap.append(cv);
+  panel.append(wrap);
+  cv.addEventListener('pointerdown', (e) => {
+    if (!t.slices.length) { openBreaks(); return; }
+    const r = cv.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    const s = smpCache.get(t.smp && t.smp.id);
+    const n = s ? s.L.length : 1;
+    let k = 0;
+    t.slices.forEach((sl, j) => { if (sl.s / n <= x) k = j; });
+    auditSlice = k;
+    if (selStep >= 0) { // a selected step takes the tapped slice
+      const st = t.steps[selStep];
+      st.sl = k; syncStep(cur, selStep); renderGrid(); dirty();
+    }
+    post({ t: 'preview', i: cur, sl: k, vel: 0.95, locks: selStep >= 0 ? t.steps[selStep].locks : null });
+    drawWave();
+    const sl = t.slices[k];
+    Tile.hook(`SLICE ${k + 1}`, `${ROLE_NAME[sl.role]}${selStep >= 0 ? ` → STEP ${selStep + 1}` : ''}`);
+  });
+  const ch = t.chop;
+  add(new Tile({
+    label: 'MODE', n: 2, get: () => enumValue(ch.mode, 2), def: enumValue(0, 2),
+    set: (v) => { ch.mode = enumIndex(v, 2); rechopSoon(); }, fmt: (v) => CHOP_MODES[enumIndex(v, 2)],
+  }));
+  add(new Tile({
+    label: 'SLICES', n: SLICE_COUNTS.length, get: () => enumValue(ch.n, SLICE_COUNTS.length),
+    set: (v) => { ch.n = enumIndex(v, SLICE_COUNTS.length); rechopSoon(); },
+    fmt: (v) => (ch.mode ? `${t.slices.length} hits` : String(SLICE_COUNTS[enumIndex(v, SLICE_COUNTS.length)])),
+  }));
+  add(new Tile({
+    label: 'SENS', get: () => ch.sens, def: 0.5, set: (v) => { ch.sens = v; }, end: () => rechop(),
+    fmt: (v) => `${Math.round(v * 100)}`,
+  }));
+  add(new Tile({
+    label: 'BARS', n: BARS_OPTS.length, get: () => enumValue(Math.max(0, BARS_OPTS.indexOf(ch.bars)), BARS_OPTS.length),
+    set: (v) => { ch.bars = BARS_OPTS[enumIndex(v, BARS_OPTS.length)]; rechopSoon(); },
+    fmt: (v) => { const b = BARS_OPTS[enumIndex(v, BARS_OPTS.length)]; return `${b} · ${Math.round(t.smp ? ch.bpm * (b / ch.bars) : 0)}`; },
+  }));
+  ab('<b>📂</b>LOAD', () => pickFile(cur), 'hot');
+  ab('<b>🥁</b>BREAKS', openBreaks);
+  ab('<b>▶</b>LOOP', () => { post({ t: 'preview', i: cur, sl: -1, vel: 0.95 }); });
+  ab('<b>⟳</b>ROLE', () => {
+    const sl = t.slices[auditSlice];
+    if (!sl) return;
+    pushUndo('Slice role');
+    sl.role = ROLE_CYCLE[(ROLE_CYCLE.indexOf(sl.role) + 1) % ROLE_CYCLE.length];
+    sl.on = true;
+    drawWave(); renderGrid(); dirty();
+    toast(`Slice ${auditSlice + 1} is a ${ROLE_NAME[sl.role].toLowerCase()} now: 🎲 uses it that way`);
+  });
+  requestAnimationFrame(drawWave);
+}
+
+const peakCache = new Map();
+function drawWave() {
+  const cv = $('#panel .wave canvas');
+  if (!cv) return;
+  const t = T();
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, hh = cv.clientHeight;
+  if (!w || !hh) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hh * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, hh);
+  const s = t.smp && smpCache.get(t.smp.id);
+  if (!s) {
+    g.fillStyle = '#ffd400'; g.font = '800 12px system-ui'; g.textAlign = 'center';
+    g.fillText(t.smp ? 'loading…' : 'NO BREAK · tap to pick one', w / 2, hh / 2 + 4);
+    return;
+  }
+  const key = `${t.smp.id}:${Math.round(w)}`;
+  let pk = peakCache.get(key);
+  if (!pk) { pk = peaks(s.L, Math.round(w)); peakCache.set(key, pk); }
+  const n = s.L.length;
+  // selected slice band
+  const sel = t.slices[auditSlice];
+  if (sel) { g.fillStyle = 'rgba(255, 212, 0, .16)'; g.fillRect((sel.s / n) * w, 0, ((sel.e - sel.s) / n) * w, hh); }
+  g.fillStyle = '#d8d2b8';
+  const mid = hh / 2;
+  for (let x = 0; x < pk.length / 2; x++) {
+    const a = pk[x * 2], b = pk[x * 2 + 1];
+    g.fillRect(x, mid - b * mid * 0.95, 1, Math.max(1, (b - a) * mid * 0.95));
+  }
+  // slice markers, coloured by role
+  t.slices.forEach((sl, k) => {
+    const x = Math.round((sl.s / n) * w) + 0.5;
+    g.fillStyle = ROLE_COLOR[sl.role];
+    g.globalAlpha = sl.on ? 1 : 0.4;
+    g.fillRect(x, 0, k === auditSlice ? 2 : 1, hh);
+    g.fillRect(x, 0, 7, 7);
+    g.globalAlpha = 1;
+  });
+  // bar lines
+  g.fillStyle = 'rgba(255,255,255,.25)';
+  const bars = t.chop.bars;
+  for (let b = 1; b < bars; b++) g.fillRect(Math.round((b / bars) * w), hh - 6, 1, 6);
+}
+
+// ================================================================ CANOPY: pads, chord editing, recording
+let padsView = true;
+let rec = false;
+let recCursor = 0;
+const padEls = [];
+const padsEl = $('#pads');
+for (let k = 0; k < NPADS; k++) {
+  const e = h('div', 'pad');
+  e.innerHTML = `<span class="pn">${k + 1}</span><b></b><small></small><i></i>`;
+  e.dataset.k = String(k);
+  padEls.push(e);
+  padsEl.append(e);
+}
+function renderPads() {
+  const t = T();
+  if (t.type !== CHORD) return;
+  padEls.forEach((e, k) => {
+    const pd = t.pads[k];
+    e.children[1].textContent = padName(pd);
+    const n = padNotes(pd);
+    e.children[2].textContent = `${n.length} voices · ${noteLabel(n[0])}`;
+    e.classList.toggle('sel', k === t.pad);
+    e.classList.toggle('j6', pd.j6 >= 0);
+  });
+}
+const padLit = new Float64Array(NPADS);
+function lightPad(k) {
+  if (k < 0 || k >= NPADS) return;
+  padLit[k] = performance.now();
+  const e = padEls[k];
+  e.classList.remove('hit'); void e.offsetWidth; e.classList.add('hit');
+  keyLit = padNotes(T().pads[k]);
+  keyLitAt = performance.now();
+}
+const held = new Map(); // pointerId -> { k, rec }
+let livePtr = -1;
+function audioNow() { const c = eng.ctx; return c ? c.currentTime - (c.outputLatency || 0) - (c.baseLatency || 0) : 0; }
+const stepSec = (t) => 60 / P.bpm / 4 / SPEEDS[t.speed];
+padsEl.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.pad');
+  if (!el) return;
+  e.preventDefault();
+  try { padsEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  const t = T();
+  const k = +el.dataset.k;
+  const prevPad = t.pad;
+  t.pad = k;
+  const pm = padMsg(t.pads[k]);
+  resumeAudio();
+  post({ t: 'chordOn', i: cur, notes: pm.n, order: pm.o, vel: 0.88 });
+  livePtr = e.pointerId;
+  el.classList.add('down');
+  lightPad(k);
+  held.set(e.pointerId, { k, el, rec: rec ? recDown(k) : null });
+  if (navigator.vibrate) navigator.vibrate(8);
+  if (prevPad !== k) {
+    if (tab === 'chord') refreshTiles();
+    renderPads(); renderMachineHead();
+  }
+});
+function padUp(e) {
+  const hd = held.get(e.pointerId);
+  if (!hd) return;
+  held.delete(e.pointerId);
+  hd.el.classList.remove('down');
+  if (e.pointerId === livePtr) { post({ t: 'chordOff', i: cur }); livePtr = -1; }
+  if (hd.rec) recUp(hd.rec);
+}
+padsEl.addEventListener('pointerup', padUp);
+padsEl.addEventListener('pointercancel', padUp);
+
+$('#padsBtn').addEventListener('click', () => { padsView = !padsView; renderMachine(); });
+$('#recBtn').addEventListener('click', () => {
+  rec = !rec;
+  if (rec) {
+    pushUndo('Record');
+    recCursor = selStep >= 0 ? selStep : 0;
+    toast(playing ? '● REC: play pads, they land on the nearest step' : `● REC: step mode, each pad goes on step ${recCursor + 1} and moves on`, 2400);
+  }
+  renderMachineHead();
+});
+
+// recording: live while playing (quantised to the nearest step, held length = gate), step-by-step when stopped
+function recDown(k) {
+  const t = T();
+  if (!playing) {
+    const span = CHANGES[enumIndex(t.gen.changes, CHANGES.length)];
+    const idx = recCursor % t.length;
+    const s = t.steps[idx];
+    Object.assign(s, { on: 1, ch: k, vel: 0.85, prob: 1, rat: 1, len: Math.max(0.5, span - 0.15) });
+    syncStep(cur, idx);
+    recCursor = (idx + span) % t.length;
+    page = Math.floor(idx / 16);
+    renderGrid(); renderMinimap(); dirty();
+    toast(`Step ${idx + 1} ← ${padName(t.pads[k])} · next: ${recCursor + 1}`, 1200);
+    return null;
+  }
+  const pos = playPos[cur];
+  if (pos < 0) return null;
+  const D = stepSec(t);
+  const frac = (audioNow() - posTime[cur]) / D;
+  const ahead = Math.round(frac);
+  const idx = (((pos + ahead) % t.length) + t.length) % t.length;
+  const s = t.steps[idx];
+  if (s.frz) return null;
+  Object.assign(s, { on: 1, ch: k, vel: 0.85, prob: 1, rat: 1, len: 1, locks: null });
+  // a step still to come would re-trigger the chord we are already holding: hand it over after it passed
+  const wait = ahead > frac ? (ahead - frac) * D + 0.03 : 0;
+  const r = { idx, t0: posTime[cur] + ahead * D, timer: 0, D };
+  if (wait > 0) r.timer = setTimeout(() => { r.timer = 0; syncStep(cur, idx); }, wait * 1000);
+  else syncStep(cur, idx);
+  renderGrid(); renderMinimap(); clipDirty[cur] = 1; dirty();
+  return r;
+}
+function recUp(r) {
+  const t = T();
+  const s = t.steps[r.idx];
+  s.len = Math.max(0.25, Math.min(16, Math.round(((audioNow() - r.t0) / r.D) * 4) / 4));
+  if (!r.timer) syncStep(cur, r.idx);
+  renderGrid(); dirty();
+}
+
+// the CHORD tab: edits the selected pad
+function editPad(fn) {
+  const t = T();
+  fn(t.pads[t.pad]);
+  syncChords(cur);
+  renderPads(); renderMachineHead(); updateChordInfo();
+  if (!padsView) renderGrid();
+  dirty();
+}
+function hearPad() { if (!playing) preview(cur); }
+function renderChordTab(panel, add) {
+  const t = T();
+  panel.className = 'p-chord';
+  const pad = () => T().pads[T().pad];
+  add(new Tile({
+    label: 'ROOT', n: 61, noCycle: true, get: () => enumValue(pad().root - 24, 61),
+    set: (v) => editPad((p) => { p.root = 24 + enumIndex(v, 61); }), end: hearPad,
+    fmt: (v) => noteLabel(24 + enumIndex(v, 61)),
+  }));
+  add(new Tile({
+    label: 'TYPE', n: POOL.length, noCycle: true,
+    get: () => (pad().j6 >= 0 ? 0 : enumValue(pad().type, POOL.length)),
+    set: (v) => editPad((p) => { if (p.j6 >= 0) { p.j6 = -1; p.voi = 0; } p.type = enumIndex(v, POOL.length); }), end: hearPad,
+    fmt: (v) => (pad().j6 >= 0 ? typeLabel(pad()) : POOL[enumIndex(v, POOL.length)][0]),
+  }));
+  add(new Tile({
+    label: 'INVERSION', n: 4, get: () => enumValue(pad().inv % 4, 4),
+    set: (v) => editPad((p) => { p.inv = enumIndex(v, 4); }), end: hearPad,
+    fmt: (v) => ['ROOT', '1ST', '2ND', '3RD'][enumIndex(v, 4)],
+  }));
+  add(new Tile({
+    label: 'VOICING', n: VOICINGS.length, get: () => enumValue(pad().voi, VOICINGS.length),
+    set: (v) => editPad((p) => { p.voi = enumIndex(v, VOICINGS.length); }), end: hearPad,
+    fmt: (v) => (pad().j6 >= 0 ? 'J-6' : VOICINGS[enumIndex(v, VOICINGS.length)].toUpperCase()),
+  }));
+  add(new Tile({
+    label: 'THICKEN', n: THICKEN.length, get: () => enumValue(pad().add, THICKEN.length),
+    set: (v) => editPad((p) => { p.add = enumIndex(v, THICKEN.length); }), end: hearPad,
+    fmt: (v) => `${THICKEN[enumIndex(v, THICKEN.length)]} · ${padNotes({ ...pad(), add: enumIndex(v, THICKEN.length) }).length}v`,
+  }));
+  const tb = (label, fn) => { const b = btn(label, fn, 'act'); panel.appendChild(b); return b; };
+  tb('<b>📜</b>LIST', openChordList);
+  tb('<b>♭</b>KEY −', () => transposePads(-1));
+  tb('<b>♯</b>KEY +', () => transposePads(1));
+  panel.append(h('div', 'chordinfo', ''));
+  updateChordInfo();
+  void t;
+}
+function updateChordInfo() {
+  const el = $('#panel .chordinfo');
+  if (!el) return;
+  const t = T();
+  const n = padNotes(t.pads[t.pad]);
+  el.textContent = `PAD ${t.pad + 1} · ${padName(t.pads[t.pad])} · ${n.map(noteLabel).join(' ')}`;
+}
+function transposePads(d) {
+  const t = T();
+  pushUndo('Transpose');
+  for (const p of t.pads) p.root = Math.max(24, Math.min(84, p.root + d));
+  t.gen.root = enumValue(((enumIndex(t.gen.root, 12) + d) % 12 + 12) % 12, 12);
+  syncChords(cur); renderPads(); renderMachineHead(); refreshTiles(); updateChordInfo(); dirty();
+  hearPad();
+}
+// put a list row's chords on the pads (a progression fills 1-8 and plays in order)
+function applyList(t, idx, key) {
+  for (const [slot, p] of listPads(idx, key)) t.pads[slot] = p;
+  t.pad = 0;
+  if (idx < PROGRESSIONS.length) { t.gen.pads = enumValue(6, 11); t.gen.order = enumValue(0, 4); } else { t.gen.pads = enumValue(2, 11); }
+}
+function openChordList() {
+  const t = T();
+  let key = enumIndex(t.gen.root, 12);
+  let style = 0;
+  openSheet((sheet) => {
+    sheet.className = 'th-canopy';
+    header(sheet, 'CHORD LIST · J-6 SETS & PROGRESSIONS');
+    const keys = h('div', 'chips');
+    const styles = h('div', 'chips');
+    const list = h('div', 'clist');
+    const draw = () => {
+      keys.innerHTML = '';
+      PC.forEach((n, k) => keys.append(btn(n, () => { key = k; draw(); }, k === key ? 'on' : '')));
+      styles.innerHTML = '';
+      LIST_STYLES.forEach((n, k) => styles.append(btn(n, () => { style = k; draw(); list.scrollTop = 0; }, k === style ? 'on' : '')));
+      list.innerHTML = '';
+      for (let i = 0; i < LIST_TOTAL; i++) {
+        const r = listRow(i, key);
+        if (r.style !== style) continue;
+        const b = btn(`<b>${escapeHTML(r.name)}</b><small>${escapeHTML(r.chords)}</small>`, () => {
+          pushUndo('Load chords');
+          applyList(T(), i, key);
+          T().gen.root = enumValue(key, 12);
+          genChordSteps(T());
+          syncTrack(cur);
+          closeSheet();
+          renderMachine();
+          clipDirty[cur] = 1;
+          dirty();
+          toast(`${r.name}: on the pads${i < PROGRESSIONS.length ? ' 1-8, programmed in order' : ''}`, 2000);
+          hearPad();
+        }, 'crow');
+        list.append(b);
+      }
+    };
+    draw();
+    sheet.append(keys, styles, list);
+  });
+}
+
+// the CANOPY screen: a keyboard whose keys light up with the chord being played
+let keyLit = [];
+let keyLitAt = 0;
+function drawKeys(now) {
+  const cv = $('#scope');
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, hh = cv.clientHeight;
+  if (!w || !hh) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hh * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, hh);
+  const t = T();
+  const notes = now - keyLitAt < 900 && keyLit.length ? keyLit : padNotes(t.pads[t.pad]);
+  const glow = Math.max(0.35, 1 - (now - keyLitAt) / 900);
+  let lo = Math.floor(Math.min(...notes) / 12) * 12, hi = lo + 36;
+  if (Math.max(...notes) >= hi) hi = Math.ceil((Math.max(...notes) + 1) / 12) * 12;
+  const whites = [];
+  for (let m = lo; m < hi; m++) if (![1, 3, 6, 8, 10].includes(m % 12)) whites.push(m);
+  const kw = w / whites.length;
+  whites.forEach((m, i) => {
+    const on = notes.includes(m);
+    g.fillStyle = on ? `rgba(255, 196, 60, ${glow})` : 'rgba(190, 255, 230, .13)';
+    g.fillRect(i * kw + 0.5, 2, kw - 1, hh - 4);
+  });
+  for (let m = lo; m < hi; m++) {
+    if (![1, 3, 6, 8, 10].includes(m % 12)) continue;
+    const i = whites.filter((x) => x < m).length;
+    const on = notes.includes(m);
+    g.fillStyle = on ? `rgba(255, 150, 40, ${glow})` : '#08221f';
+    g.fillRect(i * kw - kw * 0.3, 2, kw * 0.6, hh * 0.58);
+  }
 }
 
 // ================================================================ MIXER
@@ -1244,6 +1861,7 @@ $('#mixBack').addEventListener('click', () => showView('home'));
 function renderMachine() {
   const t = T();
   if (typeof tab === 'number' && tab >= PAGES[t.type].length) tab = 0;
+  if ((tab === 'chops' && t.type !== BREAK) || (tab === 'chord' && t.type !== CHORD)) tab = 0;
   if (selStep >= t.length) selStep = -1;
   if (tab === 'step' && selStep < 0) tab = 0;
   const pages = Math.ceil(t.length / 16);
@@ -1305,7 +1923,11 @@ function frame(now) {
       const ti = events[k], st = events[k + 1];
       const pos = st >= 0 ? st : -1 - st;
       playPos[ti] = pos;
-      if (st >= 0) flashAt[ti] = now;
+      posTime[ti] = events[k + 2];
+      if (st >= 0) {
+        flashAt[ti] = now;
+        if (ti === cur && view === 'machine' && P.tracks[ti].type === CHORD) lightPad(P.tracks[ti].steps[pos].ch);
+      }
       if (ti === cur) curChanged = true;
       k += 3;
     }
@@ -1331,7 +1953,7 @@ function frame(now) {
       if (a === 0) flashAt[i] = 0;
     }
   } else if (view === 'machine') {
-    drawScope();
+    if (T().type === CHORD) drawKeys(now); else drawScope();
   } else if (view === 'mix') {
     const bar = $('#meter i');
     if (bar) bar.style.width = `${Math.min(100, meterPeak * 100)}%`;

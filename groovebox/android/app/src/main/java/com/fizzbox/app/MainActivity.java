@@ -1,6 +1,8 @@
 package com.fizzbox.app;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -11,6 +13,7 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -26,13 +29,15 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Thin native shell: full-screen landscape WebView that serves the bundled
+ * Thin native shell: full-screen portrait WebView that serves the bundled
  * app (assets/) from a secure https origin, which AudioWorklet requires.
  */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/index.html";
+    private static final int PICK_AUDIO = 7;
     private WebView web;
+    private ValueCallback<Uri[]> pickCb;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -73,14 +78,33 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
+        s.setAllowContentAccess(true); // files picked by the user arrive as content:// uris
         s.setTextZoom(100); // system font size must not break the layout
         s.setSupportZoom(false);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
         web.setHapticFeedbackEnabled(true);
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            // <input type=file> (loading breaks) needs the system document picker.
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (pickCb != null) pickCb.onReceiveValue(null);
+                pickCb = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "application/ogg", "application/octet-stream"});
+                try {
+                    startActivityForResult(Intent.createChooser(i, "Load a break"), PICK_AUDIO);
+                } catch (ActivityNotFoundException e) {
+                    pickCb = null;
+                    cb.onReceiveValue(null);
+                    return false;
+                }
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
@@ -181,6 +205,20 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.fizzBack ? window.fizzBack() : false", v -> {
             if (!"true".equals(v)) MainActivity.super.onBackPressed();
         });
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int req, int res, Intent data) {
+        if (req == PICK_AUDIO) {
+            if (pickCb != null) {
+                Uri u = (res == RESULT_OK && data != null) ? data.getData() : null;
+                pickCb.onReceiveValue(u != null ? new Uri[]{u} : null);
+                pickCb = null;
+            }
+            return;
+        }
+        super.onActivityResult(req, res, data);
     }
 
     @Override
