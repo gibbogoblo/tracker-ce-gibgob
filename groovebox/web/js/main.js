@@ -1,11 +1,17 @@
 // FizzBox: views (home clips + punch FX, machine pages, mixer), state handling and engine bridge.
 import {
-  DRUM, FM, BREAK, CHORD, NTRACKS, MAXSTEPS, PARAMS, PAGES, SPEEDS, SPEED_LABELS, DELAY_LABELS, MASTER_DEFAULTS,
+  DRUM, FM, BREAK, CHORD, STRETCH, BASS, NTRACKS, MAXSTEPS, PARAMS, PAGES, SPEEDS, SPEED_LABELS, DELAY_LABELS, MASTER_DEFAULTS,
   P_VOL, P_PAN, P_DLY, enumIndex, enumValue, BRK_PITCH, BRK_REV, BRK_COMB,
+  ST_BARS, ST_BARS_LBL, ST_BARS_P, ST_START, ST_END, ST_FROM, ST_PITCH, ST_SKEW, ST_REV, ST_TUNE, ST_ALGO,
 } from './params.js';
 import {
   FACTORY, DRUM_CATS, FM_CATS, DRUM_CAT_LABEL, FM_CAT_LABEL, BREAK_CATS, BREAK_CAT_LABEL, CHORD_CATS, CHORD_CAT_LABEL, presetsFor,
+  STRETCH_CATS, STRETCH_CAT_LABEL, BASS_CATS, BASS_CAT_LABEL,
 } from './presets.js';
+import { VOX, synthVox, analysePitch, MAX_VOX_SECONDS } from './stretch.js';
+import {
+  genBass, resolveBass, harmonyFor, chordSource, setBassNote, inChord, bassRegister, tok,
+} from './bassgen.js';
 import {
   GEN_DEFS, SCALES, NOTE_NAMES, genDrumRhythm, genFM, euclid, mutate, diceSound, refreshNotes, degToNote, noteName,
   scaleOf, defaultMask, pick, genBreak, genChordSteps,
@@ -47,6 +53,8 @@ const MACHINES = [
   { type: FM, brand: 'GRIT', model: 'FM-3', blurb: '3-op FM · fold · dirt · 3 LFOs', cats: FM_CATS, label: FM_CAT_LABEL, theme: 'th-fm' },
   { type: BREAK, brand: 'RAZOR', model: 'BR-1', blurb: 'Break chopper · auto-slice · jungle brain', cats: BREAK_CATS, label: BREAK_CAT_LABEL, theme: 'th-razor' },
   { type: CHORD, brand: 'CANOPY', model: 'CH-12', blurb: 'Wavetable chords · 12 pads · J-6 sets', cats: CHORD_CATS, label: CHORD_CAT_LABEL, theme: 'th-canopy' },
+  { type: STRETCH, brand: 'TAFFY', model: 'TS-4', blurb: 'Vocal stretch · 4 algorithms · autotune', cats: STRETCH_CATS, label: STRETCH_CAT_LABEL, theme: 'th-taffy' },
+  { type: BASS, brand: 'UNDERTOW', model: 'BS-1', blurb: 'Mono bass · follows the chords', cats: BASS_CATS, label: BASS_CAT_LABEL, theme: 'th-undertow' },
 ];
 const THEMES = MACHINES.map((m) => m.theme);
 
@@ -103,20 +111,39 @@ document.addEventListener('pointerdown', resumeAudio, true);
 
 const anySolo = () => P.tracks.some((t) => t.used && t.solo);
 const effMute = (i) => { const t = P.tracks[i]; return !t.used || t.mute || (anySolo() && !t.solo); };
-const syncTrack = (i) => { post({ t: 'track', i, track: trackMsg(P.tracks[i], effMute(i)) }); syncSample(i); };
-const syncChords = (i) => post({ t: 'chords', i, chords: chordsMsg(P.tracks[i]) });
+const isChd = (i) => P.tracks[i].type === CHORD;
+const syncTrack = (i) => { post({ t: 'track', i, track: trackMsg(P.tracks[i], effMute(i)) }); syncSample(i); if (isChd(i)) harmonyDirty(); };
+const syncChords = (i) => { post({ t: 'chords', i, chords: chordsMsg(P.tracks[i]) }); harmonyDirty(); };
 const syncSlices = (i) => { const t = P.tracks[i]; post({ t: 'slices', i, slices: slicesMsg(t), obpm: t.chop.bpm }); };
-const syncStep = (i, s) => post({ t: 'step', i, s, step: stepMsg(P.tracks[i].steps[s]) });
+const syncStep = (i, s) => { post({ t: 'step', i, s, step: stepMsg(P.tracks[i].steps[s]) }); if (isChd(i)) harmonyDirty(); };
 const syncParam = (i, p) => post({ t: 'param', i, p, v: P.tracks[i].params[p] });
 const syncMeta = (i) => {
   const t = P.tracks[i];
   post({ t: 'meta', i, length: t.length, speed: t.speed, mute: effMute(i), choke: t.choke });
+  if (t.type === CHORD || t.type === BASS) harmonyDirty();
 };
+// UNDERTOW follows CANOPY: whenever the chords change, every bass line re-reads its notes from the harmony
+let harmQ = false;
+function harmonyDirty() {
+  if (harmQ) return;
+  harmQ = true;
+  queueMicrotask(() => {
+    harmQ = false;
+    P.tracks.forEach((t, i) => {
+      if (!t.used || t.type !== BASS || !resolveBass(P, t)) return;
+      post({ t: 'track', i, track: trackMsg(t, effMute(i)) });
+      clipDirty[i] = 1;
+      if (i === cur && view === 'machine') renderGrid();
+      dirty();
+    });
+  });
+}
 const syncMutes = () => post({ t: 'mutes', mutes: P.tracks.map((_, i) => effMute(i)) });
 const syncTransport = () => post({ t: 'transport', bpm: P.bpm, swing: P.swing, master: P.master });
 function sendProject() {
   post({ t: 'project', bpm: P.bpm, swing: P.swing, master: P.master, tracks: P.tracks.map((t, i) => trackMsg(t, effMute(i))) });
   for (let i = 0; i < NTRACKS; i++) syncSample(i);
+  harmonyDirty();
 }
 
 // ---------------------------------------------------------------- RAZOR samples
@@ -130,23 +157,37 @@ async function getSample(id) {
   if (id.startsWith('b:')) {
     const k = +id.slice(2);
     if (BUILTIN[k]) { const b = synthBreak(k); s = { L: b.L, R: b.R, sr: b.sr, name: BUILTIN[k].name }; }
+  } else if (id.startsWith('v:')) {
+    const k = +id.slice(2);
+    if (VOX[k]) { const v = synthVox(k); s = { L: v.L, R: v.R, sr: v.sr, name: VOX[k].name }; }
   } else {
     try { s = await loadSample(id); } catch { s = null; }
   }
   if (s) smpCache.set(id, s);
   return s;
 }
+// TAFFY needs the sample's pitch curve (autotune, pitch-synchronous stretching): worked out once per sample
+function samplePitch(s) {
+  if (!s.pitch) s.pitch = analysePitch(s);
+  return s.pitch;
+}
 async function syncSample(i) {
   const t = P.tracks[i];
-  const want = t.type === BREAK && t.smp ? t.smp.id : null;
+  const want = (t.type === BREAK || t.type === STRETCH) && t.smp ? `${t.type}|${t.smp.id}` : null;
   if (sentSmp[i] === want || !eng.ready) return;
   sentSmp[i] = want;
   if (!want) { post({ t: 'sample', i, L: null }); return; }
-  const s = await getSample(want);
+  const s = await getSample(t.smp.id);
   if (sentSmp[i] !== want) return;
-  if (!s) { sentSmp[i] = null; toast(`Break “${t.smp.name}” is not on this phone any more`, 2600); return; }
-  post({ t: 'sample', i, L: s.L, R: s.R === s.L ? null : s.R, sr: s.sr });
-  if (view === 'machine' && i === cur && tab === 'chops') drawWave();
+  if (!s) { sentSmp[i] = null; toast(`Sample “${t.smp.name}” is not on this phone any more`, 2600); return; }
+  let f0 = null, hop = 0;
+  if (t.type === STRETCH) {
+    const pr = await samplePitch(s);
+    if (sentSmp[i] !== want) return;
+    f0 = pr.f0; hop = pr.hop;
+  }
+  post({ t: 'sample', i, L: s.L, R: s.R === s.L ? null : s.R, sr: s.sr, f0, hop });
+  if (view === 'machine' && i === cur) { if (tab === 'chops') drawWave(); else if (tab === 'smp') drawStretch(); }
 }
 
 let meterPeak = 0;
@@ -162,7 +203,7 @@ function onEngine(m) {
 function evolve(ti) {
   const t = P.tracks[ti];
   if (!t.used || t.gen.mutate < 0.01) return;
-  if (mutate(t)) {
+  if (mutate(t, P)) {
     syncTrack(ti);
     clipDirty[ti] = 1;
     if (ti === cur && view === 'machine') { renderGrid(); renderMinimap(); }
@@ -185,7 +226,7 @@ function setPlaying(on) {
 function preview(i = cur, s = -1) {
   const t = P.tracks[i];
   const st = s >= 0 ? t.steps[s] : null;
-  const note = st ? st.note : degToNote(t.gen, 0);
+  const note = st ? st.note : t.type === BASS ? (t.steps.find((x, k) => x.on && k < t.length) || { note: bassRegister(t) }).note : degToNote(t.gen, 0);
   const sl = st ? st.sl : t.type === BREAK ? auditSlice : 0;
   const ch = st ? st.ch : t.pad || 0;
   post({ t: 'preview', i, note, vel: st ? Math.max(0.5, st.vel) : 0.9, locks: st ? st.locks : null, sl, ch });
@@ -325,6 +366,8 @@ function renderClips() {
     cl.toggle('fm', t.used && t.type === FM);
     cl.toggle('brk', t.used && t.type === BREAK);
     cl.toggle('chd', t.used && t.type === CHORD);
+    cl.toggle('tfy', t.used && t.type === STRETCH);
+    cl.toggle('utw', t.used && t.type === BASS);
     cl.toggle('muted', t.used && effMute(i));
     cl.toggle('solo', t.used && t.solo);
     c.mk.textContent = t.used ? MACHINES[t.type].brand : '';
@@ -422,6 +465,15 @@ function createTrack(i, type, cat, keepPattern) {
     const other = P.tracks.find((x, k) => k !== i && x.used && (x.type === FM || x.type === CHORD || x.type === BREAK));
     if (other) { t.gen.root = other.gen.root; t.gen.scale = other.gen.scale; }
   }
+  if (type === BASS) {
+    // one bass loop per chord loop, so the line meets the same chord every time round
+    const ci = chordSource(P);
+    if (ci >= 0 && ci !== i) {
+      const ct = P.tracks[ci];
+      const want = Math.round((ct.length / SPEEDS[ct.speed]) * SPEEDS[t.speed]);
+      if (want >= 8 && want <= MAXSTEPS) t.length = want;
+    }
+  }
   if (type === CHORD) {
     // pads in the project's key: a J-6 set or a voice-led progression
     const key = enumIndex(t.gen.root, 12);
@@ -442,7 +494,8 @@ function createTrack(i, type, cat, keepPattern) {
     if (type === DRUM) genDrumRhythm(t);
     else if (type === FM) genFM(t, 'all');
     else if (type === CHORD) genChordSteps(t);
-    // BREAK: programmed once its break is loaded and chopped (below)
+    else if (type === BASS) genBass(P, t, 'all');
+    // BREAK: programmed once its break is loaded and chopped; TAFFY: one long note once its sample is in (below)
   }
   if (type === DRUM && (cat === 'HAT' || cat === 'OHAT')) {
     // open and closed hats cut each other off
@@ -450,17 +503,21 @@ function createTrack(i, type, cat, keepPattern) {
     if (partner) { if (!partner.choke) { partner.choke = 1; syncMeta(P.tracks.indexOf(partner)); } t.choke = partner.choke; }
   }
   P.tracks[i] = t;
-  tab = type === BREAK ? 'chops' : type === CHORD ? 'chord' : 0;
+  tab = type === BREAK ? 'chops' : type === CHORD ? 'chord' : type === STRETCH ? 'smp' : 0;
   page = 0;
   if (type === BREAK && !t.smp) {
     // start with the built-in break that suits the sound, chopped and programmed
     useBreak(i, `b:${pr.brk ?? 0}`, BUILTIN[pr.brk ?? 0].name, false).then(() => { if (!playing) preview(i, -1); });
     syncTrack(i);
+  } else if (type === STRETCH && !t.smp) {
+    if (keepPattern && old.used && old.smp) useStretch(i, old.smp.id, old.smp.name, false);
+    else { const id = pr.smp || 'v:0'; useStretch(i, id, smpName(id), false); }
+    syncTrack(i);
   } else syncTrack(i);
   syncMutes();
   dirty();
   openMachine(i);
-  if (!playing && type !== BREAK) preview(i);
+  if (!playing && type !== BREAK && type !== STRETCH) preview(i);
 }
 
 function ejectTrack() {
@@ -484,7 +541,8 @@ function openMachine(i) {
   const t = T();
   page = playing && follow && playPos[i] >= 0 ? Math.floor(playPos[i] / 16) : 0;
   if (typeof tab === 'number' && tab >= PAGES[t.type].length) tab = 0;
-  if ((tab === 'chops' && t.type !== BREAK) || (tab === 'chord' && t.type !== CHORD)) tab = 0;
+  if ((tab === 'chops' && t.type !== BREAK) || (tab === 'chord' && t.type !== CHORD) || (tab === 'smp' && t.type !== STRETCH)) tab = 0;
+  if (tab === 'gen' && t.type === STRETCH) tab = 0;
   showView('machine');
 }
 $('#mBack').addEventListener('click', () => showView('home'));
@@ -515,14 +573,22 @@ function renderMachineHead() {
   $('#mTrack').textContent = String(cur + 1);
   $('#scrCat').textContent = `${m.label[t.cat] || t.cat} · ${t.type === FM ? keyName(t)
     : t.type === BREAK ? (t.smp ? `${t.smp.name} · ${Math.round(t.chop.bpm)} BPM` : 'NO BREAK')
-      : t.type === CHORD ? `PAD ${t.pad + 1} ${padName(t.pads[t.pad])}` : `${t.length} STEPS`}`;
+      : t.type === CHORD ? `PAD ${t.pad + 1} ${padName(t.pads[t.pad])}`
+        : t.type === STRETCH ? (t.smp ? `${t.smp.name} · ${ST_BARS_LBL[enumIndex(t.params[ST_BARS_P], ST_BARS.length)]} BAR` : 'NO SAMPLE')
+          : t.type === BASS ? (chordSource(P) >= 0 ? `FOLLOWS CANOPY ${chordSource(P) + 1}` : keyName(t)) : `${t.length} STEPS`}`;
   $('#freeze').hidden = t.type === CHORD && padsView;
   $('#follow').hidden = t.type === CHORD;
   $('#padsBtn').hidden = t.type !== CHORD;
   $('#recBtn').hidden = t.type !== CHORD;
   $('#padsBtn').textContent = padsView ? '▦ STEPS' : '◉ PADS';
   $('#recBtn').classList.toggle('rec', rec);
-  $('#grid').hidden = t.type === CHORD && padsView;
+  $('#laneBtn').hidden = t.type !== STRETCH;
+  $('#laneBtn').textContent = laneView ? '▦ STEPS' : '♪ PITCH';
+  $('#mRoll').style.visibility = t.type === STRETCH ? 'hidden' : '';
+  const lane = t.type === STRETCH && laneView;
+  $('#lane').hidden = !lane;
+  $('#grid').hidden = (t.type === CHORD && padsView) || lane;
+  if (lane) requestAnimationFrame(drawLane);
   $('#pads').hidden = !(t.type === CHORD && padsView);
   if (t.type === CHORD) renderPads();
   $('#scrName').textContent = t.preset;
@@ -559,9 +625,20 @@ for (let c = 0; c < 16; c++) {
 
 function renderGrid() {
   const t = T();
-  const isFM = t.type === FM, isBrk = t.type === BREAK, isChd = t.type === CHORD;
+  const isFM = t.type === FM, isBrk = t.type === BREAK, isChd = t.type === CHORD, isSt = t.type === STRETCH, isBs = t.type === BASS;
   const top = scaleOf(t.gen).length * (enumIndex(t.gen.range, 3) + 1);
-  grid.classList.toggle('fm', isFM);
+  grid.classList.toggle('fm', isFM || isBs);
+  // TAFFY: which steps a held note covers
+  const held = new Uint8Array(MAXSTEPS);
+  if (isSt) {
+    for (let i = 0; i < t.length; i++) {
+      const x = t.steps[i];
+      if (!x.on) continue;
+      for (let k = 1; k < Math.ceil(x.len - 0.01) && i + k < t.length && !t.steps[i + k].on; k++) held[i + k] = 1;
+    }
+  }
+  const bLo = isBs ? bassRegister(t) - 12 : 0;
+  const hm = isBs ? harmonyFor(P, t) : null;
   for (let c = 0; c < 16; c++) {
     const idx = page * 16 + c;
     const s = t.steps[idx];
@@ -573,18 +650,25 @@ function renderGrid() {
     cl.toggle('locked', !!s.locks);
     cl.toggle('frz', !!s.frz);
     cl.toggle('chance', s.on && s.prob < 1);
-    cl.toggle('slide', isFM && s.on && !!s.slide);
+    cl.toggle('slide', (isFM || isBs) && s.on && !!s.slide);
+    cl.toggle('held', isSt && !!held[idx]);
+    cl.toggle('pin', isBs && s.on && s.bt < 0);
+    cl.toggle('acc', isBs && s.on && s.vel >= 0.9);
     cl.toggle('sel', idx === selStep);
     ce.el.style.setProperty('--v', String(0.3 + 0.7 * s.vel));
-    ce.nt.textContent = !s.on ? '' : isFM ? noteName(s.note) : isBrk ? sliceTag(t, s) : isChd ? `${s.ch + 1} ${padName(t.pads[s.ch])}` : '';
+    ce.nt.textContent = isSt ? stCellText(s) : !s.on ? '' : isFM ? noteName(s.note) : isBs ? noteName(s.note) + (inChord(P, t, idx, s.note, hm) ? '' : '·')
+      : isBrk ? sliceTag(t, s) : isChd ? `${s.ch + 1} ${padName(t.pads[s.ch])}` : '';
     if (isBrk) ce.el.style.setProperty('--rc', s.on ? ROLE_COLOR[sliceRole(t, s)] : 'transparent');
     else ce.el.style.removeProperty('--rc');
     cl.toggle('fxl', isBrk && s.on && !!s.locks && (s.locks[BRK_REV] >= 0.5 || s.locks[BRK_PITCH] !== undefined || s.locks[BRK_COMB] > 0.01));
     ce.rt.textContent = s.on ? (s.rat > 1 ? `×${s.rat}` : '') + (s.prob < 1 ? ` ${Math.round(s.prob * 100)}%` : '')
-      + (isBrk && s.locks ? fxTag(s.locks) : '') + (isChd && s.len >= 1 ? ` ${+s.len.toFixed(2)}st` : '') : '';
+      + (isBrk && s.locks ? fxTag(s.locks) : '') + ((isChd || isSt) && s.len >= 1 ? ` ${+s.len.toFixed(2)}st` : '') : '';
     ce.ix.textContent = String(idx + 1);
     if (isFM && s.on) {
       const y = 1 - Math.max(0, Math.min(1, s.deg / Math.max(1, top)));
+      ce.pb.style.top = `${14 + y * 66}%`;
+    } else if (isBs && s.on) {
+      const y = 1 - Math.max(0, Math.min(1, (s.note - bLo) / 36));
       ce.pb.style.top = `${14 + y * 66}%`;
     }
   }
@@ -673,6 +757,17 @@ function newHitDefaults(t, s, idx) {
     t.slices.forEach((x, k) => { const d = Math.abs(x.pos - want); if (d < bd) { bd = d; best = k; } });
     s.sl = best;
   } else if (t.type === CHORD) { s.ch = t.pad || 0; if (s.len < 0.5) s.len = 2; }
+  else if (t.type === BASS) {
+    if (s.bt < 0 && s.note === 48) s.bt = tok(0, 0); // a fresh step: the root of the chord there
+    s.len = Math.min(s.len, 1);
+    resolveBass(P, t);
+  } else if (t.type === STRETCH) {
+    // a new note holds until the next note or the end of the pattern
+    let k = idx + 1;
+    while (k < t.length && !t.steps[k].on) k++;
+    s.len = k - idx;
+    for (let j = idx - 1; j >= 0; j--) if (t.steps[j].on) { if (t.steps[j].len > idx - j) { t.steps[j].len = idx - j; syncStep(cur, j); } break; }
+  }
 }
 function tapStep(idx) {
   const t = T();
@@ -778,8 +873,9 @@ function renderTabs() {
   if (selStep >= 0) add(`STEP ${selStep + 1}`, 'step', 'step');
   if (t.type === BREAK) add('CHOPS', 'chops', 'chops');
   if (t.type === CHORD) add('CHORD', 'chord', 'chops');
+  if (t.type === STRETCH) add('SAMPLE', 'smp', 'chops');
   PAGES[t.type].forEach((pg, i) => add(pg.name, i));
-  add('GEN', 'gen', 'gen');
+  if (t.type !== STRETCH) add('GEN', 'gen', 'gen');
   add('TRACK', 'track');
 }
 
@@ -813,6 +909,7 @@ function paramTile(k, spice = true) {
       } else {
         t.params[k] = v;
         syncParam(cur, k);
+        if (t.type === STRETCH) stretchParamChanged(k);
       }
       dirty();
     },
@@ -826,7 +923,7 @@ function paramTile(k, spice = true) {
       } else { t.params[k] = def.def; syncParam(cur, k); }
       dirty();
     },
-    end: () => { if (!playing && selStep < 0 && (t.type === DRUM || t.type === BREAK || t.type === CHORD)) preview(cur); },
+    end: () => { if (!playing && selStep < 0 && (t.type === DRUM || t.type === BREAK || t.type === CHORD || t.type === BASS)) preview(cur); },
     state: () => {
       if (selStep < 0) return '';
       const l = t.steps[selStep].locks;
@@ -848,6 +945,7 @@ function genTile(d) {
   const t = T();
   const live = t.type === DRUM && (d.key === 'hits' || d.key === 'rotate');
   const notes = t.type === FM && (d.key === 'root' || d.key === 'scale' || d.key === 'oct');
+  const reg = t.type === BASS && d.key === 'boct';
   return new Tile({
     label: d.label,
     n: d.n,
@@ -859,9 +957,11 @@ function genTile(d) {
       t.gen[d.key] = v;
       if (live) { euclid(t); syncTrack(cur); renderGrid(); renderMinimap(); clipDirty[cur] = 1; }
       if (notes) { refreshNotes(t); syncTrack(cur); renderGrid(); renderMachineHead(); }
+      if (reg) { resolveBass(P, t); syncTrack(cur); renderGrid(); }
       dirty();
     },
-    begin: () => { if (live) pushUndo('Euclid'); },
+    begin: () => { if (live) pushUndo('Euclid'); if (reg) pushUndo('Register'); },
+    end: () => { if (reg && !playing) preview(cur); },
   });
 }
 
@@ -890,6 +990,8 @@ function renderPanel() {
     renderChops(panel, add, ab);
   } else if (tab === 'chord') {
     renderChordTab(panel, add, ab);
+  } else if (tab === 'smp') {
+    renderSampleTab(panel, add, ab);
   } else if (tab === 'gen') {
     panel.className = 'p-gen';
     if (t.type === DRUM) {
@@ -907,6 +1009,11 @@ function renderPanel() {
       ab('<b>📜</b>CHORDS', openChordList);
       ab('<b>🔊</b>SOUND', () => rollSound(cur));
       ab('<b>🧬</b>MUTATE', () => { pushUndo('Mutate'); const m = t.gen.mutate; t.gen.mutate = Math.max(m, 0.6); mutate(t); t.gen.mutate = m; afterGen(); });
+    } else if (t.type === BASS) {
+      ab('<b>🎲</b>BASSLINE', () => rollTrack(cur), 'hot');
+      ab('<b>🎵</b>NOTES', () => { pushUndo('Roll notes'); genBass(P, t, 'notes'); afterGen(); toast('New notes, same rhythm: still on the chords'); });
+      ab('<b>🥁</b>RHYTHM', () => { pushUndo('Roll rhythm'); genBass(P, t, 'rhythm'); afterGen(); });
+      ab('<b>🔊</b>SOUND', () => rollSound(cur));
     } else {
       ab('<b>🎲</b>ALL', () => rollTrack(cur), 'hot');
       ab('<b>🎵</b>NOTES', () => { pushUndo('Roll notes'); genFM(t, 'notes'); afterGen(); });
@@ -971,6 +1078,25 @@ function renderPanel() {
       add(paramTile(BRK_PITCH, false));
       add(paramTile(BRK_REV, false));
       add(paramTile(P_DLY, false));
+    } else if (t.type === STRETCH) {
+      add(stepTile('LENGTH', () => enumValue(Math.max(0, Math.min(MAXSTEPS - 1, Math.round(s.len) - 1)), MAXSTEPS),
+        (v) => { s.len = enumIndex(v, MAXSTEPS) + 1; }, (v) => `${enumIndex(v, MAXSTEPS) + 1} st`, MAXSTEPS));
+      add(paramTile(ST_PITCH, false));
+      add(paramTile(ST_FROM, false));
+      add(paramTile(ST_REV, false));
+      add(paramTile(ST_TUNE, false));
+    } else if (t.type === BASS) {
+      const lo = bassRegister(t) - 12, n = 49;
+      add(stepTile('NOTE', () => enumValue(Math.max(0, Math.min(n - 1, s.note - lo)), n),
+        (v) => { setBassNote(P, t, selStep, lo + enumIndex(v, n)); },
+        (v) => { const m = lo + enumIndex(v, n); return `${noteName(m)}${inChord(P, t, selStep, m) ? ' ✓' : ''}`; }, n));
+      add(stepTile('GATE', () => enumValue(nearestIdx(STEP_LENS, s.len), STEP_LENS.length),
+        (v) => { s.len = STEP_LENS[enumIndex(v, STEP_LENS.length)]; },
+        (v) => `${STEP_LENS[enumIndex(v, STEP_LENS.length)]} st`, STEP_LENS.length));
+      add(stepTile('SLIDE', () => enumValue(s.slide, 2), (v) => { s.slide = enumIndex(v, 2); }, (v) => (enumIndex(v, 2) ? 'ON ⌒' : 'OFF'), 2));
+      add(stepTile('ACCENT', () => enumValue(s.vel >= 0.9 ? 1 : 0, 2), (v) => { s.vel = enumIndex(v, 2) ? 0.95 : Math.min(s.vel, 0.75); },
+        (v) => (enumIndex(v, 2) ? 'ON' : 'OFF'), 2));
+      add(paramTile(9, false));
     } else if (t.type === CHORD) {
       add(stepTile('CHORD', () => enumValue(s.ch, NPADS), (v) => { s.ch = enumIndex(v, NPADS); },
         (v) => { const k = enumIndex(v, NPADS); return `${k + 1} ${padName(t.pads[k])}`; }, NPADS));
@@ -1003,6 +1129,7 @@ function pasteStep() {
   Object.assign(s, src, { frz: s.frz });
   if (s.locks) for (const k in s.locks) if (+k >= PARAMS[t.type].length) delete s.locks[k];
   s.note = t.type === FM ? degToNote(t.gen, s.deg) : s.note;
+  if (t.type === BASS) resolveBass(P, t);
   if (t.type === BREAK && t.slices.length) s.sl = Math.min(s.sl, t.slices.length - 1);
   syncStep(cur, selStep); renderGrid(); renderPanel(); dirty();
 }
@@ -1035,9 +1162,11 @@ function rollTrack(i) {
   const t = P.tracks[i];
   const prev = cur;
   cur = i;
-  pushUndo(t.type === DRUM || t.type === BREAK ? 'Roll beat' : t.type === CHORD ? 'Roll chords' : 'Roll melody');
+  if (t.type === STRETCH) return;
+  pushUndo(t.type === DRUM || t.type === BREAK ? 'Roll beat' : t.type === CHORD ? 'Roll chords' : t.type === BASS ? 'Roll bass' : 'Roll melody');
   cur = prev;
   if (t.type === DRUM) genDrumRhythm(t);
+  else if (t.type === BASS) genBass(P, t, 'all');
   else if (t.type === BREAK) { if (!genBreak(t, 'all')) { toast('Load a break first (CHOPS)'); return; } }
   else if (t.type === CHORD) genChordSteps(t);
   else genFM(t, 'all');
@@ -1152,6 +1281,11 @@ function newGroove() {
         if (pr) { t.params = pr.p.slice(); t.preset = pr.name; }
       }
       genDrumRhythm(t);
+    } else if (t.type === STRETCH) {
+      // TAFFY is not generative: it keeps its sample and notes
+    } else if (t.type === BASS) {
+      t.gen.root = root;
+      t.gen.scale = scale;
     } else if (t.type === BREAK) {
       t.gen.root = root;
       genBreak(t, 'all');
@@ -1169,6 +1303,8 @@ function newGroove() {
       genFM(t, 'all');
     }
   });
+  // bass lines last: they follow the chords that were just made
+  P.tracks.forEach((t) => { if (t.used && t.type === BASS) genBass(P, t, 'all'); });
   sendProject();
   selStep = -1;
   renderAll();
@@ -1184,7 +1320,13 @@ function openSheet(build) {
   sheet.className = '';
   build(sheet);
   $('#overlay').hidden = false;
+  sheetArmed = false;
 }
+// A sheet opened by a finger lifting (a square, a button) must not take the click that follows that same touch:
+// the click would land on whatever button of the sheet is under the finger. Clicks count once a new touch starts.
+let sheetArmed = true;
+$('#overlay').addEventListener('pointerdown', () => { sheetArmed = true; }, true);
+$('#overlay').addEventListener('click', (e) => { if (!sheetArmed) { e.stopPropagation(); e.preventDefault(); } }, true);
 function closeSheet() { $('#overlay').hidden = true; $('#sheet').innerHTML = ''; }
 $('#overlay').addEventListener('pointerdown', (e) => { if (e.target.id === 'overlay') closeSheet(); });
 window.fizzBack = () => {
@@ -1330,6 +1472,8 @@ function openHelp() {
 <p><b>RAZOR break chopper:</b> CHOPS shows the break, its slices coloured by what they are (red kick, yellow snare, dark yellow ghost, blue hat). <b>📂 LOAD</b> any loop from the phone or pick a <b>🥁</b> built-in one: RAZOR finds the hits, guesses bars and tempo and programs a beat. Tap the waveform to hear a slice; with a step held, the tapped slice goes on that step. <b>⟳ ROLE</b> fixes a slice the analysis got wrong. MODE GRID cuts even slices, HITS cuts at every hit.</p>
 <p><b>RAZOR GEN:</b> STYLE (jungle, drum &amp; bass, breakcore, halftime, original) decides the groove; EDITS how far it strays from the original break; FX how often reversed, pitched-down, comb, delay, stutter and tape-stop hits appear. <b>🔀</b> re-orders the break's own beats, <b>✨</b> re-rolls just the effects, <b>🧽</b> removes them. Lock PITCH, REVERSE, COMB etc. on any step like any other control.</p>
 <p><b>CANOPY chord machine:</b> 12 pads, each a chord of at least four voices (THICKEN adds more). Play them live; <b>● REC</b> while playing drops what you play on the nearest step (hold = longer chord); when stopped it writes step by step. The CHORD tab edits the last pad you touched; <b>📜 LIST</b> loads the 100 J-6 sets or voice-led progressions in any key. <b>▦ STEPS</b> shows the sequence.</p>
+<p><b>TAFFY vocal stretch:</b> load a vocal (🎤 SAMPLES or 📂 LOAD). It is spread over <b>BARS</b> (8 by default) and one note covering the whole pattern is put on step 1. On the SAMPLE tab drag the pink handles to choose which part is stretched; with a step held, tap the wave to say where that step's note starts reading. <b>ALGO</b>: SMOOTH keeps the voice natural (FORMANT works here), JUNGLE is the gritty old sampler time-stretch (GRAIN size, TEXTURE crossfade), WERP locks grains to the beat, CLOUD smears it into a pad. <b>♪ PITCH</b> opens a lane: drag a step up or down and the voice moves there and stays until the next change; <b>TUNE</b> autotunes to the KEY, to CANOPY's chords, or chromatically, with SPEED from robotic to gentle.</p>
+<p><b>UNDERTOW bass:</b> sub, acid, bounce, garage and roller basslines. With a CANOPY track in the project it reads the chords and lands a chord tone on every chord change, using passing notes only where they don't clash; change the chords and the bassline follows. A note that isn't in the chord shows a dot; notes you pick by hand are kept (●). Velocity 90%+ is an accent.</p>
 <p><b>CANOPY sound:</b> a wavetable synth: MORPH sweeps smoothly through 8 waves of the TABLE, with its own envelope and LFO. FEEL plays chords at once, strummed, arpeggiated or humanised.</p>
 <p><b>MIX:</b> levels, pans, mute/solo, swing and the master delay, reverb and drive.</p>`;
     sheet.append(d);
@@ -1394,20 +1538,22 @@ $('#fileIn').addEventListener('change', async (e) => {
   const f = e.target.files && e.target.files[0];
   e.target.value = '';
   if (!f) return;
-  toast('Reading the break…', 4000);
+  toast('Reading the sample…', 4000);
   try {
     const buf = await f.arrayBuffer();
     const ctx = eng.ctx || new OfflineAudioContext(2, 1, 44100);
     const ab = await ctx.decodeAudioData(buf);
     const ch = [ab.getChannelData(0)];
     if (ab.numberOfChannels > 1) ch.push(ab.getChannelData(1));
-    const s = prepare(ch, ab.sampleRate);
+    const toSt = P.tracks[loadTarget].type === STRETCH;
+    const s = prepare(ch, ab.sampleRate, toSt ? MAX_VOX_SECONDS : undefined);
     if (!s) { toast('That file is silent'); return; }
-    s.name = f.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Break';
+    s.name = f.name.replace(/\.[^.]+$/, '').slice(0, 40) || (toSt ? 'Vocal' : 'Break');
     const id = `u:${Date.now().toString(36)}`;
-    try { await storeSample(id, s); } catch { toast('Phone storage refused the break: it plays until the app closes', 3000); }
+    try { await storeSample(id, s); } catch { toast('Phone storage refused the sample: it plays until the app closes', 3000); }
     smpCache.set(id, s);
-    await useBreak(loadTarget, id, s.name);
+    if (toSt) await useStretch(loadTarget, id, s.name);
+    else await useBreak(loadTarget, id, s.name);
   } catch (err) {
     console.error(err);
     toast('Could not read that file: try WAV, MP3, OGG or FLAC', 3000);
@@ -1536,6 +1682,352 @@ function drawWave() {
   const bars = t.chop.bars;
   for (let b = 1; b < bars; b++) g.fillRect(Math.round((b / bars) * w), hh - 6, 1, 6);
 }
+
+// ================================================================ TAFFY: vocal stretch
+let laneView = false;
+const SPS = PARAMS[STRETCH];
+const stBars = (t) => ST_BARS[enumIndex(t.params[ST_BARS_P], ST_BARS.length)];
+const smpName = (id) => (id.startsWith('v:') ? (VOX[+id.slice(2)] || VOX[0]).name : id.startsWith('b:') ? (BUILTIN[+id.slice(2)] || BUILTIN[0]).name : 'Sample');
+
+// Lay the pattern over BARS bars. A simple pattern (one note, or none) becomes one note over the whole pattern.
+function fitStretch(t, fresh) {
+  const bars = stBars(t);
+  const oldLen = t.length;
+  if (bars * 16 <= MAXSTEPS) { t.speed = SPEEDS.indexOf(1); t.length = Math.max(1, Math.round(bars * 16)); }
+  else { t.speed = SPEEDS.indexOf(0.5); t.length = Math.min(MAXSTEPS, Math.round(bars * 8)); }
+  let ons = 0;
+  for (let i = 0; i < oldLen; i++) if (t.steps[i].on) ons++;
+  const s0 = t.steps[0];
+  if (fresh) t.steps.forEach((x, i) => { if (!x.frz) t.steps[i] = newStep(); });
+  if (fresh || ons === 0 || (ons === 1 && s0.on)) {
+    Object.assign(t.steps[0], { on: 1, len: t.length, vel: 0.9, prob: 1, rat: 1 });
+  } else if (s0.on && Math.abs(s0.len - oldLen) < 0.01) s0.len = t.length;
+}
+
+async function useStretch(i, id, name, undoable = true) {
+  const t = P.tracks[i];
+  if (t.type !== STRETCH) return false;
+  const s = await getSample(id);
+  if (!s) { toast('Could not load that sample'); return false; }
+  if (P.tracks[i] !== t) return false;
+  if (undoable) { const c = cur; cur = i; pushUndo('Load sample'); cur = c; }
+  t.smp = { id, name };
+  t.params[ST_START] = 0; t.params[ST_END] = 1;
+  fitStretch(t, true);
+  syncTrack(i);
+  clipDirty[i] = 1;
+  if (view === 'machine' && i === cur) renderMachine();
+  dirty();
+  const sec = s.L.length / s.sr, song = stBars(t) * 4 * 60 / P.bpm;
+  toast(`${name}: ${sec.toFixed(1)} s over ${ST_BARS_LBL[ST_BARS.indexOf(stBars(t))]} bars · ${(song / sec).toFixed(2)}× time`, 2400);
+  samplePitch(s).then(() => { if (view === 'machine' && P.tracks[cur] === t && tab === 'smp') drawStretch(); });
+  return true;
+}
+
+function stretchParamChanged(k) {
+  const t = T();
+  if (k === ST_BARS_P) {
+    fitStretch(t, false);
+    syncTrack(cur);
+    renderGrid(); renderMinimap(); renderMachineHead();
+    clipDirty[cur] = 1;
+  }
+  if (tab === 'smp') drawStretch();
+}
+
+function stCellText(s) {
+  if (s.on) return `▶${s.locks && s.locks[ST_PITCH] !== undefined ? ` ${fmtSemi(s.locks[ST_PITCH])}` : ''}`;
+  return s.locks && s.locks[ST_PITCH] !== undefined ? fmtSemi(s.locks[ST_PITCH]) : '';
+}
+const fmtSemi = (v) => { const x = SPS[ST_PITCH].map(v); return x > 0 ? `+${x}` : `${x}`; };
+
+function openSamples() {
+  openSheet((sheet) => {
+    sheet.className = 'th-taffy';
+    header(sheet, `TAFFY SAMPLES · TRACK ${cur + 1}`);
+    const l = h('div', 'plist');
+    const cur0 = T().smp && T().smp.id;
+    VOX.forEach((v, k) => {
+      const id = `v:${k}`;
+      l.append(btn(`🎤 ${escapeHTML(v.name)}<small>sung here · ${v.bpm} BPM</small>`, () => { closeSheet(); useStretch(cur, id, v.name); }, cur0 === id ? 'cur' : ''));
+    });
+    BUILTIN.forEach((b, k) => {
+      const id = `b:${k}`;
+      l.append(btn(`🥁 ${escapeHTML(b.name)}<small>break · ${b.bpm} BPM</small>`, () => { closeSheet(); useStretch(cur, id, b.name); }, cur0 === id ? 'cur' : ''));
+    });
+    sheet.append(
+      btn('📂 Load a vocal or loop from the phone…', () => { closeSheet(); pickFile(cur); }, 'on wide'),
+      h('div', 'hint', 'Load any vocal, acapella or loop (WAV, MP3, OGG, FLAC, up to a minute). TAFFY spreads it over BARS bars and puts down one note for the whole pattern. The built-in vocals are sung by a little synth in the app.'),
+      l,
+    );
+  });
+}
+
+function renderSampleTab(panel, add, ab) {
+  const t = T();
+  panel.className = 'p-chops';
+  const wrap = h('div', 'wave');
+  const cv = h('canvas');
+  wrap.append(cv);
+  panel.append(wrap);
+  let drag = null;
+  const xOf = (e) => { const r = cv.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+  const showRegion = () => Tile.hook('REGION', `${(t.params[ST_START] * 100).toFixed(1)}% – ${(t.params[ST_END] * 100).toFixed(1)}%`);
+  const apply = (x) => {
+    let a = t.params[ST_START], b = t.params[ST_END];
+    if (drag.mode === 'a') a = Math.min(x, b - 0.004);
+    else if (drag.mode === 'b') b = Math.max(x, a + 0.004);
+    else {
+      const w = drag.b0 - drag.a0;
+      a = Math.max(0, Math.min(1 - w, drag.a0 + (x - drag.x0)));
+      b = a + w;
+    }
+    t.params[ST_START] = Math.max(0, a); t.params[ST_END] = Math.min(1, b);
+    syncParam(cur, ST_START); syncParam(cur, ST_END);
+    refreshTiles(); drawStretch(); showRegion();
+  };
+  cv.addEventListener('pointerdown', (e) => {
+    if (!t.smp) { openSamples(); return; }
+    const x = xOf(e);
+    const rw = cv.getBoundingClientRect().width;
+    const a = t.params[ST_START], b = t.params[ST_END];
+    if (selStep >= 0) { // a held step: tapping the region says where that step's note reads from
+      const u = (x - a) / Math.max(1e-6, b - a);
+      if (u >= 0 && u <= 1) {
+        const st = t.steps[selStep];
+        if (!st.locks) st.locks = {};
+        st.locks[ST_FROM] = 0.01 + 0.99 * u;
+        syncStep(cur, selStep); renderGrid(); refreshTiles(); dirty(); drawStretch();
+        if (!playing) preview(cur, selStep);
+        Tile.hook(`STEP ${selStep + 1} FROM`, `${Math.round(u * 100)}%`);
+        return;
+      }
+    }
+    pushUndo('Region');
+    const near = 24 / Math.max(1, rw);
+    const mode = Math.abs(x - a) < near ? 'a' : Math.abs(x - b) < near ? 'b' : x > a && x < b ? 'move' : x < a ? 'a' : 'b';
+    drag = { id: e.pointerId, mode, x0: x, a0: a, b0: b };
+    try { cv.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    if (mode !== 'move') apply(x);
+  });
+  cv.addEventListener('pointermove', (e) => { if (drag && e.pointerId === drag.id) apply(xOf(e)); });
+  const up = (e) => { if (!drag || e.pointerId !== drag.id) return; drag = null; dirty(); if (!playing) preview(cur); };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+  add(paramTile(ST_ALGO, false));
+  add(paramTile(ST_BARS_P, false));
+  add(paramTile(ST_START, false));
+  add(paramTile(ST_END, false));
+  ab('<b>📂</b>LOAD', () => pickFile(cur), 'hot');
+  ab('<b>🎤</b>SAMPLES', openSamples);
+  ab('<b>▶</b>HEAR', () => preview(cur));
+  ab('<b>⟲</b>RESET', () => {
+    pushUndo('Reset stretch');
+    t.params[ST_START] = 0; t.params[ST_END] = 1;
+    fitStretch(t, true);
+    syncTrack(cur); renderMachine(); clipDirty[cur] = 1; dirty();
+    toast('Whole sample, one note over the whole pattern');
+  });
+  requestAnimationFrame(drawStretch);
+}
+
+function drawStretch() {
+  const cv = $('#panel .wave canvas');
+  const t = T();
+  if (!cv || t.type !== STRETCH) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, hh = cv.clientHeight;
+  if (!w || !hh) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hh * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, hh);
+  const cs = getComputedStyle($('#machine'));
+  const ink = cs.getPropertyValue('--wave').trim() || '#ff7ab8';
+  const hot = cs.getPropertyValue('--led').trim() || '#ff4fa0';
+  const s = t.smp && smpCache.get(t.smp.id);
+  if (!s) {
+    g.fillStyle = hot; g.font = '800 12px system-ui'; g.textAlign = 'center';
+    g.fillText(t.smp ? 'loading…' : 'NO SAMPLE · tap to pick one', w / 2, hh / 2 + 4);
+    return;
+  }
+  const key = `${t.smp.id}:${Math.round(w)}`;
+  let pk = peakCache.get(key);
+  if (!pk) { pk = peaks(s.L, Math.round(w)); peakCache.set(key, pk); }
+  const a = t.params[ST_START] * w, b = t.params[ST_END] * w;
+  // region
+  g.fillStyle = 'rgba(255,255,255,.07)';
+  g.fillRect(a, 0, b - a, hh);
+  const mid = hh / 2;
+  for (let x = 0; x < pk.length / 2; x++) {
+    const lo = pk[x * 2], hi = pk[x * 2 + 1];
+    g.globalAlpha = x >= a && x <= b ? 1 : 0.28;
+    g.fillStyle = ink;
+    g.fillRect(x, mid - hi * mid * 0.9, 1, Math.max(1, (hi - lo) * mid * 0.9));
+  }
+  g.globalAlpha = 1;
+  // the sung pitch, as a thin line (MIDI 36..84)
+  if (s.f0) {
+    g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 1.2;
+    g.beginPath();
+    let pen = false;
+    const n = s.L.length;
+    for (let k = 0; k < s.f0.length; k++) {
+      const f = s.f0[k];
+      if (!f) { pen = false; continue; }
+      const x = ((k * s.hop) / n) * w;
+      const m = 69 + 12 * Math.log2(f / 440);
+      const y = hh - 4 - ((m - 36) / 48) * (hh - 8);
+      if (pen) g.lineTo(x, y); else g.moveTo(x, y);
+      pen = true;
+    }
+    g.stroke();
+  } else if (!s.pwait) { s.pwait = 1; samplePitch(s).then((r) => { s.f0 = r.f0; s.hop = r.hop; drawStretch(); }); }
+  // bar lines through the region: where each bar of the song lands in the sample
+  const bars = stBars(t);
+  const skew = Math.pow(2, -SPS[ST_SKEW].map(t.params[ST_SKEW]) * 1.6);
+  const rev = enumIndex(t.params[ST_REV], 2) === 1;
+  const at = (u) => { let x = Math.pow(u, skew); if (rev) x = 1 - x; return a + (b - a) * x; };
+  g.fillStyle = 'rgba(255,255,255,.35)';
+  const nb = bars >= 1 ? bars : 1;
+  for (let k = 1; k < nb; k++) g.fillRect(Math.round(at(k / nb)), hh - 7, 1, 7);
+  // handles
+  g.fillStyle = hot;
+  for (const x of [a, b]) { g.fillRect(Math.round(x) - 1, 0, 2, hh); g.fillRect(Math.round(x) - 5, 0, 10, 8); }
+  // where the song is now
+  const pos = playPos[cur];
+  if (playing && pos >= 0) {
+    const span = 16 * bars * SPEEDS[t.speed];
+    const x = at((pos % span) / span);
+    g.fillStyle = '#fff';
+    g.fillRect(Math.round(x), 0, 2, hh);
+  }
+  // with a step held: where its note reads from
+  if (selStep >= 0) {
+    const l = t.steps[selStep].locks;
+    if (l && l[ST_FROM] !== undefined && l[ST_FROM] >= 0.01) {
+      const x = a + (b - a) * ((l[ST_FROM] - 0.01) / 0.99);
+      g.fillStyle = cs.getPropertyValue('--lock').trim() || '#3cf';
+      g.fillRect(Math.round(x) - 1, 0, 3, hh);
+    }
+  }
+}
+
+// ---- the pitch lane: one bar per step, the held note bends to it (locks on steps without notes)
+const laneEl = $('#lane');
+function drawLane() {
+  const t = T();
+  if (t.type !== STRETCH || laneEl.hidden) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = laneEl.clientWidth, hh = laneEl.clientHeight;
+  if (!w || !hh) return;
+  if (laneEl.width !== Math.round(w * dpr) || laneEl.height !== Math.round(hh * dpr)) { laneEl.width = Math.round(w * dpr); laneEl.height = Math.round(hh * dpr); }
+  const g = laneEl.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, hh);
+  const cs = getComputedStyle($('#machine'));
+  const led = cs.getPropertyValue('--led').trim() || '#ff4fa0';
+  const cell = cs.getPropertyValue('--lane-cell').trim() || 'rgba(255,255,255,.06)';
+  const cw = w / 16, mid = hh / 2, rng = mid - 16;
+  g.font = '800 10px system-ui'; g.textAlign = 'center';
+  // what each step plays: a lane value holds until the next one, a new note starts from its own pitch
+  const held = new Float32Array(16).fill(NaN);
+  {
+    let v = NaN;
+    const base = SPS[ST_PITCH].map(t.params[ST_PITCH]);
+    for (let k = 0; k < Math.min(t.length, (page + 1) * 16); k++) {
+      const s = t.steps[k];
+      const l = s.locks && s.locks[ST_PITCH];
+      if (l !== undefined && l !== null) v = SPS[ST_PITCH].map(l);
+      else if (s.on) v = base;
+      if (k >= page * 16) held[k - page * 16] = v;
+    }
+  }
+  for (let c = 0; c < 16; c++) {
+    const idx = page * 16 + c;
+    const x = c * cw;
+    const s = t.steps[idx];
+    const out = idx >= t.length;
+    g.globalAlpha = out ? 0.2 : 1;
+    g.fillStyle = cell;
+    g.fillRect(x + 1.5, 0, cw - 3, hh);
+    if (c % 4 === 0) { g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(x + 1.5, 0, cw - 3, 3); }
+    if (playPos[cur] === idx) { g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(x + 1.5, 0, cw - 3, hh); }
+    // zero line
+    g.fillStyle = 'rgba(255,255,255,.25)';
+    g.fillRect(x + 3, mid, cw - 6, 1);
+    const l = s.locks && s.locks[ST_PITCH];
+    if (l !== undefined && l !== null) {
+      const st = SPS[ST_PITCH].map(l);
+      const y = mid - Math.max(-1, Math.min(1, st / 12)) * rng;
+      g.fillStyle = led;
+      g.fillRect(x + 5, Math.min(y, mid), cw - 10, Math.max(2, Math.abs(mid - y)));
+      g.fillRect(x + 3, y - 2, cw - 6, 4);
+      g.fillStyle = '#fff';
+      g.fillText(st > 0 ? `+${st}` : String(st), x + cw / 2, st >= 0 ? hh - 6 : 12);
+    } else if (!out && !Number.isNaN(held[c])) { // carried over from an earlier step
+      const y = mid - Math.max(-1, Math.min(1, held[c] / 12)) * rng;
+      g.fillStyle = led; g.globalAlpha = 0.35;
+      g.fillRect(x + 3, y - 1.5, cw - 6, 3);
+      g.globalAlpha = 1;
+    }
+    if (s.on) { // a note starts here
+      g.fillStyle = '#fff';
+      g.beginPath(); g.moveTo(x + 4, 4); g.lineTo(x + 12, 9); g.lineTo(x + 4, 14); g.fill();
+    }
+    g.fillStyle = 'rgba(255,255,255,.35)';
+    g.fillText(String(idx + 1), x + cw / 2, mid - 4);
+  }
+  g.globalAlpha = 1;
+}
+let lp = null;
+let laneTap = { c: -1, t: 0 };
+function laneSet(e, first) {
+  const t = T();
+  const r = laneEl.getBoundingClientRect();
+  const c = Math.floor(((e.clientX - r.left) / r.width) * 16);
+  if (c < 0 || c > 15) return;
+  const idx = page * 16 + c;
+  if (idx >= t.length) return;
+  const mid = r.height / 2, rng = mid - 16;
+  const st = Math.max(-12, Math.min(12, Math.round(((mid - (e.clientY - r.top)) / rng) * 12)));
+  const s = t.steps[idx];
+  if (first) {
+    const now = performance.now();
+    if (laneTap.c === idx && now - laneTap.t < 330) { // double tap clears
+      if (s.locks) { delete s.locks[ST_PITCH]; if (!Object.keys(s.locks).length) s.locks = null; }
+      syncStep(cur, idx); drawLane(); renderMinimap(); dirty();
+      laneTap = { c: -1, t: 0 };
+      Tile.hook(`STEP ${idx + 1}`, 'PITCH CLEARED');
+      return 'clear';
+    }
+    laneTap = { c: idx, t: now };
+  }
+  if (!s.locks) s.locks = {};
+  const v = enumValue(st + 24, 49);
+  if (s.locks[ST_PITCH] === v) return;
+  s.locks[ST_PITCH] = v;
+  syncStep(cur, idx);
+  drawLane();
+  Tile.hook(`STEP ${idx + 1} PITCH`, st > 0 ? `+${st} st` : `${st} st`);
+  dirty();
+}
+laneEl.addEventListener('pointerdown', (e) => {
+  if (lp) return;
+  pushUndo('Pitch lane');
+  try { laneEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  lp = { id: e.pointerId };
+  if (laneSet(e, true) === 'clear') lp.clear = true;
+});
+laneEl.addEventListener('pointermove', (e) => { if (lp && e.pointerId === lp.id && !lp.clear) laneSet(e, false); });
+const laneUp = (e) => { if (lp && e.pointerId === lp.id) { lp = null; renderGrid(); clipDirty[cur] = 1; } };
+laneEl.addEventListener('pointerup', laneUp);
+laneEl.addEventListener('pointercancel', laneUp);
+$('#laneBtn').addEventListener('click', () => {
+  laneView = !laneView;
+  renderMachine();
+  if (laneView) toast('Pitch lane: drag a step up or down: the voice moves there and stays until the next change. Double-tap clears.', 2800);
+});
 
 // ================================================================ CANOPY: pads, chord editing, recording
 let padsView = true;
@@ -1861,7 +2353,8 @@ $('#mixBack').addEventListener('click', () => showView('home'));
 function renderMachine() {
   const t = T();
   if (typeof tab === 'number' && tab >= PAGES[t.type].length) tab = 0;
-  if ((tab === 'chops' && t.type !== BREAK) || (tab === 'chord' && t.type !== CHORD)) tab = 0;
+  if ((tab === 'chops' && t.type !== BREAK) || (tab === 'chord' && t.type !== CHORD) || (tab === 'smp' && t.type !== STRETCH)) tab = 0;
+  if (tab === 'gen' && t.type === STRETCH) tab = 0;
   if (selStep >= t.length) selStep = -1;
   if (tab === 'step' && selStep < 0) tab = 0;
   const pages = Math.ceil(t.length / 16);
@@ -1881,6 +2374,7 @@ function renderAll() {
 
 // ---------------------------------------------------------------- frame loop
 let lastMini = 0;
+let lastWave = 0;
 let scopeBuf = null;
 function drawScope() {
   const cv = $('#scope');
@@ -1954,6 +2448,11 @@ function frame(now) {
     }
   } else if (view === 'machine') {
     if (T().type === CHORD) drawKeys(now); else drawScope();
+    if (T().type === STRETCH && playing && now - lastWave > 40) {
+      lastWave = now;
+      if (tab === 'smp') drawStretch();
+      if (laneView) drawLane();
+    }
   } else if (view === 'mix') {
     const bar = $('#meter i');
     if (bar) bar.style.width = `${Math.min(100, meterPeak * 100)}%`;

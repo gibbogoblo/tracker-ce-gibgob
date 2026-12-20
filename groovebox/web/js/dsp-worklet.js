@@ -1,7 +1,9 @@
-// Audio thread: sample-accurate sequencer, drum / FM / break / chord voices, LFOs, master FX, punch-in FX.
+// Audio thread: sample-accurate sequencer, drum / FM / break / chord / stretch / bass voices, LFOs, master FX, punch-in FX.
 // Runs as an AudioWorkletProcessor (ES module).
 import {
-  DRUM, FM, BREAK, CHORD, NTRACKS, NP_MAX, PARAMS, DRUM_RATIOS, FM_RATIOS, SPEEDS, DELAY_TIMES, MASTER_DEFAULTS,
+  DRUM, FM, BREAK, CHORD, STRETCH, BASS, NTRACKS, SCALE_IVS, ST_BEATS,
+  ST_ALGO, ST_BARS_P, ST_START, ST_END, ST_FROM, ST_PITCH, ST_FINE, ST_GRAIN, ST_TEXT, ST_SKEW, ST_BEAT, ST_REV, ST_TUNE, ST_SPEED,
+  ST_SRC, ST_ATK, ST_REL, ST_TONE, ST_DRIVE, ST_FORM, ST_GLIDE, ST_KEY, ST_SCALE, NP_MAX, PARAMS, DRUM_RATIOS, FM_RATIOS, SPEEDS, DELAY_TIMES, MASTER_DEFAULTS,
   expMap, enumIndex, P_VOL, P_PAN, P_DLY, P_REV, LFO_RATES, LFO_DESTS, LFO_BASE,
   STUTTER_LEN, ROLL_LEN, SYNC_RATE, REV_LEN, SLOW_RATE, PUMP_RATE, BRAKE_LEN,
   BRK_PITCH, BRK_REV, BRK_BEND, BRK_COMB, BRK_CTUNE, BRK_BITS, BRK_FIT, CH_FEEL, strumMs,
@@ -985,6 +987,11 @@ class Punch {
 }
 
 // ---------- processor ----------
+function pcMask(notes) {
+  let m = 0;
+  for (const n of notes) m |= 1 << (((n % 12) + 12) % 12);
+  return m;
+}
 // ---------- RAZOR: breakbeat slice player + per-track colour/FX bus ----------
 const BP = PARAMS[BREAK];
 const CP = PARAMS[CHORD];
@@ -1465,6 +1472,406 @@ class ChordPlayer {
   }
 }
 
+
+// ---------- TAFFY: time-stretch voice ----------
+// The region START..END of the sample is spread over BARS bars of song time (the "timeline", u = 0..1).
+// Output is built from overlapping grains read around the timeline's source position:
+//   SMOOTH  pitch-synchronous grains (from the analysed pitch) aligned by correlation: clean, keeps formants
+//   JUNGLE  fixed cycles with short crossfades, no alignment: the buzzy cyclic stretch of old samplers
+//   WERP    grains locked to a beat grid: transients stay on the beat, slow-downs repeat, speed-ups skip
+//   CLOUD   dense random grains around the position: smeared, airy
+const SP = PARAMS[STRETCH];
+const NG = 12; // grains per voice
+const ST_GAIN = 0.85;
+const STCTL = 64;
+class StretchVoice {
+  constructor(fs) {
+    this.fs = fs; this.active = false;
+    this.gPos = new Float64Array(NG); this.gStart = new Float64Array(NG); this.gRate = new Float64Array(NG); this.gAge = new Float64Array(NG);
+    this.gLen = new Float64Array(NG); this.gFade = new Float64Array(NG); this.gWin = new Uint8Array(NG);
+    this.gPanL = new Float32Array(NG); this.gPanR = new Float32Array(NG); this.gOn = new Uint8Array(NG);
+    this.fL = new SVF(); this.fR = new SVF(); this.fOn = false; this.lt = -9;
+    this.env = 0; this.gate = false; this.ctl = 0;
+    this.semis = 0; this.corr = 0; this.glideK = 1; this.fadeStep = 0; this.fade = 1;
+    this.gL = 0; this.gR = 0; this.sD = 0; this.sR = 0; this.dg = 1;
+  }
+  // smp: { L, R, n, sr, f0, hop }; u0: timeline start (0..1); p: merged params
+  start(smp, p, vel, u0, harm) {
+    this.smp = smp;
+    this.u = u0 - Math.floor(u0);
+    this.vel = 0.25 + 0.75 * vel;
+    this.gOn.fill(0);
+    this.next = 0; this.prev = -1; this.wBeat = -1;
+    this.env = 0; this.gate = true; this.active = true; this.fade = 1; this.fadeStep = 0;
+    this.fL.reset(); this.fR.reset();
+    this.ctl = 0;
+    this.update(p, harm, true);
+    this.semis = this.semisT;
+    this.corr = 0;
+  }
+  update(p, harm, first) {
+    const fs = this.fs;
+    this.algo = enumIndex(p[ST_ALGO], 4);
+    this.bars = SP[ST_BARS_P].map(p[ST_BARS_P]);
+    let a = p[ST_START], b = p[ST_END];
+    if (b < a) { const t = a; a = b; b = t; }
+    if (b - a < 0.002) b = Math.min(1, a + 0.002);
+    this.ra = a; this.rb = b;
+    this.from = SP[ST_FROM].map(p[ST_FROM]);
+    this.semisT = SP[ST_PITCH].map(p[ST_PITCH]) + SP[ST_FINE].map(p[ST_FINE]) / 100;
+    this.grain = SP[ST_GRAIN].map(p[ST_GRAIN]);
+    this.tex = p[ST_TEXT];
+    this.skew = Math.pow(2, -SP[ST_SKEW].map(p[ST_SKEW]) * 1.6);
+    this.beat = ST_BEATS[enumIndex(p[ST_BEAT], 4)];
+    this.rev = enumIndex(p[ST_REV], 2) === 1;
+    this.tune = p[ST_TUNE];
+    this.tuneK = 1 - Math.exp(-STCTL / (SP[ST_SPEED].map(p[ST_SPEED]) * fs));
+    const src = enumIndex(p[ST_SRC], 3);
+    if (src === 2) this.mask = 4095;
+    else if (src === 1 && harm) this.mask = harm;
+    else {
+      const key = enumIndex(p[ST_KEY], 12), iv = SCALE_IVS[enumIndex(p[ST_SCALE], SCALE_IVS.length)];
+      let m = 0;
+      for (const x of iv) m |= 1 << ((key + x) % 12);
+      this.mask = m;
+    }
+    this.atk = 1 / Math.max(1, SP[ST_ATK].map(p[ST_ATK]) * fs);
+    this.relC = Math.exp(-6.9 / (SP[ST_REL].map(p[ST_REL]) * fs));
+    this.glideK = 1 - Math.exp(-STCTL / (SP[ST_GLIDE].map(p[ST_GLIDE]) * fs));
+    this.form = Math.pow(2, SP[ST_FORM].map(p[ST_FORM]) * 0.6);
+    const tone = p[ST_TONE];
+    const tv = Math.abs(tone - 0.5) < 0.02 ? 0 : tone < 0.5 ? -1 : 1;
+    this.fOn = tv !== 0;
+    if (this.fOn && tone !== this.lt) {
+      if (tv < 0) { const fc = expMap(tone * 2, 150, 20000); this.fL.set(fc, 0.12, fs, 0); this.fR.set(fc, 0.12, fs, 0); }
+      else { const fc = expMap((tone - 0.5) * 2, 20, 6000); this.fL.set(fc, 0.12, fs, 2); this.fR.set(fc, 0.12, fs, 2); }
+      this.lt = tone;
+    }
+    const dr = p[ST_DRIVE];
+    this.dOn = dr > 0.005; this.dgT = 1 + dr * dr * 16; this.mk = 1 / (1 + dr * 1.4);
+    const vol = SP[P_VOL].map(p[P_VOL]) * ST_GAIN, pan = SP[P_PAN].map(p[P_PAN]);
+    const an = ((pan + 1) * Math.PI) / 4;
+    this.gLT = Math.cos(an) * vol * Math.SQRT2; this.gRT = Math.sin(an) * vol * Math.SQRT2;
+    this.sDT = SP[P_DLY].map(p[P_DLY]) * vol; this.sRT = SP[P_REV].map(p[P_REV]) * vol;
+    if (first) { this.gL = this.gLT; this.gR = this.gRT; this.sD = this.sDT; this.sR = this.sRT; this.dg = this.dgT; }
+  }
+  release() { this.gate = false; }
+  fadeOut(ms) { if (this.active) this.fadeStep = Math.max(this.fadeStep, 1 / Math.max(1, ms * 0.001 * this.fs)); }
+  // source frame of timeline position u
+  srcAt(u) {
+    let x = u <= 0 ? 0 : Math.pow(u, this.skew);
+    if (this.rev) x = 1 - x;
+    return (this.ra + (this.rb - this.ra) * x) * (this.smp.n - 1);
+  }
+  f0At(pos) {
+    const f = this.smp.f0;
+    if (!f) return 0;
+    const k = Math.round(pos / this.smp.hop);
+    return k >= 0 && k < f.length ? f[k] : 0;
+  }
+  // best start near `cand` to continue the waveform at `ref` (both source frames)
+  align(ref, cand, range, win) {
+    const d = this.smp.L, last = this.smp.n - 1;
+    const N = Math.min(160, Math.max(16, win || range)) | 0;
+    let best = cand, bs = -Infinity;
+    const r0 = Math.round(ref), c0 = Math.round(cand);
+    if (r0 < 0 || r0 + 2 * N > last) return cand;
+    const st = range > 60 ? 2 : 1;
+    for (let o = -range; o <= range; o += st) {
+      const c = c0 + o;
+      if (c < 0 || c + 2 * N > last) continue;
+      let s = 0;
+      for (let k = 0; k < 2 * N; k += 4) s += d[r0 + k] * d[c + k];
+      if (s > bs) { bs = s; best = c; }
+    }
+    return best;
+  }
+  spawn(pos, rate, len, fade, win, panL, panR) {
+    let k = -1;
+    for (let i = 0; i < NG; i++) if (!this.gOn[i]) { k = i; break; }
+    if (k < 0) { // steal the oldest relative to its length
+      let mx = -1;
+      for (let i = 0; i < NG; i++) { const a = this.gAge[i] / this.gLen[i]; if (a > mx) { mx = a; k = i; } }
+    }
+    this.gOn[k] = 1; this.gPos[k] = pos; this.gStart[k] = pos; this.gRate[k] = rate; this.gAge[k] = 0; this.gLen[k] = Math.max(8, len);
+    this.gFade[k] = Math.max(1, fade); this.gWin[k] = win; this.gPanL[k] = panL; this.gPanR[k] = panR;
+    this.prev = k;
+    return k;
+  }
+  // a new grain is due: where and how, per algorithm
+  emit(ratio, srcRate, spb) {
+    const fs = this.fs, sr = this.smp.sr, dir = this.rev ? -1 : 1;
+    const pos = this.srcAt(this.u);
+    switch (this.algo) {
+      case 0: { // SMOOTH
+        const f0 = this.f0At(pos);
+        const pk = this.prev, prevOn = pk >= 0 && this.gOn[pk];
+        if (f0 > 0) {
+          // pitch-synchronous: grains two periods long, one per output period, each starting a whole number of
+          // source periods from the last one (same point in the wave), so the spacing sets the pitch
+          const P = sr / f0; // source period
+          const rg = this.form * srcRate * dir;
+          const hop = (P / srcRate) / ratio; // output period
+          let lenS = 2 * P;
+          if (lenS / Math.abs(rg) < 2 * hop) lenS = 2 * hop * Math.abs(rg);
+          const want = pos - (lenS / 2) * dir;
+          let start = want;
+          if (prevOn && this.gWin[pk] === 0) {
+            const ref = this.gStart[pk];
+            const kk = Math.round((want - ref) / P);
+            start = this.align(ref, ref + kk * P, Math.max(2, Math.round(P * 0.12)), P * 0.6);
+          }
+          this.spawn(start, rg, lenS / Math.abs(rg), 0, 0, 1, 1);
+          this.next = Math.max(1, hop);
+        } else {
+          const ref = prevOn ? this.gPos[pk] : pos;
+          const len = this.grain * fs * 0.6;
+          const rg = srcRate * ratio * dir;
+          const start = prevOn ? this.align(ref, pos, Math.round(0.004 * sr)) : pos;
+          this.spawn(start, rg, len, 0, 0, 1, 1);
+          this.next = len / 2;
+        }
+        break;
+      }
+      case 1: { // JUNGLE: hard cycles
+        const len = this.grain * fs;
+        const fade = Math.max(24, len * (0.02 + this.tex * 0.48));
+        this.spawn(pos, srcRate * ratio * dir, len, fade, 1, 1, 1);
+        this.next = Math.max(8, len - fade);
+        break;
+      }
+      case 2: { // WERP: beat-locked
+        const T = this.bars * 4; // timeline length in beats
+        const g = this.beat;
+        const bt = this.u * T;
+        const b0 = Math.floor(bt / g + 1e-6) * g;
+        const segOut = Math.max(16, (b0 + g - bt) * spb);
+        const fade = Math.max(32, (0.001 + this.tex * 0.02) * fs);
+        const p0 = this.srcAt(b0 / T);
+        // read from where the grid line sits in the sample, offset by how far into the cell we start
+        const into = (bt - b0) * spb * srcRate * ratio * dir;
+        this.spawn(p0 + into, srcRate * ratio * dir, segOut + fade, fade, 1, 1, 1);
+        this.next = segOut;
+        break;
+      }
+      default: { // CLOUD
+        const len = this.grain * fs;
+        const spread = this.tex * 0.25 * sr;
+        const jitter = 1 + (noise() * this.tex * 0.012);
+        const pan = noise() * this.tex * 0.8;
+        this.spawn(pos + noise() * spread, srcRate * ratio * jitter * dir, len, 0, 0, Math.sqrt(1 - pan), Math.sqrt(1 + pan));
+        this.next = len / 4;
+      }
+    }
+  }
+  control(spb) {
+    // pitch glide, autotune
+    this.semis += (this.semisT - this.semis) * this.glideK;
+    let want = 0;
+    if (this.tune > 0.005 && this.smp.f0) {
+      const f0 = this.f0At(this.srcAt(this.u));
+      if (f0 > 0) {
+        const m = 69 + 12 * Math.log2(f0 / 440) + this.semis;
+        const base = Math.floor(m);
+        let best = 0, bd = 99;
+        for (let o = -6; o <= 7; o++) {
+          const n = base + o;
+          if (!(this.mask >> (((n % 12) + 12) % 12) & 1)) continue;
+          const d = Math.abs(n - m);
+          if (d < bd) { bd = d; best = n - m; }
+        }
+        want = best * Math.min(1, this.tune * 1.05);
+        this.corr += (want - this.corr) * this.tuneK;
+      }
+    } else this.corr *= 0.9;
+    this.ratio = Math.pow(2, (this.semis + this.corr) / 12);
+    this.du = 1 / Math.max(64, this.bars * 4 * spb);
+  }
+  render(L, R, DS, RS, s, e, spb) {
+    const sm = this.smp, dL = sm.L, dR = sm.R, last = sm.n - 1, stereo = dL !== dR;
+    const srcRate = sm.sr / this.fs;
+    const k = 0.003;
+    let env = this.env, fade = this.fade, u = this.u;
+    for (let i = s; i < e; i++) {
+      if (--this.ctl <= 0) { this.ctl = STCTL; this.u = u; this.control(spb); }
+      if (--this.next <= 0) { this.u = u; this.emit(this.ratio, srcRate, spb); }
+      // grains
+      let al = 0, ar = 0, ws = 0;
+      for (let g = 0; g < NG; g++) {
+        if (!this.gOn[g]) continue;
+        const age = this.gAge[g], len = this.gLen[g];
+        if (age >= len) { this.gOn[g] = 0; continue; }
+        let w;
+        if (this.gWin[g] === 0) w = 0.5 - 0.5 * sinc(age / len + 0.25);
+        else { const f = this.gFade[g]; w = age < f ? age / f : age > len - f ? (len - age) / f : 1; }
+        const pos = this.gPos[g];
+        let ip = Math.floor(pos);
+        const fr = pos - ip;
+        let jp = ip + 1;
+        if (ip < 0) ip = 0; else if (ip > last) ip = last;
+        if (jp < 0) jp = 0; else if (jp > last) jp = last;
+        const xl = dL[ip] + (dL[jp] - dL[ip]) * fr;
+        const xr = stereo ? dR[ip] + (dR[jp] - dR[ip]) * fr : xl;
+        al += xl * w * this.gPanL[g]; ar += xr * w * this.gPanR[g]; ws += w;
+        this.gPos[g] = pos + this.gRate[g];
+        this.gAge[g] = age + 1;
+      }
+      const nrm = 1 / (ws > 0.5 ? ws : 0.5 + (0.5 - ws) * 0.5);
+      let l = al * nrm, r = ar * nrm;
+      // timeline
+      u += this.du;
+      if (u >= 1) u -= 1;
+      // envelope
+      if (this.gate) { env += this.atk; if (env > 1) env = 1; } else { env *= this.relC; if (env < 1e-4) { this.active = false; break; } }
+      if (this.fadeStep > 0) { fade -= this.fadeStep; if (fade <= 0) { this.active = false; break; } }
+      const a = env * fade * this.vel;
+      if (this.fOn) { l = this.fL.run(l); r = this.fR.run(r); }
+      if (this.dOn) { this.dg += (this.dgT - this.dg) * k; l = tanh(l * this.dg) * this.mk; r = tanh(r * this.dg) * this.mk; }
+      this.gL += (this.gLT - this.gL) * k; this.gR += (this.gRT - this.gR) * k;
+      this.sD += (this.sDT - this.sD) * k; this.sR += (this.sRT - this.sR) * k;
+      l *= a; r *= a;
+      L[i] += l * this.gL; R[i] += r * this.gR;
+      const m = (l + r) * 0.5;
+      DS[i] += m * this.sD; RS[i] += m * this.sR;
+    }
+    this.env = env; this.fade = fade; this.u = u;
+  }
+}
+
+// ---------- UNDERTOW: mono bass voice ----------
+const BSP = PARAMS[BASS];
+const BASS_GAIN = 0.5;
+const BCTL = 16;
+class BassVoice {
+  constructor(fs) {
+    this.fs = fs; this.active = false; this.gate = false;
+    this.pa = 0; this.pb = 0.37; this.ps = 0; this.cur = 36; this.target = 36; this.gliding = false;
+    this.stage = 0; this.level = 0; this.fEnv = 0; this.pEnv = 0;
+    this.y1 = 0; this.y2 = 0; this.y3 = 0; this.y4 = 0; this.G = 0.3; this.ctl = 0; this.inc = 0;
+    this.dcx = 0; this.dcy = 0; this.wph = 0; this.acc = 0; this.vel = 1;
+    this.gl = 0; this.gr = 0; this.sd = 0; this.sr = 0;
+  }
+  apply(p) {
+    const fs = this.fs;
+    this.wave = enumIndex(p[0], 5);
+    this.sub = p[1];
+    this.subDiv = enumIndex(p[2], 2) ? 0.25 : 0.5;
+    this.det = Math.pow(2, BSP[3].map(p[3]) / 1200);
+    this.detOn = p[3] > 0.01;
+    this.pAmt = BSP[4].map(p[4]);
+    this.pCoef = Math.exp(-6.9 / (BSP[5].map(p[5]) * fs / BCTL));
+    this.glideK = 1 - Math.exp((-4.6 * BCTL) / (BSP[6].map(p[6]) * fs));
+    this.accAmt = p[7];
+    this.ftype = enumIndex(p[8], 3);
+    this.cut = BSP[9].map(p[9]);
+    this.res = p[10];
+    this.envMod = BSP[11].map(p[11]);
+    this.fDec = BSP[12].map(p[12]);
+    this.ktrk = p[13];
+    this.aStep = 1 / (BSP[14].map(p[14]) * fs);
+    this.dCoef = Math.exp(-6.9 / (BSP[15].map(p[15]) * fs));
+    this.sus = p[16];
+    this.rCoef = Math.exp(-6.9 / (BSP[17].map(p[17]) * fs));
+    const dr = p[18];
+    this.dg = 1 + dr * dr * 14; this.dirt = enumIndex(p[19], 3); this.dmk = 1 / (1 + dr * 1.2);
+    this.wob = p[24];
+    this.wRate = LFO_RATES[enumIndex(p[25], LFO_RATES.length)];
+    const vol = BSP[P_VOL].map(p[P_VOL]) * BASS_GAIN, pan = BSP[P_PAN].map(p[P_PAN]);
+    const a = ((pan + 1) * Math.PI) / 4;
+    this.gl = Math.cos(a) * vol * Math.SQRT2; this.gr = Math.sin(a) * vol * Math.SQRT2;
+    this.sd = BSP[P_DLY].map(p[P_DLY]) * vol; this.sr = BSP[P_REV].map(p[P_REV]) * vol;
+    this.ctl = 0;
+  }
+  noteOn(note, vel, p, slide) {
+    this.apply(p);
+    this.target = note;
+    const accent = vel >= 0.9;
+    this.vel = 0.55 + 0.45 * vel;
+    if (slide && this.gate && this.active) { this.gliding = true; return; }
+    this.gliding = false;
+    if (!this.active) { this.y1 = this.y2 = this.y3 = this.y4 = 0; this.level = 0; this.dcx = this.dcy = 0; this.pa = 0; this.ps = 0; }
+    this.cur = note;
+    this.acc = accent ? this.accAmt : 0;
+    // 303 habit: accented notes get a snappier, brighter filter sweep
+    this.fCoef = Math.exp(-6.9 * BCTL / ((this.fDec * (accent ? 0.6 : 1)) * this.fs));
+    this.fEnv = 1; this.pEnv = 1;
+    this.active = true; this.gate = true; this.stage = 1;
+    this.wph = 0;
+    this.ctl = 0;
+  }
+  noteOff() { if (this.gate) { this.gate = false; if (this.stage) this.stage = 3; } }
+  control(stepLen) {
+    if (this.cur !== this.target) {
+      this.cur += (this.target - this.cur) * (this.gliding ? this.glideK : 1);
+      if (Math.abs(this.cur - this.target) < 0.001) this.cur = this.target;
+    }
+    this.pEnv *= this.pCoef;
+    this.fEnv *= this.fCoef;
+    const n = this.cur + this.pAmt * this.pEnv;
+    this.inc = (440 * Math.pow(2, (n - 69) / 12)) / this.fs;
+    let oct = (this.envMod + this.acc * 2.5) * this.fEnv + (this.ktrk * (n - 48)) / 12;
+    if (this.wob > 0.005) {
+      this.wph += BCTL / (stepLen * this.wRate);
+      this.wph -= Math.floor(this.wph);
+      oct += this.wob * 3.2 * (0.5 - 0.5 * sinc(this.wph + 0.25)) - this.wob * 1.6;
+    }
+    let fc = this.cut * Math.pow(2, oct);
+    if (fc > this.fs * 0.42) fc = this.fs * 0.42;
+    if (fc < 20) fc = 20;
+    const g = Math.tan((Math.PI * fc) / this.fs);
+    this.G = g / (1 + g);
+  }
+  render(L, R, DS, RS, s, e, stepLen) {
+    const wave = this.wave, sub = this.sub, subDiv = this.subDiv, det = this.det, detOn = this.detOn;
+    const ft = this.ftype, k = this.res * (ft === 2 ? 2.2 : 4.15), comp = 1 + k * 0.4;
+    const dg = this.dg, dirt = this.dirt, dmk = this.dmk;
+    let pa = this.pa, pb = this.pb, ps = this.ps, y1 = this.y1, y2 = this.y2, y3 = this.y3, y4 = this.y4;
+    let level = this.level, stage = this.stage, dcx = this.dcx, dcy = this.dcy;
+    for (let i = s; i < e; i++) {
+      if (--this.ctl <= 0) { this.ctl = BCTL; this.control(stepLen); }
+      const inc = this.inc, G = this.G;
+      if (stage === 1) { level += this.aStep; if (level >= 1) { level = 1; stage = 2; } }
+      else if (stage === 2) level = this.sus + (level - this.sus) * this.dCoef;
+      else if (stage === 3) { level *= this.rCoef; if (level < 0.00002) { level = 0; stage = 0; this.active = false; break; } }
+      pa += inc; if (pa >= 1) pa -= 1;
+      let x;
+      switch (wave) {
+        case 0: x = sinc(pa); break;
+        case 1: x = pa < 0.5 ? 4 * pa - 1 : 3 - 4 * pa; break;
+        case 2: x = 2 * pa - 1 - polyblep(pa, inc); break;
+        case 3: { x = (pa < 0.5 ? 1 : -1) + polyblep(pa, inc); let t2 = pa + 0.5; if (t2 >= 1) t2 -= 1; x -= polyblep(t2, inc); break; }
+        default: { x = (pa < 0.25 ? 1 : -1) + polyblep(pa, inc); let t2 = pa + 0.75; if (t2 >= 1) t2 -= 1; x -= polyblep(t2, inc); x += 0.5; }
+      }
+      if (detOn) {
+        const ib = inc * det;
+        pb += ib; if (pb >= 1) pb -= 1;
+        x = (x + (wave === 0 ? sinc(pb) : wave === 1 ? (pb < 0.5 ? 4 * pb - 1 : 3 - 4 * pb) : 2 * pb - 1 - polyblep(pb, ib))) * 0.6;
+      }
+      ps += inc * subDiv; if (ps >= 1) ps -= 1;
+      const sx = sinc(ps) * sub * 1.1;
+      // ladder (sub stays out of it, clean and centred)
+      const fbs = ft === 1 ? y3 : y4;
+      const u = tanh(x * comp - k * fbs);
+      let v = (u - y1) * G; const s1 = v + y1; y1 = s1 + v;
+      v = (s1 - y2) * G; const s2 = v + y2; y2 = s2 + v;
+      v = (s2 - y3) * G; const s3 = v + y3; y3 = s3 + v;
+      v = (s3 - y4) * G; const s4 = v + y4; y4 = s4 + v;
+      let f = ft === 0 ? s4 : ft === 1 ? s3 : s2;
+      f += sx;
+      f *= dg;
+      if (dirt === 0) f = tanh(f);
+      else if (dirt === 1) f = f > 1 ? 1 : f < -1 ? -1 : f;
+      else f = sinc(f * 0.25);
+      f *= dmk;
+      const dy = f - dcx + 0.997 * dcy; dcx = f; dcy = dy;
+      const y = dy * level * this.vel * (1 + this.acc * 0.35);
+      L[i] += y * this.gl; R[i] += y * this.gr; DS[i] += y * this.sd; RS[i] += y * this.sr;
+    }
+    this.pa = pa; this.pb = pb; this.ps = ps; this.y1 = y1; this.y2 = y2; this.y3 = y3; this.y4 = y4;
+    this.level = level; this.stage = stage; this.dcx = dcx; this.dcy = Math.abs(dcy) < 1e-20 ? 0 : dcy;
+  }
+}
+
 class GrooveProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -1486,6 +1893,7 @@ class GrooveProcessor extends AudioWorkletProcessor {
         // RAZOR / CANOPY parts are made on first use
         bv: null, bvi: 0, bus: null, smp: null, slices: [], obpm: 120,
         cs: null, cp: null, chords: [], seqGid: -1,
+        sv: null, svi: 0, fidx: 0, bs: null,
       });
     }
     // CANOPY wavetables: built once here, before any audio runs, so no chord track ever causes a dropout
@@ -1500,6 +1908,7 @@ class GrooveProcessor extends AudioWorkletProcessor {
     this.env = 0;
     this.evTracks = []; this.evSteps = []; this.evTimes = []; this.wraps = [];
     this.peak = 0;
+    this.harm = 0; // pitch classes of the chord playing on CANOPY (TAFFY autotune can follow it)
     this.applyMaster();
     this.port.onmessage = (e) => this.onMsg(e.data);
   }
@@ -1523,6 +1932,8 @@ class GrooveProcessor extends AudioWorkletProcessor {
           tr.lfo.last.fill(NaN);
           if (tr.fm.active) tr.fm.apply(tr.merged);
         } else if (tr.type === CHORD && tr.cs) tr.cs.apply(tr.merged);
+        else if (tr.type === STRETCH && tr.sv) { for (const v of tr.sv) if (v.active) v.update(tr.merged, this.harm); }
+        else if (tr.type === BASS && tr.bs && tr.bs.active) tr.bs.apply(tr.merged);
         break;
       }
       case 'step': this.tracks[m.i].steps[m.s] = m.step; break;
@@ -1550,10 +1961,9 @@ class GrooveProcessor extends AudioWorkletProcessor {
       case 'preview': this.preview(m.i, m.note, m.vel, m.locks, m.sl, m.ch); break;
       case 'sample': {
         const tr = this.tracks[m.i];
-        if (!m.L) { if (tr.bv) for (const v of tr.bv) v.fadeOut(4); tr.smp = null; break; }
-        this.ensure(tr, BREAK);
-        for (const v of tr.bv) v.fadeOut(4);
-        tr.smp = m.L ? { L: m.L, R: m.R || m.L, n: m.L.length, sr: m.sr || this.fs } : null;
+        if (tr.bv) for (const v of tr.bv) v.fadeOut(4);
+        if (tr.sv) for (const v of tr.sv) v.fadeOut(6);
+        tr.smp = m.L ? { L: m.L, R: m.R || m.L, n: m.L.length, sr: m.sr || this.fs, f0: m.f0 || null, hop: m.hop || 256 } : null;
         break;
       }
       case 'slices': this.tracks[m.i].slices = m.slices; this.tracks[m.i].obpm = m.obpm || 120; break;
@@ -1564,6 +1974,7 @@ class GrooveProcessor extends AudioWorkletProcessor {
         this.ensure(tr, CHORD);
         const p = this.mergeLocks(tr, null);
         tr.cs.apply(p);
+        this.harm = pcMask(m.notes);
         tr.cp.start(tr.cs, p, m.notes, m.order, m.vel ?? 0.85, this.frame, this.stepDur(tr), true);
         break;
       }
@@ -1584,12 +1995,18 @@ class GrooveProcessor extends AudioWorkletProcessor {
     } else if (type === CHORD && !tr.cs) {
       tr.cs = new ChordSynth(this.fs, this.wt);
       tr.cp = new ChordPlayer(this.fs);
-    }
+    } else if (type === STRETCH && !tr.sv) {
+      tr.sv = [new StretchVoice(this.fs), new StretchVoice(this.fs)];
+    } else if (type === BASS && !tr.bs) tr.bs = new BassVoice(this.fs);
   }
 
   setTrack(i, d) {
     const tr = this.tracks[i];
-    if (tr.type !== d.type) { this.silenceTrack(tr, 5); tr.fm.active = tr.fm.active && d.type === FM; }
+    if (tr.type !== d.type) {
+      this.silenceTrack(tr, 5);
+      tr.fm.active = tr.fm.active && d.type === FM;
+      if (tr.bs) tr.bs.active = tr.bs.active && d.type === BASS;
+    }
     tr.type = d.type;
     this.ensure(tr, d.type);
     tr.params.set(d.params);
@@ -1608,6 +2025,8 @@ class GrooveProcessor extends AudioWorkletProcessor {
     if (tr.fm.active) tr.fm.noteOff();
     if (tr.bv) for (const v of tr.bv) v.fadeOut(ms);
     if (tr.cs) { tr.cp.stop(tr.cs); tr.cs.kill(ms); }
+    if (tr.sv) for (const v of tr.sv) v.fadeOut(ms);
+    if (tr.bs) tr.bs.noteOff();
     tr.gateOff = Infinity;
   }
 
@@ -1643,6 +2062,8 @@ class GrooveProcessor extends AudioWorkletProcessor {
     for (const tr of this.tracks) {
       tr.rLeft = 0;
       tr.fm.noteOff();
+      if (tr.bs) tr.bs.noteOff();
+      if (tr.sv) for (const v of tr.sv) v.release();
       tr.gateOff = Infinity;
       if (tr.cp && tr.cp.cur !== tr.cp.live) tr.cp.end(tr.cs, tr.cp.cur);
     }
@@ -1674,7 +2095,28 @@ class GrooveProcessor extends AudioWorkletProcessor {
       const c = tr.chords[(st.ch | 0)] || tr.chords[0];
       tr.cs.apply(p);
       if (!c || !c.n || !c.n.length) return;
+      this.harm = pcMask(c.n);
       tr.seqGid = tr.cp.start(tr.cs, p, c.n, c.o, isRatchet ? st.vel * 0.85 : st.vel, t0 ?? this.frame, this.stepDur(tr), false);
+      tr.gateOff = dur;
+      return;
+    }
+    if (tr.type === STRETCH) {
+      if (!tr.smp) return;
+      const old = tr.sv[tr.svi];
+      old.fadeOut(isRatchet ? 3 : 10);
+      tr.svi ^= 1;
+      const v = tr.sv[tr.svi];
+      v.fadeOut(3);
+      const from = PARAMS[STRETCH][ST_FROM].map(p[ST_FROM]);
+      // AUTO: read where the song is: step index over the timeline's length in steps
+      const span = 16 * PARAMS[STRETCH][ST_BARS_P].map(p[ST_BARS_P]) * SPEEDS[tr.speed];
+      const u0 = from >= 0 ? from : tr.fidx / span;
+      v.start(tr.smp, p, isRatchet ? st.vel * 0.85 : st.vel, u0, this.harm);
+      tr.gateOff = dur;
+      return;
+    }
+    if (tr.type === BASS) {
+      tr.bs.noteOn(st.note, isRatchet ? Math.min(st.vel, 0.85) : st.vel, p, !isRatchet && !!st.slide);
       tr.gateOff = dur;
       return;
     }
@@ -1722,7 +2164,8 @@ class GrooveProcessor extends AudioWorkletProcessor {
     if (st && st.on && !tr.mute && (st.prob >= 1 || Math.random() < st.prob)) {
       const rat = Math.max(1, st.rat | 0);
       let gate = st.len * D;
-      if (tr.type === FM) {
+      tr.fidx = tr.idx;
+      if (tr.type === FM || tr.type === BASS) {
         const nx = tr.steps[(tr.idx + 1) % len];
         if (nx && nx.on && nx.slide) gate = Math.max(gate, D * 1.08);
       }
@@ -1735,6 +2178,11 @@ class GrooveProcessor extends AudioWorkletProcessor {
       this.evTracks.push(ti); this.evSteps.push(tr.idx); this.evTimes.push(t0 / this.fs);
     } else {
       this.evTracks.push(ti); this.evSteps.push(-1 - tr.idx); this.evTimes.push(t0 / this.fs);
+      // TAFFY: steps without a note still carry locks (the pitch lane): they change the held note from here on,
+      // and the change holds until the next lock or the next note
+      if (tr.type === STRETCH && st && st.locks && tr.sv && tr.sv[tr.svi].active && !tr.mute) {
+        tr.sv[tr.svi].update(this.mergeLocks(tr, st && st.locks), this.harm);
+      }
     }
     if (tr.type === FM) tr.lfo.onStep(tr.merged);
     tr.grid += D;
@@ -1770,6 +2218,8 @@ class GrooveProcessor extends AudioWorkletProcessor {
         if (tr.gateOff < lim && tr.gateOff <= tn && tr.gateOff <= tq && tr.gateOff <= tp) {
           tr.gateOff = Infinity;
           if (chord) tr.cp.end(tr.cs, tr.seqGid);
+          else if (tr.type === STRETCH) { if (tr.sv) tr.sv[tr.svi].release(); }
+          else if (tr.type === BASS) { if (tr.bs) tr.bs.noteOff(); }
           else tr.fm.noteOff();
         } else if (tp < lim && tp <= tn && tp <= tq) {
           tr.cp.run(tr.cs);
@@ -1788,7 +2238,11 @@ class GrooveProcessor extends AudioWorkletProcessor {
     const tr = this.tracks[i];
     const st = { on: 1, vel: vel ?? 0.9, note: note ?? 60, len: 1, slide: 0, sl: sl === -1 ? -1 : sl | 0, ch: ch | 0, locks: locks || null };
     if (tr.type === DRUM || tr.type === BREAK) this.fire(i, tr, st, 0, false);
-    else this.fire(i, tr, st, this.frame + this.fs * (tr.type === CHORD ? 0.6 : 0.35), false, this.frame);
+    else {
+      tr.fidx = 0;
+      const len = tr.type === STRETCH ? 2.5 : tr.type === CHORD ? 0.6 : 0.35;
+      this.fire(i, tr, st, this.frame + this.fs * len, false, this.frame);
+    }
   }
 
   renderFM(tr, L, R, DS, RS, s, e) {
@@ -1819,6 +2273,7 @@ class GrooveProcessor extends AudioWorkletProcessor {
     const mL = this.mixL, mR = this.mixR, ds = this.ds, rs = this.rs;
     mL.fill(0); mR.fill(0); ds.fill(0); rs.fill(0);
     const frame = this.frame;
+    const spb0 = this.spb();
     let pos = 0;
     let guard = 0;
     while (pos < n && guard++ < 256) {
@@ -1852,6 +2307,12 @@ class GrooveProcessor extends AudioWorkletProcessor {
           const tL = this.tL, tR = this.tR;
           tL.fill(0, pos, end); tR.fill(0, pos, end);
           tr.cs.render(tL, tR, mL, mR, ds, rs, pos, end, this.stepDur(tr));
+        } else if (tr.type === STRETCH) {
+          const sv = tr.sv;
+          if (sv[0].active) sv[0].render(mL, mR, ds, rs, pos, end, spb0);
+          if (sv[1].active) sv[1].render(mL, mR, ds, rs, pos, end, spb0);
+        } else if (tr.type === BASS) {
+          if (tr.bs.active) tr.bs.render(mL, mR, ds, rs, pos, end, this.stepDur(tr));
         }
       }
       pos = end;

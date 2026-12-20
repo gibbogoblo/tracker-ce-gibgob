@@ -52,7 +52,7 @@ async function drag(sel, dy) {
 async function layoutOK(where) {
   const over = await F(() => [...document.querySelectorAll('.view:not([hidden]) *, #sheet *')].filter((e) => {
     const r = e.getBoundingClientRect();
-    if (!r.width || e.closest('#tabs') || e.closest('.chips')) return false;
+    if (!r.width || e.closest('#tabs') || e.closest('.chips') || e.closest('.picker')) return false;
     return r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || r.left < -1 || r.top < -1;
   }).map((e) => e.id || e.className).slice(0, 5));
   assert.deepEqual(over, [], `no overflow (${where})`);
@@ -75,9 +75,11 @@ await shot('home-empty');
 // ---------- empty square -> machine picker -> drum machine
 await page.tap('.clip:nth-child(1)');
 await page.waitForSelector('.mcard');
-assert.equal(await page.locator('.mcard').count(), 4);
+assert.equal(await page.locator('.mcard').count(), 6);
+await shot('picker');
 await layoutOK('picker');
 await shot('picker');
+await layoutOK('picker');
 await page.tap('.mcard.th-drum .mcat:has-text("Kicks")');
 assert.ok(await page.isVisible('#machine'), 'machine opens');
 assert.ok(await F(() => document.querySelector('#machine').classList.contains('th-drum')));
@@ -288,6 +290,8 @@ await page.evaluate(() => window.fizzBack());
 
 // ---------- CANOPY chord machine
 await page.tap('.clip:nth-child(4)');
+await page.waitForTimeout(300);
+assert.ok(await page.isVisible('.mcard'), 'the tap that opens the picker does not also close it (square under the × button)');
 await page.tap('.mcard.th-canopy .mcat:has-text("Pads")');
 assert.ok(await F(() => document.querySelector('#machine').classList.contains('th-canopy')), 'canopy theme');
 assert.ok(await page.isVisible('#pads'), 'pads view');
@@ -333,7 +337,88 @@ await page.tap('.tab:has-text("WAVE")');
 await shot('canopy-wave');
 await page.tap('#padsBtn');
 await page.evaluate(() => window.fizzBack());
-await shot('home-4machines');
+
+// ---------- UNDERTOW bass follows CANOPY
+await page.tap('.clip:nth-child(5)');
+await page.tap('.mcard.th-undertow .mcat:has-text("Acid")');
+assert.ok(await F(() => document.querySelector('#machine').classList.contains('th-undertow')), 'undertow theme');
+const bassCheck = () => F(async () => {
+  const BG = await import('./js/bassgen.js');
+  const P = window.__fizz.P, b = P.tracks[4];
+  const hm = BG.harmonyFor(P, b), chg = BG.changes(hm.list);
+  let bad = 0, n = 0;
+  for (let i = 0; i < b.length; i++) if (chg[i]) { n++; if (!(b.steps[i].on && BG.inChord(P, b, i, b.steps[i].note, hm))) bad++; }
+  return { type: b.type, src: hm.src, len: b.length, chLen: P.tracks[3].length, on: b.steps.filter((s) => s.on).length, n, bad };
+});
+let bs = await bassCheck();
+assert.equal(bs.type, 5);
+assert.equal(bs.src, 3, 'bass reads the CANOPY track');
+assert.equal(bs.len, bs.chLen, 'bass loop matches the chord loop');
+assert.ok(bs.on > 4 && bs.n > 0 && bs.bad === 0, `every chord change lands on a chord tone ${JSON.stringify(bs)}`);
+await layoutOK('undertow');
+await shot('undertow');
+await page.tap('.tab.gen');
+await page.tap('#panel .btn:has-text("BASSLINE")');
+await layoutOK('undertow gen');
+await shot('undertow-gen');
+const bFirst = await F(() => window.__fizz.P.tracks[4].steps.findIndex((s) => s.on));
+await hold(`#grid .cell:nth-child(${(bFirst % 16) + 1})`, 600);
+assert.ok(await page.isVisible('#panel .tile:has-text("NOTE")'), 'note tile on the step');
+await layoutOK('undertow step');
+await page.evaluate(() => { window.fizzBack(); window.fizzBack(); });
+// change the chords: the bass refits
+await page.tap('.clip:nth-child(4)');
+await page.tap('.tab:has-text("CHORD")');
+await page.tap('#panel .btn:has-text("LIST")');
+await page.tap('#sheet .chips .btn:has-text("J-6")');
+await page.tap('.clist .btn:nth-child(9)');
+await page.waitForTimeout(100);
+bs = await bassCheck();
+assert.ok(bs.bad === 0, `bass refits after chord change ${JSON.stringify(bs)}`);
+await page.evaluate(() => window.fizzBack());
+
+// ---------- TAFFY vocal stretch
+await page.tap('.clip:nth-child(6)');
+await page.tap('.mcard.th-taffy .mcat:has-text("Clean vocal")');
+assert.ok(await F(() => document.querySelector('#machine').classList.contains('th-taffy')), 'taffy theme');
+await page.waitForFunction(() => window.__sent.some((m) => m.t === 'sample' && m.i === 5 && m.f0 && m.f0.length > 10), null, { timeout: 8000 });
+let tf = await F(() => { const t = window.__fizz.P.tracks[5]; return { type: t.type, len: t.length, s0: t.steps[0].len, on: t.steps.filter((s) => s.on).length, smp: t.smp && t.smp.id }; });
+assert.deepEqual(tf, { type: 4, len: 128, s0: 128, on: 1, smp: tf.smp }, 'one note over 8 bars');
+assert.ok(tf.smp && tf.smp.startsWith('v:'));
+assert.ok(await F(() => document.querySelector('.tab.on').textContent === 'SAMPLE'), 'opens on SAMPLE');
+await page.waitForTimeout(150);
+await layoutOK('taffy');
+await shot('taffy');
+// drag the start handle to a quarter of the way in
+{
+  const b = await box('#panel .wave canvas');
+  const x0 = b.x - b.w / 2 + 2;
+  await page.mouse.move(x0, b.y); await page.mouse.down();
+  await page.mouse.move(x0 + b.w * 0.25, b.y, { steps: 6 }); await page.mouse.up();
+  const st = await F(() => window.__fizz.P.tracks[5].params[2]);
+  assert.ok(st > 0.2 && st < 0.3, `start handle moved (${st})`);
+}
+// fewer bars: pattern and the note follow
+await drag('#panel .tile:nth-child(3)', -60); // BARS down
+tf = await F(() => { const t = window.__fizz.P.tracks[5]; return { len: t.length, s0: t.steps[0].len }; });
+assert.ok(tf.len < 128 && tf.s0 === tf.len, `bars change the pattern ${JSON.stringify(tf)}`);
+// pitch lane
+await page.tap('#laneBtn');
+assert.ok(await page.isVisible('#lane') && await page.isHidden('#grid'), 'lane view');
+{
+  const b = await box('#lane');
+  await page.mouse.click(b.x - b.w / 2 + b.w * (4.5 / 16), b.y - b.h * 0.3);
+  const lk = await F(() => { const l = window.__fizz.P.tracks[5].steps[4].locks; return l && l[5]; });
+  assert.ok(lk > 0.5, 'lane sets a pitch above zero');
+}
+await layoutOK('taffy lane');
+await shot('taffy-lane');
+await page.tap('#laneBtn');
+await page.tap('.tab:has-text("PITCH")');
+await layoutOK('taffy pitch');
+await shot('taffy-pitch');
+await page.evaluate(() => window.fizzBack());
+await shot('home-6machines');
 
 // ---------- new empty project + ✨ sets up a starter kit
 await page.tap('#menu');
@@ -346,7 +431,7 @@ await shot('home-groove');
 await page.tap('#home .undo');
 assert.equal(await page.locator('.clip.empty').count(), 16, 'undo groove');
 await page.tap('#home .undo');
-assert.equal(await F(() => window.__fizz.P.tracks.filter((t) => t.used).length), 4, 'undo new project');
+assert.equal(await F(() => window.__fizz.P.tracks.filter((t) => t.used).length), 6, 'undo new project');
 
 // evolve at loop ends runs without errors
 await page.evaluate(() => { window.__fizz.P.tracks.forEach((t) => (t.gen.mutate = 1)); });

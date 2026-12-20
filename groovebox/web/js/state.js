@@ -1,8 +1,10 @@
 // Project model, defaults, validation and persistence.
-import { DRUM, FM, BREAK, CHORD, NTYPES, NTRACKS, MAXSTEPS, NPARAMS, defaultParams, MASTER_DEFAULTS, SPEEDS, DELAY_TIMES, clamp01 } from './params.js';
+import { DRUM, FM, BREAK, CHORD, STRETCH, BASS, NTYPES, NTRACKS, MAXSTEPS, NPARAMS, defaultParams, MASTER_DEFAULTS, SPEEDS, DELAY_TIMES, clamp01 } from './params.js';
 import { NPADS, POOL, J6_COUNT, newPad, padNotes, defaultPads } from './chords.js';
 import { defaultChop, SLICE_COUNTS, BARS_OPTS, BUILTIN } from './breaks.js';
+import { VOX } from './stretch.js';
 import { BSTYLES } from './breakgen.js';
+import { BASS_STYLES } from './bassgen.js';
 import { FACTORY, findPreset, presetsFor } from './presets.js';
 import { defaultGen, defaultMask, genDrumRhythm, genFM, refreshNotes, degToNote } from './gen.js';
 
@@ -11,7 +13,7 @@ export const COLORS = [
   '#8f6bff', '#c86bff', '#ff6bd6', '#ff6b8f', '#ffa96b', '#e7ff6b', '#6bffb4', '#6be4ff',
 ];
 
-export const newStep = () => ({ on: 0, vel: 0.8, prob: 1, rat: 1, deg: 0, note: 48, len: 0.5, slide: 0, sl: 0, ch: 0, frz: 0, locks: null });
+export const newStep = () => ({ on: 0, vel: 0.8, prob: 1, rat: 1, deg: 0, note: 48, len: 0.5, slide: 0, sl: 0, ch: 0, bt: -1, frz: 0, locks: null });
 
 export function newTrack(type, presetName, i, used = true) {
   const pr = findPreset(presetName, type) || FACTORY.find((p) => p.type === type);
@@ -42,7 +44,13 @@ export function newTrack(type, presetName, i, used = true) {
     t.pad = 0; // the pad being edited
     t.length = 32;
   }
-  if (type === FM || type === BREAK || type === CHORD) applyCatGen(t);
+  if (type === STRETCH) {
+    t.smp = null;
+    t.length = 128; // 8 bars: the whole sample, one note
+    t.steps[0].on = 1; t.steps[0].len = 128; t.steps[0].vel = 0.9;
+  }
+  if (type === BASS) t.length = 32;
+  if (type === FM || type === BREAK || type === CHORD || type === BASS) applyCatGen(t);
   refreshNotes(t);
   return t;
 }
@@ -60,6 +68,16 @@ export function applyCatGen(t) {
     g.ratchet = st === 2 ? 0.45 : 0.15;
     g.edits = st === 4 ? 0.2 : st === 2 ? 0.75 : 0.5;
     g.ghosts = st === 1 || st === 3 ? 0.2 : 0.35;
+    return;
+  }
+  if (t.type === BASS) {
+    const st = Math.max(0, BASS_STYLES.indexOf(t.cat));
+    g.bsty = (st + 0.5) / BASS_STYLES.length;
+    g.boct = ({ SUB: 0, ACID: 1, BOUNCE: 1, GARAGE: 0, ROLLER: 0 }[t.cat] ?? 0) / 3 + 0.5 / 3;
+    g.density = { SUB: 0.35, ACID: 0.6, BOUNCE: 0.5, GARAGE: 0.5, ROLLER: 0.4 }[t.cat] ?? 0.5;
+    g.slide = { SUB: 0.05, ACID: 0.35, BOUNCE: 0.1, GARAGE: 0.3, ROLLER: 0.25 }[t.cat] ?? 0.15;
+    g.accent = t.cat === 'ACID' ? 0.45 : 0.25;
+    g.jumps = { SUB: 0, ACID: 0.4, BOUNCE: 0.6, GARAGE: 0.25, ROLLER: 0.2 }[t.cat] ?? 0.3;
     return;
   }
   if (t.type === CHORD) {
@@ -128,10 +146,11 @@ function cleanStep(s, gen, type) {
   o.prob = num(s.prob, 1, 0, 1);
   o.rat = Math.round(num(s.rat, 1, 1, 4));
   o.deg = Math.round(num(s.deg, 0, -48, 96));
-  o.len = num(s.len, 0.5, 0.05, 16);
+  o.len = num(s.len, 0.5, 0.05, MAXSTEPS);
   o.slide = s.slide ? 1 : 0;
   o.sl = Math.round(num(s.sl, 0, 0, 63));
   o.ch = Math.round(num(s.ch, 0, 0, NPADS - 1));
+  o.bt = Math.round(num(s.bt, -1, -1, 24));
   o.frz = s.frz ? 1 : 0;
   if (s.locks && typeof s.locks === 'object') {
     const l = {};
@@ -144,7 +163,7 @@ function cleanStep(s, gen, type) {
     }
     o.locks = n ? l : null;
   }
-  o.note = type === FM ? degToNote(gen, o.deg) : 48;
+  o.note = type === FM ? degToNote(gen, o.deg) : type === BASS ? Math.round(num(s.note, 36, 12, 96)) : 48;
   return o;
 }
 
@@ -195,11 +214,14 @@ export function cleanTrack(t, i) {
   if (typeof t.color === 'string' && /^#[0-9a-f]{6}$/i.test(t.color)) base.color = t.color;
   if (Array.isArray(t.steps)) base.steps = Array.from({ length: MAXSTEPS }, (_, k) => cleanStep(t.steps[k], base.gen, type));
   base.used = typeof t.used === 'boolean' ? t.used : base.steps.some((s) => s.on);
-  if (type === BREAK) {
+  if (type === BREAK || type === STRETCH) {
     const sm = t.smp;
-    base.smp = sm && typeof sm === 'object' && typeof sm.id === 'string' && /^(b:\d+|u:[\w-]+)$/.test(sm.id)
-      ? { id: sm.id, name: typeof sm.name === 'string' ? sm.name.slice(0, 40) : 'Break' } : null;
+    base.smp = sm && typeof sm === 'object' && typeof sm.id === 'string' && /^(b:\d+|v:\d+|u:[\w-]+)$/.test(sm.id)
+      ? { id: sm.id, name: typeof sm.name === 'string' ? sm.name.slice(0, 40) : 'Sample' } : null;
     if (base.smp && base.smp.id.startsWith('b:') && !BUILTIN[+base.smp.id.slice(2)]) base.smp = null;
+    if (base.smp && base.smp.id.startsWith('v:') && !VOX[+base.smp.id.slice(2)]) base.smp = null;
+  }
+  if (type === BREAK) {
     const c = t.chop && typeof t.chop === 'object' ? t.chop : {};
     base.chop = {
       mode: Math.round(num(c.mode, 0, 0, 1)), n: Math.round(num(c.n, 2, 0, SLICE_COUNTS.length - 1)),

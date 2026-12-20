@@ -1,6 +1,6 @@
 // Factory presets. Written in physical units, converted to normalized params.
 import {
-  DRUM, FM, BREAK, CHORD, NPARAMS, WT_NAMES, FEELS, STRUM_DIRS, ARP_MODES, defaultParams, DRUM_WAVES, DRUM_RATIOS, FILTER_TYPES, FM_ALGOS, FM_RATIOS, enumValue,
+  DRUM, FM, BREAK, CHORD, STRETCH, BASS, NPARAMS, ST_ALGOS, ST_BARS, ST_TUNE_SRC, BS_WAVES, BS_FILTERS, BS_DIRT, SCALE_NAMES, WT_NAMES, FEELS, STRUM_DIRS, ARP_MODES, defaultParams, DRUM_WAVES, DRUM_RATIOS, FILTER_TYPES, FM_ALGOS, FM_RATIOS, enumValue,
   FM_MODWAVES, FM_DIRT, FM_FILTERS, LFO_WAVES, LFO_RATES, LFO_MODES, LFO_DESTS, lfoIdx,
 } from './params.js';
 
@@ -94,6 +94,10 @@ export const BREAK_CATS = ['JUNGLE', 'DNB', 'BREAKCORE', 'HALFTIME', 'RAW'];
 export const BREAK_CAT_LABEL = { JUNGLE: 'Jungle', DNB: 'Drum & bass', BREAKCORE: 'Breakcore', HALFTIME: 'Halftime', RAW: 'Raw break' };
 export const CHORD_CATS = ['PAD', 'KEYS', 'STAB', 'PLUCK', 'DREAM'];
 export const CHORD_CAT_LABEL = { PAD: 'Pads', KEYS: 'Keys', STAB: 'Stabs', PLUCK: 'Plucks · strums', DREAM: 'Dream · arps' };
+export const STRETCH_CATS = ['VOX', 'JUNGLE', 'WERP', 'CLOUD'];
+export const STRETCH_CAT_LABEL = { VOX: 'Clean vocal', JUNGLE: 'Jungle stretch', WERP: 'Werp loop', CLOUD: 'Cloud' };
+export const BASS_CATS = ['SUB', 'ACID', 'BOUNCE', 'GARAGE', 'ROLLER'];
+export const BASS_CAT_LABEL = { SUB: 'Sub', ACID: 'Acid', BOUNCE: 'Bounce', GARAGE: 'Garage', ROLLER: 'Roller (DnB)' };
 
 const D = (cat, name, s) => ({ type: DRUM, cat, name, p: drum(s) });
 const M = (cat, name, s) => ({ type: FM, cat, name, p: fm(s) });
@@ -282,6 +286,105 @@ FACTORY.push(
   C('DREAM', 'Morph Drift', { table: 'VOCAL', morph: 0.1, menv: 0.6, mdec: 4, mlfo: 0.5, mrate: 32, det: 10, spread: 0.85, cut: 4000, res: 0.15, chorus: 0.6, atk: 1.2, dec: 3, sus: 0.8, rel: 2.5, rev: 0.6, dly: 0.2 }),
   C('DREAM', 'Sync Sweep', { table: 'SYNC', morph: 0.0, menv: 0.8, mdec: 2.5, det: 9, spread: 0.7, cut: 3500, res: 0.25, fenv: 1, fdec: 2, drive: 0.2, chorus: 0.4, atk: 0.3, dec: 2.5, sus: 0.6, rel: 1.8, rev: 0.45, dly: 0.25 }),
   C('DREAM', 'Arp Rain', { table: 'GLASS', morph: 0.4, mlfo: 0.4, mrate: 16, det: 5, spread: 0.9, filt: 'LP12', cut: 6000, fenv: 1, fdec: 0.3, chorus: 0.45, atk: 0.002, dec: 0.6, sus: 0.2, rel: 0.7, rev: 0.5, dly: 0.35, feel: 'ARP', arp: 'UP-DN', arate: 0, aoct: 3, agate: 0.7 }),
+);
+
+// ---- TAFFY (stretch) ----
+function taffy(s) {
+  const p = defaultParams(STRETCH);
+  const set = (i, v) => { if (v !== undefined) p[i] = Math.max(0, Math.min(1, v)); };
+  set(0, s.algo ? opt(ST_ALGOS, s.algo) : undefined);
+  set(1, s.bars !== undefined ? enumValue(ST_BARS.indexOf(s.bars), ST_BARS.length) : undefined);
+  set(5, s.pitch !== undefined ? enumValue(s.pitch + 24, 49) : undefined);
+  set(6, s.fine !== undefined ? s.fine / 200 + 0.5 : undefined);
+  set(7, s.grain !== undefined ? inv(s.grain, 0.008, 0.25) : undefined);
+  set(8, s.tex);
+  set(9, s.skew !== undefined ? s.skew / 2 + 0.5 : undefined);
+  set(10, s.beat !== undefined ? enumValue(s.beat, 4) : undefined);
+  set(11, s.rev !== undefined ? enumValue(s.rev ? 1 : 0, 2) : undefined);
+  set(12, s.tune);
+  set(13, s.speed !== undefined ? inv(s.speed, 0.001, 0.4) : undefined);
+  set(14, s.src ? opt(ST_TUNE_SRC, s.src) : undefined);
+  set(15, s.atk !== undefined ? inv(s.atk, 0.001, 1) : undefined);
+  set(16, s.rel !== undefined ? inv(s.rel, 0.005, 2) : undefined);
+  set(17, s.tone !== undefined ? s.tone / 2 + 0.5 : undefined);
+  set(18, s.drive);
+  set(19, s.form !== undefined ? s.form / 2 + 0.5 : undefined);
+  set(20, s.vol);
+  set(22, s.dly);
+  set(23, s.verb);
+  set(24, s.glide !== undefined ? inv(s.glide, 0.001, 0.5) : undefined);
+  return p;
+}
+const S = (cat, name, s) => ({ type: STRETCH, cat, name, p: taffy(s), smp: s.smp || 'v:0' });
+
+// ---- UNDERTOW (bass) ----
+function bass(s) {
+  const p = defaultParams(BASS);
+  const set = (i, v) => { if (v !== undefined) p[i] = Math.max(0, Math.min(1, v)); };
+  set(0, s.wave ? opt(BS_WAVES, s.wave) : undefined);
+  set(1, s.sub);
+  set(2, s.subOct !== undefined ? enumValue(s.subOct - 1, 2) : undefined);
+  set(3, s.det !== undefined ? Math.sqrt(s.det / 40) : undefined);
+  set(4, s.penv !== undefined ? Math.sqrt(s.penv / 24) : undefined);
+  set(5, s.pdec !== undefined ? inv(s.pdec, 0.005, 0.5) : undefined);
+  set(6, s.glide !== undefined ? inv(s.glide, 0.005, 0.4) : undefined);
+  set(7, s.accent);
+  set(8, s.filter ? opt(BS_FILTERS, s.filter) : undefined);
+  set(9, s.cut !== undefined ? inv(s.cut, 30, 12000) : undefined);
+  set(10, s.res);
+  set(11, s.env !== undefined ? s.env / 7 : undefined);
+  set(12, s.fdec !== undefined ? inv(s.fdec, 0.01, 2) : undefined);
+  set(13, s.ktrk);
+  set(14, s.atk !== undefined ? inv(s.atk, 0.001, 0.5) : undefined);
+  set(15, s.dec !== undefined ? inv(s.dec, 0.01, 4) : undefined);
+  set(16, s.sus);
+  set(17, s.rel !== undefined ? inv(s.rel, 0.005, 2) : undefined);
+  set(18, s.drive);
+  set(19, s.dirt ? opt(BS_DIRT, s.dirt) : undefined);
+  set(20, s.vol);
+  set(22, s.dly);
+  set(23, s.verb);
+  set(24, s.wob);
+  set(25, s.wrate !== undefined ? nearest(LFO_RATES, s.wrate) : undefined);
+  return p;
+}
+const U = (cat, name, s) => ({ type: BASS, cat, name, p: bass(s) });
+
+FACTORY.push(
+  // ---- TAFFY: smp = the sample the sound starts with (v: built-in vocal, b: built-in break)
+  S('VOX', 'Clean Stretch', { smp: 'v:0', algo: 'SMOOTH', bars: 8, atk: 0.01, rel: 0.2, verb: 0.15 }),
+  S('VOX', 'Tuned Soul', { smp: 'v:0', algo: 'SMOOTH', bars: 8, tune: 0.9, speed: 0.04, atk: 0.01, rel: 0.2, verb: 0.2, dly: 0.08 }),
+  S('VOX', 'Robot Hook', { smp: 'v:2', algo: 'SMOOTH', bars: 8, tune: 1, speed: 0.001, drive: 0.2, atk: 0.005, rel: 0.1, dly: 0.15 }),
+  S('VOX', 'Deep Down', { smp: 'v:0', algo: 'SMOOTH', bars: 8, pitch: -7, form: 0.35, tone: -0.35, atk: 0.01, rel: 0.25, verb: 0.2 }),
+  S('VOX', 'Chipmunk', { smp: 'v:2', algo: 'SMOOTH', bars: 8, pitch: 7, form: 0.4, tone: 0.2, atk: 0.005, rel: 0.1 }),
+  S('JUNGLE', 'Sampler Stretch', { smp: 'v:0', algo: 'JUNGLE', bars: 8, grain: 0.045, tex: 0.08, drive: 0.15, atk: 0.005, rel: 0.1, verb: 0.1 }),
+  S('JUNGLE', 'Metal Vox', { smp: 'v:2', algo: 'JUNGLE', bars: 8, grain: 0.018, tex: 0.04, drive: 0.3, tone: 0.15, atk: 0.003, rel: 0.08, dly: 0.15 }),
+  S('JUNGLE', 'Ragga Time', { smp: 'v:2', algo: 'JUNGLE', bars: 4, grain: 0.07, tex: 0.15, pitch: -3, drive: 0.25, atk: 0.003, rel: 0.1, verb: 0.15 }),
+  S('JUNGLE', 'Stretched Break', { smp: 'b:0', algo: 'JUNGLE', bars: 4, grain: 0.06, tex: 0.1, drive: 0.2, atk: 0.002, rel: 0.05 }),
+  S('WERP', 'Beat Lock', { smp: 'b:1', algo: 'WERP', bars: 2, beat: 1, tex: 0.2, atk: 0.002, rel: 0.05 }),
+  S('WERP', 'Werp Vox', { smp: 'v:2', algo: 'WERP', bars: 4, beat: 2, tex: 0.35, atk: 0.003, rel: 0.1, dly: 0.12 }),
+  S('WERP', 'Skew Squeeze', { smp: 'b:4', algo: 'WERP', bars: 2, beat: 1, tex: 0.15, skew: 0.6, drive: 0.25, atk: 0.002, rel: 0.05 }),
+  S('WERP', 'Gate Chops', { smp: 'v:0', algo: 'WERP', bars: 8, beat: 0, tex: 0.02, atk: 0.002, rel: 0.05, dly: 0.2 }),
+  S('CLOUD', 'Vapour', { smp: 'v:1', algo: 'CLOUD', bars: 16, grain: 0.14, tex: 0.5, atk: 0.4, rel: 1.2, verb: 0.45, dly: 0.15, tone: -0.2 }),
+  S('CLOUD', 'Choir Smear', { smp: 'v:1', algo: 'CLOUD', bars: 8, grain: 0.09, tex: 0.3, tune: 0.6, speed: 0.1, src: 'CHORDS', atk: 0.2, rel: 0.8, verb: 0.4 }),
+  S('CLOUD', 'Hum Drone', { smp: 'v:3', algo: 'CLOUD', bars: 16, grain: 0.2, tex: 0.6, pitch: -12, form: 0.3, atk: 0.6, rel: 1.5, verb: 0.5, tone: -0.4 }),
+  // ---- UNDERTOW
+  U('SUB', 'Pure Sub', { wave: 'SINE', sub: 0.2, cut: 600, res: 0, env: 0.2, ktrk: 0.6, atk: 0.003, dec: 1, sus: 0.9, rel: 0.08, drive: 0.12, glide: 0.06 }),
+  U('SUB', 'Warm Sub', { wave: 'TRI', sub: 0.45, cut: 420, res: 0.05, env: 0.8, fdec: 0.2, ktrk: 0.5, atk: 0.004, dec: 1, sus: 0.85, rel: 0.1, drive: 0.3, glide: 0.06 }),
+  U('SUB', '808 Glide', { wave: 'SINE', sub: 0.1, penv: 7, pdec: 0.04, cut: 2000, env: 0.5, atk: 0.001, dec: 1.4, sus: 0.6, rel: 0.4, drive: 0.45, dirt: 'SOFT', glide: 0.12 }),
+  U('SUB', 'Dub Weight', { wave: 'SINE', sub: 0.35, subOct: 2, cut: 300, env: 0.5, atk: 0.006, dec: 1.2, sus: 0.85, rel: 0.2, drive: 0.25, verb: 0.05 }),
+  U('ACID', 'Squelch 303', { wave: 'SAW', sub: 0, filter: 'ACID', cut: 300, res: 0.78, env: 3.8, fdec: 0.18, accent: 0.75, ktrk: 0.3, atk: 0.002, dec: 0.3, sus: 0.65, rel: 0.05, drive: 0.35, glide: 0.06, dly: 0.12 }),
+  U('ACID', 'Square Acid', { wave: 'SQR', filter: 'ACID', cut: 260, res: 0.72, env: 3.2, fdec: 0.25, accent: 0.7, ktrk: 0.3, atk: 0.002, dec: 0.3, sus: 0.6, rel: 0.05, drive: 0.5, dirt: 'HARD', glide: 0.07 }),
+  U('ACID', 'Rubber Acid', { wave: 'SAW', sub: 0.25, filter: 'LADDER', cut: 400, res: 0.6, env: 2.8, fdec: 0.12, accent: 0.6, ktrk: 0.3, atk: 0.002, dec: 0.25, sus: 0.5, rel: 0.04, drive: 0.3, glide: 0.05 }),
+  U('BOUNCE', 'Bounce Donk', { wave: 'PULSE', sub: 0.4, penv: 9, pdec: 0.03, cut: 900, res: 0.35, env: 2, fdec: 0.12, atk: 0.001, dec: 0.25, sus: 0.35, rel: 0.06, drive: 0.35, ktrk: 0.4 }),
+  U('BOUNCE', 'Organ Bounce', { wave: 'SQR', sub: 0.5, cut: 1400, res: 0.2, env: 1.5, fdec: 0.15, filter: 'LP12', atk: 0.002, dec: 0.3, sus: 0.45, rel: 0.06, drive: 0.25, ktrk: 0.5 }),
+  U('BOUNCE', 'Pluck Hop', { wave: 'SAW', sub: 0.35, penv: 4, pdec: 0.02, cut: 500, res: 0.45, env: 3, fdec: 0.09, atk: 0.001, dec: 0.18, sus: 0.2, rel: 0.05, drive: 0.3 }),
+  U('GARAGE', 'Reese 2-Step', { wave: 'SAW', det: 22, sub: 0.45, cut: 700, res: 0.15, env: 1, fdec: 0.3, ktrk: 0.4, atk: 0.004, dec: 0.8, sus: 0.8, rel: 0.12, drive: 0.35, glide: 0.08 }),
+  U('GARAGE', 'Wobble Garage', { wave: 'SQR', det: 9, sub: 0.4, cut: 380, res: 0.45, env: 1.2, fdec: 0.2, atk: 0.003, dec: 0.6, sus: 0.8, rel: 0.1, drive: 0.4, wob: 0.55, wrate: 4, glide: 0.08 }),
+  U('GARAGE', 'Speed Bass', { wave: 'PULSE', det: 6, sub: 0.5, cut: 1000, res: 0.3, env: 1.5, fdec: 0.15, filter: 'LP12', atk: 0.002, dec: 0.4, sus: 0.6, rel: 0.08, drive: 0.4, dirt: 'FOLD', glide: 0.06 }),
+  U('ROLLER', 'Rolling Reese', { wave: 'SAW', det: 28, sub: 0.55, cut: 520, res: 0.2, env: 0.8, fdec: 0.5, ktrk: 0.3, atk: 0.004, dec: 1.5, sus: 0.85, rel: 0.15, drive: 0.5, glide: 0.1, wob: 0.15, wrate: 16 }),
+  U('ROLLER', 'Jungle Sub', { wave: 'SINE', sub: 0.3, penv: 3, pdec: 0.05, cut: 800, env: 0.4, atk: 0.002, dec: 1.2, sus: 0.8, rel: 0.25, drive: 0.4, glide: 0.15 }),
+  U('ROLLER', 'Neuro Growl', { wave: 'SAW', det: 15, sub: 0.35, filter: 'LADDER', cut: 260, res: 0.55, env: 2.2, fdec: 0.35, atk: 0.003, dec: 0.9, sus: 0.7, rel: 0.1, drive: 0.75, dirt: 'FOLD', wob: 0.4, wrate: 2, glide: 0.08 }),
 );
 
 for (const pr of FACTORY) if (pr.p.length !== NPARAMS[pr.type]) throw new Error(`bad preset ${pr.name}`);

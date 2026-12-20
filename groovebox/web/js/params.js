@@ -5,7 +5,9 @@ export const DRUM = 0;
 export const FM = 1;
 export const BREAK = 2; // RAZOR: breakbeat chopper
 export const CHORD = 3; // CANOPY: wavetable chord machine
-export const NTYPES = 4;
+export const STRETCH = 4; // TAFFY: time-stretch sampler for vocals
+export const BASS = 5; // UNDERTOW: mono bass synth that follows the chords
+export const NTYPES = 6;
 export const NTRACKS = 16;
 export const MAXSTEPS = 128;
 export const NP_MAX = 64; // size of param buffers in the audio thread
@@ -217,7 +219,86 @@ export const CHORD_PARAMS = [
 // the strum spacing of setting 1 (slow, harp) .. 10 (tight)
 export const strumMs = (s) => 4 + 116 * Math.pow((10 - s) / 9, 1.6);
 
-export const PARAMS = [DRUM_PARAMS, FM_PARAMS, BREAK_PARAMS, CHORD_PARAMS];
+// ---------- scales (shared by the generators and TAFFY's autotune) ----------
+export const SCALE_NAMES = ['MAJOR', 'MINOR', 'DORIAN', 'PHRYGIAN', 'LYDIAN', 'MIXOLYD', 'PENTA MAJ', 'PENTA MIN', 'BLUES', 'HARM MIN', 'HIRAJOSHI', 'WHOLE', 'CHROMATIC'];
+export const SCALE_IVS = [
+  [0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 9, 10], [0, 1, 3, 5, 7, 8, 10], [0, 2, 4, 6, 7, 9, 11],
+  [0, 2, 4, 5, 7, 9, 10], [0, 2, 4, 7, 9], [0, 3, 5, 7, 10], [0, 3, 5, 6, 7, 10], [0, 2, 3, 5, 7, 8, 11], [0, 2, 3, 7, 8],
+  [0, 2, 4, 6, 8, 10], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+];
+
+// ---------- TAFFY (time-stretch sampler) ----------
+// The region START..END of the sample is laid over BARS bars of the song. Every note reads the sample at the
+// place the song is at (FROM = AUTO), so notes can be cut, moved and repeated and the vocal stays in time.
+export const ST_ALGOS = ['SMOOTH', 'JUNGLE', 'WERP', 'CLOUD'];
+export const ST_BARS = [0.25, 0.5, 1, 2, 4, 8, 16];
+export const ST_BARS_LBL = ['1/4', '1/2', '1', '2', '4', '8', '16'];
+export const ST_BEATS = [0.125, 0.25, 0.5, 1]; // WERP grain grid in beats
+export const ST_BEAT_LBL = ['1/32', '1/16', '1/8', '1/4'];
+export const ST_TUNE_SRC = ['KEY', 'CHORDS', 'CHROM'];
+export const ST_ALGO = 0, ST_BARS_P = 1, ST_START = 2, ST_END = 3, ST_FROM = 4, ST_PITCH = 5, ST_FINE = 6, ST_GRAIN = 7, ST_TEXT = 8,
+  ST_SKEW = 9, ST_BEAT = 10, ST_REV = 11, ST_TUNE = 12, ST_SPEED = 13, ST_SRC = 14, ST_ATK = 15, ST_REL = 16, ST_TONE = 17,
+  ST_DRIVE = 18, ST_FORM = 19, ST_GLIDE = 24, ST_KEY = 25, ST_SCALE = 26;
+const pctOff = (v) => (v < 0.01 ? 'OFF' : fmtPct(v));
+export const STRETCH_PARAMS = [
+  /* 0 */ opt('ALGO', enumValue(0, 4), ST_ALGOS),
+  /* 1 */ mk('BARS', enumValue(5, ST_BARS.length), (v) => ST_BARS[enumIndex(v, ST_BARS.length)], (v) => `${ST_BARS_LBL[enumIndex(v, ST_BARS.length)]} bar`, ST_BARS),
+  /* 2 */ mk('START', 0, (v) => v, (v) => `${(v * 100).toFixed(1)}%`),
+  /* 3 */ mk('END', 1, (v) => v, (v) => `${(v * 100).toFixed(1)}%`),
+  /* 4 */ mk('FROM', 0, (v) => (v < 0.01 ? -1 : (v - 0.01) / 0.99), (v) => (v < 0.01 ? 'AUTO' : `${Math.round(((v - 0.01) / 0.99) * 100)}%`)),
+  /* 5 */ semiOpt('PITCH', 24),
+  /* 6 */ mk('FINE', 0.5, (v) => (v - 0.5) * 200, (v) => { const c = Math.round((v - 0.5) * 200); return `${c > 0 ? '+' : ''}${c}c`; }),
+  /* 7 */ time('GRAIN', 0.45, 0.008, 0.25),
+  /* 8 */ mk('TEXTURE', 0.35, (v) => v, fmtPct),
+  /* 9 */ mk('SKEW', 0.5, (v) => (v - 0.5) * 2, fmtBi),
+  /* 10 */ mk('BEAT', enumValue(1, 4), (v) => ST_BEATS[enumIndex(v, 4)], (v) => ST_BEAT_LBL[enumIndex(v, 4)], ST_BEATS),
+  /* 11 */ opt('REVERSE', enumValue(0, 2), ['OFF', 'ON']),
+  /* 12 */ mk('AUTOTUNE', 0, (v) => v, pctOff),
+  /* 13 */ mk('SPEED', 0.3, (v) => expMap(v, 0.001, 0.4), (v) => (v < 0.03 ? 'ROBOT' : fmtTime(expMap(v, 0.001, 0.4)))),
+  /* 14 */ opt('TUNE TO', enumValue(0, 3), ST_TUNE_SRC),
+  /* 15 */ time('ATTACK', 0.1, 0.001, 1),
+  /* 16 */ time('RELEASE', 0.3, 0.005, 2),
+  /* 17 */ mk('TONE', 0.5, (v) => (v - 0.5) * 2, (v) => (Math.abs(v - 0.5) < 0.02 ? 'OPEN' : v < 0.5 ? `LP ${fmtHz(expMap(v * 2, 150, 20000))}` : `HP ${fmtHz(expMap((v - 0.5) * 2, 20, 6000))}`)),
+  /* 18 */ mk('DRIVE', 0, (v) => v, fmtPct),
+  /* 19 */ mk('FORMANT', 0.5, (v) => (v - 0.5) * 2, fmtBi),
+  ...MIX,
+  /* 24 */ time('P.GLIDE', 0.25, 0.001, 0.5),
+  /* 25 */ opt('KEY', enumValue(0, 12), NOTE_N),
+  /* 26 */ opt('SCALE', enumValue(1, 13), SCALE_NAMES),
+];
+
+// ---------- UNDERTOW (bass) ----------
+export const BS_WAVES = ['SINE', 'TRI', 'SAW', 'SQR', 'PULSE'];
+export const BS_FILTERS = ['LADDER', 'ACID', 'LP12'];
+export const BS_DIRT = ['SOFT', 'HARD', 'FOLD'];
+export const BASS_PARAMS = [
+  /* 0 */ opt('WAVE', enumValue(2, 5), BS_WAVES),
+  /* 1 */ mk('SUB', 0.3, (v) => v, fmtPct),
+  /* 2 */ opt('SUB OCT', enumValue(0, 2), ['-1', '-2']),
+  /* 3 */ mk('DETUNE', 0, (v) => v * v * 40, (v) => (v < 0.01 ? 'OFF' : `${(v * v * 40).toFixed(1)}c`)),
+  /* 4 */ mk('P.ENV', 0, (v) => v * v * 24, (v) => (v < 0.01 ? 'OFF' : `+${(v * v * 24).toFixed(1)}st`)),
+  /* 5 */ time('P.DECAY', 0.3, 0.005, 0.5),
+  /* 6 */ time('GLIDE', 0.3, 0.005, 0.4),
+  /* 7 */ mk('ACCENT', 0.5, (v) => v, fmtPct),
+  /* 8 */ opt('FILTER', enumValue(0, 3), BS_FILTERS),
+  /* 9 */ mk('CUTOFF', 0.4, (v) => expMap(v, 30, 12000), (v) => fmtHz(expMap(v, 30, 12000))),
+  /* 10 */ mk('RESO', 0.2, (v) => v, fmtPct),
+  /* 11 */ mk('ENV MOD', 0.4, (v) => v * 7, (v) => `+${(v * 7).toFixed(1)}oct`),
+  /* 12 */ time('F.DECAY', 0.35, 0.01, 2),
+  /* 13 */ mk('KEYTRK', 0.4, (v) => v, fmtPct),
+  /* 14 */ time('ATTACK', 0.02, 0.001, 0.5),
+  /* 15 */ time('DECAY', 0.5, 0.01, 4),
+  /* 16 */ mk('SUSTAIN', 0.75, (v) => v, fmtPct),
+  /* 17 */ time('RELEASE', 0.25, 0.005, 2),
+  /* 18 */ mk('DRIVE', 0.15, (v) => v, fmtPct),
+  /* 19 */ opt('DIRT', enumValue(0, 3), BS_DIRT),
+  ...MIX,
+  /* 24 */ mk('WOBBLE', 0, (v) => v, pctOff),
+  /* 25 */ mk('W.RATE', enumValue(4, LFO_RATES.length), (v) => LFO_RATES[enumIndex(v, LFO_RATES.length)],
+    (v) => `${['1/4', '1/2'][enumIndex(v, LFO_RATES.length)] || LFO_RATES[enumIndex(v, LFO_RATES.length)]} st`, LFO_RATES),
+];
+
+export const PARAMS = [DRUM_PARAMS, FM_PARAMS, BREAK_PARAMS, CHORD_PARAMS, STRETCH_PARAMS, BASS_PARAMS];
 export const NPARAMS = PARAMS.map((p) => p.length);
 
 export const PAGES = [
@@ -243,6 +324,16 @@ export const PAGES = [
     { name: 'FILTER', idx: [8, 9, 10, 11, 12, 13, 14, 15] },
     { name: 'AMP', idx: [16, 17, 18, 19, 20, 21, 22, 23] },
     { name: 'FEEL', idx: [24, 25, 26, 27, 28, 29, 30, 31, 32], cols: 3 },
+  ],
+  [
+    { name: 'STRETCH', idx: [0, 7, 8, 10, 9, 4, 11, 1] },
+    { name: 'PITCH', idx: [5, 6, 24, 19, 12, 13, 14, 25] },
+    { name: 'TONE', idx: [15, 16, 17, 18, 26, 21, 22, 23] },
+  ],
+  [
+    { name: 'OSC', idx: [0, 1, 2, 3, 4, 5, 6, 7] },
+    { name: 'FILTER', idx: [8, 9, 10, 11, 12, 13, 24, 25] },
+    { name: 'AMP', idx: [14, 15, 16, 17, 18, 19, 22, 23] },
   ],
 ];
 

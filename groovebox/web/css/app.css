@@ -491,3 +491,109 @@ input.name + .row2 .btn { min-width: 100px; }
 .th-canopy .mtop b { color: #ffc43c; text-shadow: 0 0 10px rgba(255, 196, 60, .5); }
 .clip.chd { border: 1px solid #1f5a52; background: radial-gradient(120% 90% at 50% 0%, #10372f, #071a1d); border-radius: 16px 6px 16px 6px; }
 .clip.chd .mk { color: #ffc43c; }
+
+/* ================================================================ TAFFY / UNDERTOW shared bits */
+#lane { grid-row: 6; width: 100%; height: 100%; min-height: 0; touch-action: none; border-radius: 10px; }
+.cell.held { border-style: dashed; }
+.cell.held .fill { opacity: .35; }
+.cell.pin .ix::after { content: " ●"; color: var(--lock); }
+.cell.acc { font-weight: 900; }
+.cell.acc .rt::before { content: "!"; color: var(--led, var(--acc)); font-weight: 900; margin-right: 2px; }
+.mcats.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.picker .mcard { flex: 0 0 auto; }
+
+/* ---------- TAFFY (vocal stretch): candy shop, pink & cream, pill shapes, wrapper stripes ---------- */
+.th-taffy {
+  --face: linear-gradient(180deg, #fff3f8, #ffe1ee);
+  --ink: #5a1a3c; --led: #ff4fa0; --lock: #2fb5d6; --wave: #ff7ab8; --lane-cell: rgba(255, 79, 160, .10);
+  --mm-on: #ffb3d6; --mm-act: #ffe1ee; --mm-off: #f4d4e2; --mm-ink: #b0507f; --mm-hot: #5a1a3c;
+  font-family: "Trebuchet MS", system-ui, sans-serif;
+}
+#machine.th-taffy { background: repeating-linear-gradient(120deg, #fff6fa 0 22px, #ffeaf3 22px 44px); color: #5a1a3c; }
+.th-taffy .btn { background: #fff; border: 2px solid #ffb3d6; color: #c2186b; border-radius: 999px; }
+.th-taffy .btn.on { background: #ff4fa0; color: #fff; border-color: #ff4fa0; }
+.th-taffy .plate { background: repeating-linear-gradient(-60deg, #ff7ab8 0 9px, #fff 9px 18px); color: #5a1a3c; border-radius: 999px; box-shadow: inset 0 0 0 2px #ff4fa0; }
+.th-taffy .plate b, .th-taffy .plate span { background: #fff; padding: 1px 8px; border-radius: 999px; }
+.th-taffy .plate b { color: #ff2f8f; letter-spacing: .18em; }
+.th-taffy .plate span { opacity: 1; color: #7a2a52; }
+.th-taffy #screen { background: linear-gradient(180deg, #4a1033, #2a0a1f); color: #ffd0e6; border-radius: 18px; box-shadow: inset 0 0 0 2px #ff7ab8, inset 0 0 24px rgba(255, 122, 184, .25); }
+.th-taffy #scope { color: #ff9fcb; }
+.th-taffy .tab { background: #fff; border: 2px solid #ffc9e0; color: #b0507f; border-radius: 999px; }
+.th-taffy .tab.on { background: #ff4fa0; color: #fff; border-color: #ff4fa0; }
+.th-taffy .tab.chops { color: #ff2f8f; }
+.th-taffy .tab.chops.on { color: #fff; }
+.th-taffy .tab.step { color: #1d8fab; }
+.th-taffy .tab.step.on { background: #2fb5d6; border-color: #2fb5d6; color: #fff; }
+.th-taffy .tile { background: #fff; border: 2px solid #ffc9e0; border-radius: 22px; --k: var(--led); }
+.th-taffy .tile .bar { opacity: .2; }
+.th-taffy .tile .lb { color: #c2186b; left: 12px; }
+.th-taffy .tile .vl { color: #5a1a3c; font-size: 15px; }
+.th-taffy .tile.active { border-color: #ff4fa0; }
+.th-taffy .tile.lock { border-color: var(--lock); --k: var(--lock); }
+.th-taffy .tile.lock .lb { color: #1d8fab; }
+.th-taffy #panel .wave { background: linear-gradient(180deg, #4a1033, #2a0a1f); box-shadow: inset 0 0 0 2px #ff7ab8; border-radius: 16px; }
+.th-taffy #lane { background: linear-gradient(180deg, #4a1033, #2a0a1f); box-shadow: inset 0 0 0 2px #ff7ab8; }
+.th-taffy #minimap { background: #f4d4e2; }
+.th-taffy .cell { background: #fff; border: 2px solid #ffd3e6; color: #5a1a3c; border-radius: 14px; }
+.th-taffy .cell.beat { background: #fff6fa; }
+.th-taffy .cell .fill { background: repeating-linear-gradient(-60deg, #ff7ab8 0 6px, #ffb3d6 6px 12px); }
+.th-taffy .cell.on { border-color: #ff4fa0; }
+.th-taffy .cell.held { background: #ffe1ee; border-color: #ff9fcb; }
+.th-taffy .cell.held .fill { opacity: .5; }
+.th-taffy .cell .ix { color: #d58aae; }
+.th-taffy .cell.ph { outline: 3px solid #5a1a3c; outline-offset: -3px; }
+.th-taffy .cell.locked:not(.on) { color: #1d8fab; }
+#sheet.th-taffy { background: #fff3f8; border: 2px solid #ffb3d6; color: #5a1a3c; }
+#sheet.th-taffy .hint { color: #9a5a7a; }
+.mcard.th-taffy { border: 2px solid #ff7ab8; }
+.th-taffy .mtop b { color: #ff2f8f; letter-spacing: .18em; }
+.mcard.th-taffy .btn { background: #fff; border: 2px solid #ffb3d6; color: #c2186b; border-radius: 999px; }
+.clip.tfy { border: 2px solid #ff7ab8; background: repeating-linear-gradient(120deg, #ffe7f1 0 8px, #fff6fa 8px 16px); color: #5a1a3c; border-radius: 18px; }
+.clip.tfy .mk { color: #ff2f8f; }
+.clip.tfy .nm { color: #5a1a3c; }
+.clip.tfy .pat, .clip.tfy .num, .clip.tfy .st { color: #b0507f; }
+
+/* ---------- UNDERTOW (bass): deep sea, navy black, bioluminescent cyan & violet ---------- */
+.th-undertow {
+  --face: radial-gradient(130% 90% at 50% 120%, #0b2a4a, #040b18 60%, #02050c);
+  --ink: #bfefff; --led: #33e6ff; --lock: #b46bff;
+  --mm-on: #0f3a58; --mm-act: #08182b; --mm-off: #040b16; --mm-ink: #3a8fb0; --mm-hot: #d8f8ff;
+}
+#machine.th-undertow { background: radial-gradient(140% 70% at 50% 110%, #0a2340, #03070f 65%); color: #bfefff; }
+.th-undertow .btn { background: #061528; border: 1px solid #12406a; color: #7fe9ff; border-radius: 10px; }
+.th-undertow .btn.on { background: #33e6ff; color: #021018; border-color: #33e6ff; box-shadow: 0 0 14px rgba(51, 230, 255, .5); }
+.th-undertow .plate { background: linear-gradient(90deg, #04101f, #0a2a48, #04101f); border: 1px solid #12406a; color: #bfefff; border-radius: 10px; }
+.th-undertow .plate b { color: #33e6ff; letter-spacing: .24em; text-shadow: 0 0 12px rgba(51, 230, 255, .7); }
+.th-undertow #screen { background: radial-gradient(120% 120% at 50% 100%, #0b2a48, #01060d); color: #8ff0ff; font-family: var(--mono); box-shadow: inset 0 0 0 1px #12406a, inset 0 0 26px rgba(51, 230, 255, .14); text-shadow: 0 0 6px rgba(51, 230, 255, .5); }
+.th-undertow #scope { color: #33e6ff; }
+.th-undertow .tab { background: #050f1d; border: 1px solid #0f3354; color: #4a9cc0; }
+.th-undertow .tab.on { background: #0e3a5e; color: #d8f8ff; border-color: #33e6ff; box-shadow: inset 0 -3px 0 #33e6ff; }
+.th-undertow .tab.gen { color: #b46bff; }
+.th-undertow .tab.step { color: var(--lock); }
+.th-undertow .tile { background: radial-gradient(120% 90% at 50% 120%, #0b2a48, #040d1a); border-color: #0f3354; --k: var(--led); }
+.th-undertow .tile .bar { opacity: .2; }
+.th-undertow .tile .bar::after { box-shadow: 0 0 8px var(--k); }
+.th-undertow .tile .lb { color: #4a9cc0; }
+.th-undertow .tile .vl { color: #d8f8ff; font-family: var(--mono); font-size: 14px; text-shadow: 0 0 8px rgba(51, 230, 255, .4); }
+.th-undertow .tile.active { border-color: #33e6ff; }
+.th-undertow #minimap { background: #030a14; }
+.th-undertow .cell { background: #061426; border-color: #0f3354; color: #bfefff; }
+.th-undertow .cell.beat { background: #08192f; }
+.th-undertow .cell .fill { background: linear-gradient(180deg, rgba(51, 230, 255, .55), rgba(180, 107, 255, .2)); }
+.th-undertow .cell.on { border-color: #33e6ff; box-shadow: 0 0 10px rgba(51, 230, 255, .3); }
+.th-undertow .cell.acc { box-shadow: 0 0 14px rgba(180, 107, 255, .6); border-color: #b46bff; }
+.th-undertow .cell .nt { font-family: var(--mono); font-size: 12px; }
+.th-undertow .cell .pb { background: #b46bff; box-shadow: 0 0 6px #b46bff; }
+.th-undertow .cell.ph { outline: 2px solid #d8f8ff; outline-offset: -2px; }
+#sheet.th-undertow { background: #030a14; border-color: #12406a; color: #bfefff; }
+.mcard.th-undertow { border: 1px solid #12406a; }
+.th-undertow .mtop b { color: #33e6ff; letter-spacing: .24em; text-shadow: 0 0 10px rgba(51, 230, 255, .6); }
+.clip.utw { border: 1px solid #12406a; background: radial-gradient(120% 90% at 50% 120%, #0b2a48, #040b18); }
+.clip.utw .mk { color: #33e6ff; font-family: var(--mono); text-shadow: 0 0 6px rgba(51, 230, 255, .5); }
+.plate b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; }
+.plate span { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.th-undertow .plate b { letter-spacing: .1em; font-size: 17px; }
+.th-taffy .plate b { letter-spacing: .1em; }
+.th-taffy .plate span, .th-undertow .plate span { font-size: 10px; }
+.cell.held::after { content: ""; position: absolute; left: -3px; right: -3px; top: 44%; height: 7px; background: var(--led, var(--acc)); opacity: .45; pointer-events: none; }
+.th-taffy .cell.held::after { background: repeating-linear-gradient(-60deg, #ff4fa0 0 5px, #ffb3d6 5px 10px); opacity: .8; border-radius: 4px; }

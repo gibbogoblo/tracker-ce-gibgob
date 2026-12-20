@@ -16,9 +16,23 @@ const B = await import('../web/js/breaks.js');
 const BG = await import('../web/js/breakgen.js');
 const CH = await import('../web/js/chords.js');
 const { genChordSteps } = await import('../web/js/gen.js');
+const PR = await import('../web/js/params.js');
+const { STRETCH, BASS } = PR;
+const SX = await import('../web/js/stretch.js');
+const BGN = await import('../web/js/bassgen.js');
+
+const brkCache = new Map();
+// TAFFY samples, prepared like the app does it: built-in vocal or break, plus its pitch curve
+const stCache = new Map();
+for (const id of [...SX.VOX.map((v, k) => `v:${k}`), ...B.BUILTIN.map((b, k) => `b:${k}`)]) {
+  let s;
+  if (id[0] === 'v') { const v = SX.synthVox(+id.slice(2)); s = { L: v.L, R: v.R, sr: v.sr }; }
+  else s = breakSample(+id.slice(2));
+  const a = await SX.analysePitch(s, 0);
+  stCache.set(id, { ...s, f0: a.f0, hop: a.hop });
+}
 
 // built-in break k, prepared like the app does it (cached)
-const brkCache = new Map();
 function breakSample(k) {
   if (!brkCache.has(k)) { const b = B.synthBreak(k); brkCache.set(k, B.prepare([b.L, b.R], b.sr)); }
   return brkCache.get(k);
@@ -37,6 +51,10 @@ function make(project) {
     if (t.type === BREAK && t.smp) {
       const s = breakSample(+t.smp.id.slice(2));
       p.port.onmessage({ data: { t: 'sample', i, L: s.L, R: s.R === s.L ? null : s.R, sr: s.sr } });
+    }
+    if (t.type === STRETCH && t.smp) {
+      const s = stCache.get(t.smp.id);
+      p.port.onmessage({ data: { t: 'sample', i, L: s.L, R: s.R === s.L ? null : s.R, sr: s.sr, f0: s.f0, hop: s.hop } });
     }
   });
   return p;
@@ -81,9 +99,12 @@ for (const pr of FACTORY) {
   const proj = newProject(false);
   const t = proj.tracks[0] = newTrack(pr.type, pr.name, 0);
   if (pr.type === BREAK) prepBreak(t, pr.brk);
-  t.steps.forEach((s, k) => { s.len = 1; s.sl = k; s.ch = k % 12; });
-  t.length = 16;
-  for (let i = 0; i < 16; i += 4) { t.steps[i].on = 1; t.steps[i].vel = 1; }
+  if (pr.type === STRETCH) { t.smp = { id: pr.smp, name: 'x' }; t.params[PR.ST_START] = 0.1; }
+  else {
+    t.steps.forEach((s, k) => { s.len = 1; s.sl = k; s.ch = k % 12; });
+    t.length = 16;
+    for (let i = 0; i < 16; i += 4) { t.steps[i].on = 1; t.steps[i].vel = 1; }
+  }
   const p = make(proj);
   p.port.onmessage({ data: { t: 'play' } });
   const r = render(p, 1.2);
@@ -94,11 +115,12 @@ console.log('presets ok', FACTORY.length);
 
 // 3. extreme parameters (all 0 / all 1 / random) never NaN
 for (const fill of [0, 1, 'rand']) {
-  for (const type of [DRUM, FM, BREAK, CHORD]) {
+  for (const type of [DRUM, FM, BREAK, CHORD, STRETCH, BASS]) {
     const proj = newProject(false);
     proj.tracks.forEach((t, i) => {
       const nt = newTrack(type, null, i);
       if (type === BREAK) prepBreak(nt, i % B.BUILTIN.length);
+      if (type === STRETCH) nt.smp = { id: i % 2 ? `b:${i % B.BUILTIN.length}` : `v:${i % SX.VOX.length}`, name: 'x' };
       nt.params = nt.params.map(() => (fill === 'rand' ? Math.random() : fill));
       nt.params[20] = fill === 0 ? 0.7 : nt.params[20];
       nt.steps.forEach((s, k) => { s.on = 1; s.rat = (k % 4) + 1; s.note = 24 + (k * 7) % 80; s.slide = k % 3 === 0 ? 1 : 0; s.len = 1.2; s.sl = k % 40; s.ch = k % 12; });
@@ -181,7 +203,7 @@ console.log('extremes ok');
 {
   const proj = newProject(false);
   for (let i = 0; i < 16; i++) {
-    const type = [DRUM, FM, BREAK, CHORD][i % 4];
+    const type = [DRUM, FM, BREAK, CHORD, BASS][i % 5];
     proj.tracks[i] = newTrack(type, null, i);
     if (type === BREAK) prepBreak(proj.tracks[i], i % 6);
   }
@@ -194,8 +216,9 @@ console.log('extremes ok');
       if (t.type === DRUM) { genDrumRhythm(t); euclid(t); }
       else if (t.type === BREAK) BG.genBreak(t, ['all', 'shuffle', 'fx', 'clean'][k % 4]);
       else if (t.type === CHORD) genChordSteps(t);
+      else if (t.type === BASS) { t.gen.bsty = Math.random(); t.gen.passing = Math.random(); BGN.genBass(proj, t, ['all', 'notes', 'rhythm'][k % 3]); }
       else { genFM(t, ['all', 'notes', 'rhythm'][k % 3]); }
-      mutate(t);
+      mutate(t, proj);
     }
     assert.equal(t.steps[5].vel, 0.123, 'frozen untouched');
     assert.equal(t.steps[5].deg, 3);
@@ -205,6 +228,7 @@ console.log('extremes ok');
       if (t.type === FM) assert.equal(s.note, degToNote(t.gen, s.deg));
       if (t.type === BREAK && s.on) assert.ok(Number.isInteger(s.sl) && s.sl >= 0 && s.sl < t.slices.length, 'valid slice');
       if (t.type === CHORD && s.on) assert.ok(s.ch >= 0 && s.ch < 12 && s.len >= 0.25 && s.len <= 16, 'valid chord step');
+      if (t.type === BASS && s.on) assert.ok(s.note >= 12 && s.note <= 96 && s.bt >= -1 && s.bt <= 24 && s.len > 0, 'valid bass step');
     }
     const d = diceSound(t, []);
     assert.ok(d && d.p.length === NPARAMS[t.type] && d.p.every((v) => v >= 0 && v <= 1));
@@ -516,4 +540,163 @@ console.log('break playback ok');
   assert.ok(maxJump < 0.12, `smooth morph (max step ${maxJump.toFixed(3)})`);
 }
 console.log('chords ok');
+
+// 15. TAFFY: whole sample over 8 bars, all four algorithms, region, per-step pitch, autotune
+{
+  const pitchOf = async (p, seconds) => {
+    const out = new Float32Array(Math.ceil(seconds * FS / 128) * 128);
+    const L = new Float32Array(128), R = new Float32Array(128);
+    for (let k = 0; k < out.length; k += 128) { p.process([], [[L, R]]); out.set(L, k); }
+    return { out, a: await SX.analysePitch({ L: out, R: out, sr: FS }, 0) };
+  };
+  const medMidi = (f0) => { const m = f0.filter((f) => f > 0).map((f) => 69 + 12 * Math.log2(f / 440)).sort((a, b) => a - b); return m[m.length >> 1]; };
+  const t0 = newTrack(STRETCH, null, 0);
+  assert.equal(t0.length, 128, 'stretch pattern is 8 bars');
+  assert.ok(t0.steps[0].on && t0.steps[0].len === 128, 'one note over the whole pattern');
+  assert.equal(PR.ST_BARS[enumIndex(t0.params[PR.ST_BARS_P], PR.ST_BARS.length)], 8, 'baseline 8 bars');
+  // the timeline follows the song: one pass of the region in exactly BARS bars
+  {
+    const proj = newProject(false);
+    const t = proj.tracks[0] = newTrack(STRETCH, null, 0);
+    t.smp = { id: 'v:0', name: 'x' };
+    t.params[PR.ST_BARS_P] = enumValue(PR.ST_BARS.indexOf(1), PR.ST_BARS.length); t.length = 16;
+    t.steps[0].len = 16;
+    proj.bpm = 120;
+    const p = make(proj);
+    p.port.onmessage({ data: { t: 'play' } });
+    render(p, 1.0); // half a bar at 120
+    const u = p.tracks[0].sv[0].active ? p.tracks[0].sv[0].u : p.tracks[0].sv[1].u;
+    assert.ok(Math.abs(u - 0.5) < 0.02, `timeline half way after half a bar (u=${u})`);
+  }
+  for (let algo = 0; algo < 4; algo++) {
+    const proj = newProject(false);
+    const t = proj.tracks[0] = newTrack(STRETCH, null, 0);
+    t.smp = { id: 'v:0', name: 'x' };
+    t.params[PR.ST_ALGO] = enumValue(algo, 4);
+    t.params[P_DLY] = 0; t.params[PR.P_REV] = 0;
+    proj.bpm = 92;
+    const p = make(proj);
+    p.port.onmessage({ data: { t: 'play' } });
+    const r = render(p, 3);
+    assert.equal(r.bad, 0);
+    assert.ok(r.rms > 0.02 && r.peak <= 1.0001, `${PR.ST_ALGOS[algo]} renders (rms ${r.rms.toFixed(3)})`);
+    assert.ok(r.rt < 0.06, `${PR.ST_ALGOS[algo]} cheap (${r.rt.toFixed(3)})`);
+  }
+  // PITCH moves the voice by the right interval (SMOOTH, +7 semitones), the timeline doesn't care
+  {
+    const run = async (semi) => {
+      const proj = newProject(false);
+      const t = proj.tracks[0] = newTrack(STRETCH, null, 0);
+      t.smp = { id: 'v:3', name: 'x' }; // Low Hum: steady notes
+      t.params[PR.ST_PITCH] = enumValue(semi + 24, 49);
+      t.params[P_DLY] = 0; t.params[PR.P_REV] = 0;
+      const p = make(proj);
+      p.port.onmessage({ data: { t: 'play' } });
+      return medMidi((await pitchOf(p, 3)).a.f0);
+    };
+    const d = (await run(7)) - (await run(0));
+    assert.ok(Math.abs(d - 7) < 0.35, `pitch shift +7 measured ${d.toFixed(2)}`);
+  }
+  // a pitch lock on a step without a note bends the held note (the pitch lane)
+  {
+    const proj = newProject(false);
+    const t = proj.tracks[0] = newTrack(STRETCH, null, 0);
+    t.smp = { id: 'v:3', name: 'x' };
+    t.steps[1].locks = { [PR.ST_PITCH]: enumValue(24 + 5, 49) };
+    const p = make(proj);
+    p.port.onmessage({ data: { t: 'play' } });
+    render(p, 0.05);
+    assert.equal(p.tracks[0].sv.find((x) => x.active).semisT, 0);
+    render(p, 0.6);
+    const v = p.tracks[0].sv.find((x) => x.active);
+    assert.ok(v && Math.abs(v.semisT - 5) < 0.01, 'lane lock reaches the held note and holds');
+  }
+  // autotune pulls a sloppy singer onto the scale
+  {
+    const dev = async (tune) => {
+      const proj = newProject(false);
+      const t = proj.tracks[0] = newTrack(STRETCH, null, 0);
+      t.smp = { id: 'v:0', name: 'x' };
+      t.params[PR.ST_TUNE] = tune; t.params[PR.ST_SPEED] = 0;
+      t.params[PR.ST_KEY] = enumValue(9, 12); t.params[PR.ST_SCALE] = enumValue(1, 13);
+      t.params[P_DLY] = 0; t.params[PR.P_REV] = 0;
+      t.params[PR.ST_BARS_P] = enumValue(3, 7);
+      proj.bpm = 92;
+      const p = make(proj);
+      p.port.onmessage({ data: { t: 'play' } });
+      const { a } = await pitchOf(p, 5);
+      let c = 0, n = 0;
+      for (const f of a.f0) if (f > 0) { const m = 69 + 12 * Math.log2(f / 440); c += Math.abs(m - Math.round(m)); n++; }
+      return (c / n) * 100;
+    };
+    const off = await dev(0), on = await dev(1);
+    console.log(`autotune: ${off.toFixed(1)} cents off untuned → ${on.toFixed(1)} tuned`);
+    assert.ok(on < off * 0.65 && on < 16, 'autotune tightens pitch');
+  }
+  // stop: silence
+  {
+    const proj = newProject(false);
+    const t = proj.tracks[0] = newTrack(STRETCH, null, 0);
+    t.smp = { id: 'b:0', name: 'x' };
+    const p = make(proj);
+    p.port.onmessage({ data: { t: 'play' } });
+    render(p, 1);
+    p.port.onmessage({ data: { t: 'stop' } });
+    render(p, 4);
+    assert.ok(render(p, 0.3).rms < 1e-4, 'stretch silent after stop');
+  }
+}
+console.log('stretch ok');
+
+// 16. UNDERTOW: every chord change lands on a chord tone, no note rings over a change, no semitone rubs with the chord root
+{
+  for (let trial = 0; trial < 12; trial++) {
+    const proj = newProject(false);
+    const c = proj.tracks[0] = newTrack(CHORD, null, 0);
+    c.used = true;
+    c.gen.cstyle = Math.random(); c.gen.changes = Math.random();
+    genChordSteps(c);
+    for (const st of BGN.BASS_STYLES) {
+      const b = proj.tracks[1] = newTrack(BASS, null, 1);
+      b.used = true;
+      b.gen.bsty = (BGN.BASS_STYLES.indexOf(st) + 0.5) / BGN.BASS_STYLES.length;
+      b.gen.passing = Math.random(); b.gen.density = Math.random();
+      b.length = [16, 32, 64][trial % 3];
+      BGN.genBass(proj, b, 'all');
+      const hm = BGN.harmonyFor(proj, b);
+      assert.equal(hm.src, 0, 'bass follows the chord track');
+      const chg = BGN.changes(hm.list);
+      for (let i = 0; i < b.length; i++) {
+        const s = b.steps[i];
+        if (chg[i]) assert.ok(s.on && BGN.inChord(proj, b, i, s.note, hm), `${st}: chord change at ${i} lands on a chord tone`);
+        if (!s.on) continue;
+        const h = hm.list[i];
+        const pc = (((s.note - h.root) % 12) + 12) % 12;
+        assert.ok(pc !== 1 && pc !== 11 && (pc !== 6 || h.tones.includes(6)), `${st}: no rub against the root (${pc})`);
+        if (!h.tones.includes(pc)) assert.ok(h.tones.every((x) => { const d = Math.abs(x - pc); return d !== 1 && d !== 11 && d !== 6; }), `${st}: passing note rubs the chord`);
+        for (let d = 1; d < s.len - 0.01; d++) assert.ok(!chg[(i + d) % b.length] || i + d >= b.length, `${st}: note at ${i} rings over a change`);
+      }
+    }
+    // change the chords: re-resolve keeps every change on a chord tone
+    c.pads.forEach((pd) => { pd.root = (pd.root + 5) % 12; });
+    const b = proj.tracks[1];
+    BGN.resolveBass(proj, b);
+    const hm = BGN.harmonyFor(proj, b);
+    const chg = BGN.changes(hm.list);
+    for (let i = 0; i < b.length; i++) if (chg[i] && b.steps[i].bt >= 0) assert.ok(BGN.inChord(proj, b, i, b.steps[i].note, hm), 'refit after chord edit');
+  }
+  // plays with the chords, sounds, silences
+  const proj = newProject(false);
+  const c = proj.tracks[0] = newTrack(CHORD, null, 0); c.used = true; genChordSteps(c);
+  const b = proj.tracks[1] = newTrack(BASS, 'Squelch 303', 1); b.used = true; BGN.genBass(proj, b, 'all');
+  const p = make(proj);
+  p.port.onmessage({ data: { t: 'play' } });
+  const r = render(p, 3);
+  assert.equal(r.bad, 0);
+  assert.ok(r.rms > 0.02, 'bass + chords audible');
+  p.port.onmessage({ data: { t: 'stop' } });
+  render(p, 4);
+  assert.ok(render(p, 0.3).rms < 1e-4, 'silent after stop');
+}
+console.log('bass ok');
 console.log('ALL ENGINE TESTS PASSED');

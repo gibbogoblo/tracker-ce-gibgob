@@ -13,7 +13,7 @@ const HOP = 128;
 const lpA = (hz, sr) => 1 - Math.exp((-2 * Math.PI * hz) / sr);
 
 // Trim silence, cap the length, normalise. Returns { L, R, sr } (R === L for mono).
-export function prepare(chans, sr) {
+export function prepare(chans, sr, maxSec = MAX_SECONDS) {
   const L0 = chans[0], R0 = chans[1] || chans[0];
   const n0 = L0.length;
   let pk = 0;
@@ -25,7 +25,7 @@ export function prepare(chans, sr) {
   // a loop's length is its tempo: only cut silence that is clearly not part of it
   a = a > sr * 0.25 ? Math.max(0, a - Math.round(sr * 0.002)) : 0;
   if (n0 - b < sr) b = n0;
-  b = Math.min(n0, b, a + Math.round(MAX_SECONDS * sr));
+  b = Math.min(n0, b, a + Math.round(maxSec * sr));
   const g = 0.9 / pk;
   const L = new Float32Array(b - a);
   for (let i = 0; i < L.length; i++) L[i] = L0[a + i] * g;
