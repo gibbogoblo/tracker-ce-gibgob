@@ -74,6 +74,7 @@ struct History
     uint16_t blocks, late, skipped[3];
     uint8_t peak;
 };
+History liveHistory();
 const History& beforeHelp();
 
 // the start of this audio block in cycles (for budgets relative to the whole block), and the

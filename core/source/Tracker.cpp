@@ -160,6 +160,10 @@ void TrackerImpl::init(Platform* platform)
 #endif
 }
 
+#ifdef TRACKER_MINI
+#include "GibGobLink.h"
+#endif
+
 void TrackerImpl::update()
 {
     if (lowPower.getLowPowerState() == shutdownStateSleep)
@@ -177,6 +181,9 @@ void TrackerImpl::update()
     mtInterface.update();
     engine.updateSdStream();
     sequencer.update();
+#ifdef TRACKER_MINI
+    if (!AudioStream::renderMode) serviceLink(synth);
+#endif
 }
 
 void TrackerImpl::updateAudioBuffers(void* left, void* right, int length)

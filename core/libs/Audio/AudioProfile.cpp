@@ -146,6 +146,23 @@ void enable(bool on)
         s_on = false;
 }
 
+// Main thread, with audio interrupts masked.
+History liveHistory()
+{
+    History h{};
+    if (s_on) return h;
+    uint32_t peak = 0;
+    for (const auto& b : recent)
+    {
+        h.blocks += b.blocks;
+        h.late += b.late;
+        for (int i = 0; i < 3; ++i) h.skipped[i] += b.skipped[i];
+        if (b.peak > peak) peak = b.peak;
+    }
+    h.peak = percent(peak, 1);
+    return h;
+}
+
 const History& beforeHelp()
 {
     return frozen;

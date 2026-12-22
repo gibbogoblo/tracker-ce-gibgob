@@ -52,6 +52,41 @@ uint32_t lastClkCount = 0;
 
 bool midiSendPacket();
 
+#ifdef TRACKER_MINI
+#include "link_wire.h"
+static LinkParser parser;
+static volatile uint32_t request;
+
+uint32_t linkTake(void)
+{
+    uint32_t flags = DisableGlobalIRQ();
+    uint32_t word = request;
+    request = 0;
+    EnableGlobalIRQ(flags);
+    return word;
+}
+
+// Reserve a whole response or drop it. No waits or interleaved channel messages.
+void linkReply(const uint8_t* bytes)
+{
+    uint32_t flags = DisableGlobalIRQ();
+    int next = (currentInputBuf + 1) % SEND_BUFF_COUNT;
+    if (g_deviceComposite && g_deviceComposite->midi.midiHandle &&
+        next != currentSendBuf && sendBufSize[currentInputBuf] <= SEND_BUFF_SIZE - 48)
+    {
+        for (int i = 0; i < 36; i += 3)
+        {
+            uint32_t packet = (i == 33 ? 7u : 4u) | ((uint32_t)bytes[i] << 8) |
+                ((uint32_t)bytes[i+1] << 16) | ((uint32_t)bytes[i+2] << 24);
+            sendBuf[currentInputBuf][sendBufSize[currentInputBuf] / 4] = packet;
+            sendBufSize[currentInputBuf] += 4;
+        }
+        midiSendPacket();
+    }
+    EnableGlobalIRQ(flags);
+}
+#endif
+
 usb_status_t USB_DeviceMidiCallback(class_handle_t handle, uint32_t event, void* param)
 {
     usb_status_t error = kStatus_USB_Success;
@@ -110,6 +145,10 @@ usb_status_t USB_DeviceMidiCallback(class_handle_t handle, uint32_t event, void*
                 bool skipMessage = false;
                 frame = ((uint32_t*)s_currRecvBuf)[index / 4];
 
+#ifdef TRACKER_MINI
+                uint32_t word = linkParse(&parser, frame);
+                if (word && (!request || (request & 15) == 1)) request = word;
+#endif
                 type1 = frame & 15;
                 type2 = (frame >> 12) & 15;
                 command = (frame >> 8) & 0xFF;
@@ -234,6 +273,10 @@ usb_status_t USB_DeviceMidiSetConfigure(class_handle_t handle, uint8_t configure
 {
     usb_status_t error = kStatus_USB_Success;
 
+#ifdef TRACKER_MINI
+    parser.stage = 0;
+    request = 0;
+#endif
     /* Schedule buffer for receive */
     USB_DeviceMidiRecv(
       handle, USB_MIDI_BULK_OUT_ENDPOINT, s_currRecvBuf, g_MidiEndpoints[1].maxPacketSize);
