@@ -1631,6 +1631,13 @@ class Fx
         }
         const float modDepth = dark ? 16.0f : 8.0f;
         const float lfoInc = (dark ? 0.6f : 1.0f) * kInvSampleRate;
+        // A 1 Hz tank LFO moves under 1.1 degrees per 128-frame block.
+        // Interpolate the tap offsets, keeping the delay lines at full rate.
+        auto tapOffset = [modDepth](float phase) {
+            return modDepth * (1.0f + sinTurns(phase)) * 0.5f;
+        };
+        float end0 = tapOffset(revLfo), end1 = tapOffset(revLfo + 0.25f);
+        float m0 = end0, m1 = end1, step0 = 0, step1 = 0;
 
         for (int i = 0; i < n; ++i)
         {
@@ -1648,13 +1655,22 @@ class Fx
             x = preDiff[2].allpass(x, kPreDiff[2], 0.625f);
             x = preDiff[3].allpass(x, kPreDiff[3], 0.625f);
 
-            revLfo += lfoInc;
-            if (revLfo >= 1.0f)
+            if ((i & 127) == 0)
             {
-                revLfo -= 1.0f;
+                const int run = n - i < 128 ? n - i : 128;
+                revLfo += lfoInc * run;
+                if (revLfo >= 1.0f)
+                    revLfo -= 1.0f;
+                m0 = end0;
+                m1 = end1;
+                end0 = tapOffset(revLfo);
+                end1 = tapOffset(revLfo + 0.25f);
+                const float inv = 1.0f / run;
+                step0 = (end0 - m0) * inv;
+                step1 = (end1 - m1) * inv;
             }
-            const float m0 = modDepth * (1.0f + sinTurns(revLfo)) * 0.5f;
-            const float m1 = modDepth * (1.0f + sinTurns(revLfo + 0.25f)) * 0.5f;
+            m0 += step0;
+            m1 += step1;
 
             // the two halves of the tank feed each other
             const float fromRight = del2[1].tap(kTankDel2[1]);

@@ -937,7 +937,20 @@ bool drawHelp(const HelpView& help, int fontRegular, int fontBold)
     draw::color(color::kPanel);
     draw::rect(8, kScreenTop + 6, kScreenW - 9, kScreenTop + kScreenH - 7);
     draw::color(color::kText);
-    draw::text(24, kScreenTop + 26, fontBold, OPT_CENTERY, help.title ? help.title : "Shortcuts");
+    if (audioprof::enabled())
+    {
+        const auto& stats = audioprof::shown();
+        char summary[88];
+        if (stats.valid)
+            snprintf(summary, sizeof(summary), "CPU %u%%   Peak %u%%   Late %u   Skipped %u",
+                     (unsigned)stats.avgTotal, (unsigned)stats.peakTotal,
+                     (unsigned)stats.late, (unsigned)stats.shed);
+        else
+            snprintf(summary, sizeof(summary), "Main sequencer   Measuring CPU...");
+        draw::text(24, kScreenTop + 26, fontBold, OPT_CENTERY, summary);
+    }
+    else
+        draw::text(24, kScreenTop + 26, fontBold, OPT_CENTERY, help.title ? help.title : "Shortcuts");
     draw::color(color::kTextDim);
     draw::text(kScreenW - 24, kScreenTop + 26, fontRegular, OPT_CENTERY | OPT_RIGHTX, "Menu: close");
 

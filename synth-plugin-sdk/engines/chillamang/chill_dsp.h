@@ -296,7 +296,17 @@ class Voice
         const float gR = sinTurns(0.125f * (1.0f + panPos)) * 1.4142135f;
         const float hamG = 1.0f - pow2(-6.2831853f * (2200.0f - 1500.0f * p.felt) * kInvSampleRate * 1.4426950f);
         const float thumpG = 1.0f - pow2(-6.2831853f * 180.0f * kInvSampleRate * 1.4426950f);
+        // Interpolate the slow pitch controls over at most 32 frames. Keep FM,
+        // oscillator phases, envelopes and both nonlinear stages at audio rate.
         const float vibInc = vibHz * kInvSampleRate;
+        auto pitchRatio = [&]() {
+            float ratio = vibCents > 0.01f ? 1.0f + sinTurns(vibPh) * vibCents * 0.000577623f : 1.0f;
+            if (driftCents > 0.01f)
+                ratio *= 1.0f + (0.7f * sinTurns(driftPh1) + 0.3f * sinTurns(driftPh2)) * driftCents * 0.000577623f;
+            return ratio * noteDetune;
+        };
+        float vibEnd = pitchRatio();
+        float vib = vibEnd, vibStep = 0.0f;
 
         float peak = 0.0f;
         for (int i = 0; i < n; ++i)
@@ -318,19 +328,20 @@ class Voice
             hamEnv *= hamCoef;
             thumpEnv *= thumpCoef;
 
-            // vibrato (and the wobble of age)
-            vibPh += vibInc;
-            if (vibPh >= 1.0f)
-                vibPh -= 1.0f;
-            float vib = vibCents > 0.01f ? 1.0f + sinTurns(vibPh) * vibCents * 0.000577623f : 1.0f;
-            // the analog drift: two slow waves of this voice's own
-            driftPh1 += driftRate1;
-            driftPh2 += driftRate2;
-            if (driftPh1 >= 1.0f) driftPh1 -= 1.0f;
-            if (driftPh2 >= 1.0f) driftPh2 -= 1.0f;
-            if (driftCents > 0.01f)
-                vib *= 1.0f + (0.7f * sinTurns(driftPh1) + 0.3f * sinTurns(driftPh2)) * driftCents * 0.000577623f;
-            vib *= noteDetune;
+            if ((i & 31) == 0)
+            {
+                const int run = n - i < 32 ? n - i : 32;
+                vibPh += vibInc * run;
+                driftPh1 += driftRate1 * run;
+                driftPh2 += driftRate2 * run;
+                if (vibPh >= 1.0f) vibPh -= 1.0f;
+                if (driftPh1 >= 1.0f) driftPh1 -= 1.0f;
+                if (driftPh2 >= 1.0f) driftPh2 -= 1.0f;
+                vib = vibEnd;
+                vibEnd = pitchRatio();
+                vibStep = (vibEnd - vib) / run;
+            }
+            vib += vibStep;
 
             phC += dC * vib;
             phB += dB * vib;
@@ -509,7 +520,7 @@ class ModFx
                 buf[pos] = L;
                 buf[kChorusSize + pos] = R;
                 const float dl = base + sweep * (0.5f + 0.5f * sinTurns(chPh));
-                const float dr = base + sweep * (0.5f + 0.5f * sinTurns(chPh + 0.5f));
+                const float dr = 2.0f * base + sweep - dl;
                 const float wl = read(buf, dl), wr = read(buf + kChorusSize, dr);
                 L = L * (1.0f - 0.5f * chMix) + wl * chMix * 0.7f;
                 R = R * (1.0f - 0.5f * chMix) + wr * chMix * 0.7f;

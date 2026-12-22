@@ -441,6 +441,8 @@ static void functSynthEditPatch()
 
 void cInstrumentEditor::changeSynthModel(int16_t value)
 {
+    if (sequencer.getSeqState() != Sequencer::SEQ_STATE_STOP || sequencer.isCountingIn())
+        return;
     int syntPartIdx = mtProject.values.lastUsedInstrument - SYNTH_INSTRUMENTS_START_IDX;
     assert(syntPartIdx >= 0 && syntPartIdx < kSynthInstrumentsCount);
 
@@ -479,6 +481,8 @@ void cInstrumentEditor::changeSynthModel(int16_t value)
 
 void cInstrumentEditor::changeSynthPolyphony(int16_t value)
 {
+    if (sequencer.getSeqState() != Sequencer::SEQ_STATE_STOP || sequencer.isCountingIn())
+        return;
     int syntPartIdx = mtProject.values.lastUsedInstrument - SYNTH_INSTRUMENTS_START_IDX;
     assert(syntPartIdx >= 0 && syntPartIdx < kSynthInstrumentsCount);
 

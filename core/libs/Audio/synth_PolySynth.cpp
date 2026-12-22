@@ -63,6 +63,7 @@ AUDIO_CORE_RAM void PolySynth::update(void)
         {
             if (!AudioStream::renderMode)
             {
+                lastDry[partIdx][0] = lastDry[partIdx][1] = 0;
                 continue;
             }
 
@@ -84,6 +85,7 @@ AUDIO_CORE_RAM void PolySynth::update(void)
         if (!AudioStream::renderMode && trackerSynth->synth != nullptr &&
             trackerSynth->synth->prepareSilentInstrument(partIdx))
         {
+            lastDry[partIdx][0] = lastDry[partIdx][1] = 0;
             continue;
         }
 #endif
@@ -99,6 +101,26 @@ AUDIO_CORE_RAM void PolySynth::update(void)
                 s_partCycles[partIdx] -= s_partCycles[partIdx] / 8u;
                 g_gibgobSynthOverloads = g_gibgobSynthOverloads + 1;
                 audioprof::countShed();
+                // On the first skipped block only, taper the last dry sample
+                // instead of jumping to zero. Never spend the reserved FX budget.
+                if (!resumeAfterShed[partIdx] && elapsed < deadline - deadline / 20u)
+                {
+                    for (int ch = 0; ch < 2; ++ch)
+                    {
+                        const int last = lastDry[partIdx][ch];
+                        if (!last)
+                            continue;
+                        audio_block_t* tail = allocate();
+                        if (!tail)
+                            break;
+                        constexpr int ramp = 32;
+                        for (int i = 0; i < ramp; ++i)
+                            tail->data[i] = static_cast<int16_t>(last * (ramp - 1 - i) / ramp);
+                        std::fill(std::begin(tail->data) + ramp, std::end(tail->data), 0);
+                        transmit(tail, partIdx + ch * kRightChannelOffset);
+                        release(tail);
+                    }
+                }
                 resumeAfterShed[partIdx] = true;
                 continue;
             }
@@ -296,6 +318,12 @@ AUDIO_CORE_RAM void PolySynth::update(void)
             }
         }
 
+        if (guard)
+        {
+            constexpr int end = polysynth::kAudioBufferSize - 1;
+            lastDry[partIdx][0] = blockPostFaderLeft->data[end];
+            lastDry[partIdx][1] = isStereo ? blockPostFaderRight->data[end] : lastDry[partIdx][0];
+        }
         transmit(blockPostFaderLeft, partIdx);
         transmit(isStereo ? blockPostFaderRight : blockPostFaderLeft,
                  kRightChannelOffset + partIdx);
@@ -310,6 +338,8 @@ AUDIO_CORE_RAM void PolySynth::update(void)
 void PolySynth::init(Synth* trackerSynth)
 {
     PolySynth::trackerSynth = trackerSynth;
+    for (auto& pair : lastDry)
+        pair[0] = pair[1] = 0;
     std::fill_n(resumeAfterShed, kSynthParts, false);
     isBlocked = false;
 }

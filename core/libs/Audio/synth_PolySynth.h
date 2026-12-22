@@ -24,5 +24,6 @@ class PolySynth : public AudioStream
     Synth* trackerSynth = nullptr;
     bool isBlocked = true;
     float gainDB[kSynthParts] = {};
+    int16_t lastDry[kSynthParts][2] = {};
     bool resumeAfterShed[kSynthParts] = {};
 };

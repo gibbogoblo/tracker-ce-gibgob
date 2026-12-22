@@ -164,6 +164,12 @@ float random01()
     return (s_rand & 0xFFFFFF) / 16777216.0f;
 }
 
+// Replacing a plugin or resizing its voices invalidates live render state.
+bool transportBusy()
+{
+    return sequencer.getSeqState() != Sequencer::SEQ_STATE_STOP || sequencer.isCountingIn();
+}
+
 Synth* gsynth()
 {
     return IE->getSynth();
@@ -1395,6 +1401,12 @@ void cGibGobSynth::changeValue(int value)
         {
             case kItemApeAmount: s_apeAmount = clampi(s_apeAmount + dir * 10, 10, 100); break;
             case kItemVoices:
+                if (transportBusy())
+                {
+                    say("Stop playback to change voices");
+                    refresh();
+                    return;
+                }
                 sp.voiceCount = clampi(sp.voiceCount + dir, 0, gsynth()->getMaxVoiceCount(part));
                 gsynth()->setVoiceCount(part, sp.voiceCount);
                 newFileManager.setProjectStructChanged();
@@ -1543,6 +1555,13 @@ void cGibGobSynth::middle(bool pressed)
         const int idx = item - kItemEngineFirst;
         if (idx != engineIdx())
         {
+            if (transportBusy())
+            {
+                s_pendingEngine = -1;
+                say("Stop playback to switch synths");
+                refresh();
+                return;
+            }
             if (s_pendingEngine == idx)
                 applyEngine(); // the second press
             else
@@ -1775,9 +1794,11 @@ void cGibGobSynth::goApe(bool wholePatch)
 
 void cGibGobSynth::applyEngine()
 {
-    if (s_pendingEngine < 0)
+    if (s_pendingEngine < 0 || transportBusy())
         return;
     releaseNotes();
+    sequencer.stopManualNotes();
+    gsynth()->silencePart(part);
     restoreCompare();
     const auto& types = gsynth()->getSynthTypes();
     const int idx = clampi(s_pendingEngine, 0, (int)types.size() - 1);
