@@ -52,8 +52,6 @@ AUDIO_CORE_RAM void PolySynth::update(void)
 
     static std::array<polysynth::sample_t, polysynth::kAudioBufferSize> tempBufSendsCommonLeft;
     static std::array<polysynth::sample_t, polysynth::kAudioBufferSize> tempBufSendsCommonRight;
-    static std::array<polysynth::sample_t, polysynth::kAudioBufferSize> tempBufPostfaderLeft;
-    static std::array<polysynth::sample_t, polysynth::kAudioBufferSize> tempBufPostfaderRight;
 
     static std::array<std::array<polysynth::sample_t, polysynth::kAudioBufferSize>, 2> tempBufSend;
 
@@ -229,11 +227,7 @@ AUDIO_CORE_RAM void PolySynth::update(void)
         }
         else
         {
-            tempBufPostfaderLeft = tempBufSendsCommonLeft;
-            if (isStereo)
-            {
-                tempBufPostfaderRight = tempBufSendsCommonRight;
-            }
+            // Dedicated sends have separate buffers. Clip the dry channels in place.
 
             {
                 auto* srcSend1 = tempBufSend[0].begin();
@@ -257,11 +251,11 @@ AUDIO_CORE_RAM void PolySynth::update(void)
                 release(blockSend2);
             }
 
-            polysynth::AudioBufferRef tempBufRef = tempBufPostfaderLeft;
+            polysynth::AudioBufferRef tempBufRef = tempBufSendsCommonLeft;
             polysynth::sdk::saturateSoftClip(tempBufRef, gainDB[partIdx]);
             {
                 float post = g_gibgobPartPost[partIdx];
-                for (const float v : tempBufPostfaderLeft)
+                for (const float v : tempBufSendsCommonLeft)
                 {
                     const float a = v < 0.0f ? -v : v;
                     post = a > post ? a : post;
@@ -272,14 +266,14 @@ AUDIO_CORE_RAM void PolySynth::update(void)
 
             if (isStereo)
             {
-                tempBufRef = tempBufPostfaderRight;
+                tempBufRef = tempBufSendsCommonRight;
                 polysynth::sdk::saturateSoftClip(tempBufRef, gainDB[partIdx]);
             }
 
             if (isStereo)
             {
-                auto* srcL = tempBufPostfaderLeft.begin();
-                auto* srcR = tempBufPostfaderRight.begin();
+                auto* srcL = tempBufSendsCommonLeft.begin();
+                auto* srcR = tempBufSendsCommonRight.begin();
 
                 auto* destL = blockPostFaderLeft->data;
                 auto* destR = blockPostFaderRight->data;
@@ -292,7 +286,7 @@ AUDIO_CORE_RAM void PolySynth::update(void)
             }
             else
             {
-                auto* src = tempBufPostfaderLeft.begin();
+                auto* src = tempBufSendsCommonLeft.begin();
                 auto* dest = blockPostFaderLeft->data;
 
                 for (int i = 0; i < polysynth::kAudioBufferSize; i++)
