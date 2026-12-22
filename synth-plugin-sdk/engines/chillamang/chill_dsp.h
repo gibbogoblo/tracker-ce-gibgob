@@ -171,7 +171,7 @@ class Voice
 
         if (!wasPlaying)
         {
-            phC = phM = phB = phBm = phBeat = phR = 0.0f;
+            phC = phB = phBm = phBeat = phR = 0.0f;
             lp1 = lp2 = lp3 = bellLp = 0.0f;
             dcX = dcY = 0.0f;
         }
@@ -247,14 +247,19 @@ class Voice
         // glassy: the inharmonic FM ping; round: a pure partial two octaves up
         // (an octave and a fifth for high keys), a little louder to make up
         const float glassAmt = bellAmt * (1.0f - tone) * (1.0f - tone);
-        const float roundAmt = bellAmt * (1.0f - (1.0f - tone) * (1.0f - tone)) * 1.15f;
+        const float roundLevel = bellAmt * (1.0f - (1.0f - tone) * (1.0f - tone)) * 1.15f;
         float roundRatio = 4.0f;
         if (f * roundRatio > 9000.0f)
             roundRatio = 3.0f;
         if (f * roundRatio > 9000.0f)
             roundRatio = 2.0f;
         const float dR = dC * roundRatio;
-        const float glassFm = 0.25f * (1.0f - tone);
+        const float roundAmt = roundLevel * clampf((21000.0f - f * roundRatio) / 5000.0f, 0.0f, 1.0f);
+        // Ease back the glassy FM sidebands in the top register. At high
+        // pitches the first upper sideband crosses Nyquist before the tine does.
+        const float sidebandHz = f * (bellRatio + 2.0f);
+        const float glassFm = 0.25f * (1.0f - tone) *
+                              clampf((21000.0f - sidebandHz) / 8000.0f, 0.0f, 1.0f);
         // the ping's own soft low-pass (round: just above the partial)
         const float bellCut = clampf(f * (roundRatio + 1.0f + 10.0f * (1.0f - tone)), 400.0f, 15000.0f);
         const float bellG = 1.0f - pow2(-6.2831853f * bellCut * kInvSampleRate * 1.4426950f);
@@ -287,7 +292,7 @@ class Voice
         const float level = p.volume * (1.0f - p.velToAmp + p.velToAmp * (0.15f + 0.85f * vel)) * 0.21f * noteAmp;
         // keyboard spread: low keys left, high keys right
         const float panPos = clampf(p.pan + p.spread * (noteNum - 60.0f) * (1.0f / 30.0f), -1.0f, 1.0f);
-        const float gL = sinTurns(0.125f * (1.0f - panPos) + 0.25f) * 1.4142135f; // cos law, 1 at centre
+        const float gL = sinTurns(0.125f * (1.0f - panPos)) * 1.4142135f; // equal power, 1 at centre
         const float gR = sinTurns(0.125f * (1.0f + panPos)) * 1.4142135f;
         const float hamG = 1.0f - pow2(-6.2831853f * (2200.0f - 1500.0f * p.felt) * kInvSampleRate * 1.4426950f);
         const float thumpG = 1.0f - pow2(-6.2831853f * 180.0f * kInvSampleRate * 1.4426950f);
@@ -328,21 +333,21 @@ class Voice
             vib *= noteDetune;
 
             phC += dC * vib;
-            phM += dC * vib;
             phB += dB * vib;
             phBm += dBm * vib;
             phBeat += dBeat * vib;
             phR += dR * vib;
             if (phR >= 1.0f) phR -= 1.0f;
             if (phC >= 1.0f) phC -= 1.0f;
-            if (phM >= 1.0f) phM -= 1.0f;
             if (phB >= 1.0f) phB -= 1.0f;
             if (phBm >= 1.0f) phBm -= 1.0f;
             if (phBeat >= 1.0f) phBeat -= 1.0f;
 
             // body: y = sin(carrier + I * sin(modulator))
             const float idx = idx0 * idxEnv + idxFloor;
-            const float body = sinTurns(phC + idx * 0.15915494f * sinTurns(phM));
+            // The 1:1 modulator and clean pickup share the same phase.
+            const float fundamental = sinTurns(phC);
+            const float body = sinTurns(phC + idx * 0.15915494f * fundamental);
             const float beat = sinTurns(phBeat) * beatAmt;
             bellRise *= bellRiseCoef;
             float bell = 0.0f;
@@ -359,7 +364,7 @@ class Voice
             x = warmSat(x * pickIn + asym * x * x * pickIn) * pickupNorm;
             // warmth: more of the pure fundamental, clean (after the pickup, so
             // it adds no overtones and soft keys stay soft)
-            x = (x + sinTurns(phC) * fund * fundGain * amp) * warmNorm;
+            x = (x + fundamental * fund * fundGain * amp) * warmNorm;
 
             // hammer thump and damper thud (filtered noise)
             if (hamEnv > 1e-5f || thumpEnv > 1e-5f)
@@ -414,7 +419,7 @@ class Voice
     bool playing = false;
     bool releasing = false;
     float noteNum = 60.0f, vel = 1.0f, f0 = 261.6f, keyScale = 1.0f;
-    float phC = 0.0f, phM = 0.0f, phB = 0.0f, phBm = 0.0f, phBeat = 0.0f, phR = 0.0f, vibPh = 0.0f;
+    float phC = 0.0f, phB = 0.0f, phBm = 0.0f, phBeat = 0.0f, phR = 0.0f, vibPh = 0.0f;
     float driftPh1 = 0.0f, driftPh2 = 0.0f, driftRate1 = 0.0f, driftRate2 = 0.0f;
     float noteDetune = 1.0f, noteBright = 1.0f, noteBell = 1.0f, noteAmp = 1.0f;
     float bellRise = 0.0f, bellRiseCoef = 1.0f, bellLp = 0.0f;

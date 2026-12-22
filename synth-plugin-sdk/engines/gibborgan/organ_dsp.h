@@ -396,7 +396,7 @@ class Voice
         const float driveOut = 1.0f / warmSat(driveIn);
         const float level = p.volume * (1.0f - p.velToAmp + p.velToAmp * (0.2f + 0.8f * vel)) * 0.32f;
         const float panPos = clampf(p.pan, -1.0f, 1.0f);
-        const float gL = sinTurns(0.125f * (1.0f - panPos) + 0.25f) * 1.4142135f;
+        const float gL = sinTurns(0.125f * (1.0f - panPos)) * 1.4142135f;
         const float gR = sinTurns(0.125f * (1.0f + panPos)) * 1.4142135f;
         const float clickG = 1.0f - pow2(-6.2831853f * 6000.0f * kInvSampleRate * 1.4426950f);
         const float clickHpG = 1.0f - pow2(-6.2831853f * 1500.0f * kInvSampleRate * 1.4426950f);

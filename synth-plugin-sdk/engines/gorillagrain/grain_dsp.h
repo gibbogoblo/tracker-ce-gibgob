@@ -321,12 +321,13 @@ class Voice
                 r += b * w * g.panR;
                 // next frame
                 g.frac += g.inc;
-                const int whole = (int)(g.frac >= 0.0f ? g.frac : g.frac - 1.0f);
+                const int whole = (int)__builtin_floorf(g.frac);
                 g.frac -= (float)whole;
                 g.ipos += whole;
-                if (g.ipos >= (int32_t)src.frames)
+                // Up to eight frames per sample. Tiny loops may wrap several times.
+                while (g.ipos >= (int32_t)src.frames)
                     g.ipos -= (int32_t)src.frames;
-                else if (g.ipos < 0)
+                while (g.ipos < 0)
                     g.ipos += (int32_t)src.frames;
                 if (++g.age >= g.len)
                     g.on = false;
@@ -478,10 +479,11 @@ class Voice
         float pos = headNow;
         const float sprayFrames = sprayNow * (frames * 0.5f < kSampleRate * 2.0f ? frames * 0.5f : kSampleRate * 2.0f);
         float at = pos * frames + rng.bipolar() * sprayFrames;
-        while (at >= frames)
-            at -= frames;
-        while (at < 0.0f)
-            at += frames;
+        // Maximum spray can span thousands of tiny loops.
+        if (at >= frames || at < 0.0f)
+            at -= __builtin_floorf(at / frames) * frames;
+        if (at >= frames || at < 0.0f)
+            at = 0.0f;
 
         // pitch
         float semis = pitchNow + rng.bipolar() * jitterNow;
@@ -538,6 +540,8 @@ class Voice
         headNow = head;
         const float scan = clampf(p.scan + mod[kDestScan] * 2.0f, -4.0f, 4.0f);
         scanStep = src.frames > 0 ? scan * src.rateRatio / (float)src.frames : 0.0f;
+        if (morph::absf(scanStep) >= 1.0f)
+            scanStep -= __builtin_floorf(scanStep);
 
         sizeNow = clampf(p.sizeMs * pow2(mod[kDestSize] * 2.0f), 5.0f, 2000.0f);
         densityNow = clampf(p.density * pow2(mod[kDestDensity] * 2.0f), 0.5f, 200.0f);

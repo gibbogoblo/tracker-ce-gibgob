@@ -1302,9 +1302,7 @@ class Fx
             return;
         delayBuf[0] = (int16_t*)mem;
         delayBuf[1] = delayBuf[0] + kDelaySize;
-        memset(mem, 0, kDelayBytes);
-        delayWasOn = false;
-        dlyLp[0] = dlyLp[1] = 0.0f;
+        clearDelay();
     }
 
     bool reverbReady() const { return reverbMem != nullptr; }
@@ -1450,8 +1448,10 @@ class Fx
 
     void clearDelay()
     {
-        if (delayBuf[0] != nullptr)
-            memset(delayBuf[0], 0, sizeof(int16_t) * kDelaySize * 2);
+        // Invalidate history in O(1). A 256 KiB clear on a bypass edge can
+        // stall the entire audio callback. Only read frames written since reset.
+        dlyPos = 0;
+        dlyFull = false;
         delayWasOn = false;
         dlyLp[0] = dlyLp[1] = 0.0f;
     }
@@ -1501,8 +1501,8 @@ class Fx
         {
             i0 -= kDelaySize;
         }
-        const float a = (float)delayBuf[ch][i0];
-        const float b = (float)delayBuf[ch][i1];
+        const float a = (dlyFull || i0 < dlyPos) ? (float)delayBuf[ch][i0] : 0.0f;
+        const float b = (dlyFull || i1 < dlyPos) ? (float)delayBuf[ch][i1] : 0.0f;
         return (a + (b - a) * f) * (1.0f / 32767.0f);
     }
 
@@ -1566,6 +1566,7 @@ class Fx
             if (++dlyPos >= kDelaySize)
             {
                 dlyPos = 0;
+                dlyFull = true;
             }
             l[i] = l[i] * (1.0f - 0.4f * mix) + wl * mix;
             r[i] = r[i] * (1.0f - 0.4f * mix) + wr * mix;
@@ -1717,6 +1718,7 @@ class Fx
 
     int16_t* delayBuf[2] = { nullptr, nullptr };
     int dlyPos = 0;
+    bool dlyFull = false;
     float dlySamples = 0.0f;
     float dlyLp[2] = { 0.0f, 0.0f };
     float wowPhase = 0.0f;

@@ -11,11 +11,16 @@
 
 namespace part_clip
 {
-static inline __attribute__((always_inline)) int16_t clipToInt16(float x)
+static inline __attribute__((always_inline)) float softClip(float x)
 {
     float sample = std::clamp(x, -1.5f, 1.5f);
     sample = sample - (sample * sample * sample) * (1.0f / 6.72f);
-    return static_cast<int16_t>(sample * INT16_MAX);
+    return sample;
+}
+
+static inline __attribute__((always_inline)) int16_t clipToInt16(float x)
+{
+    return static_cast<int16_t>(softClip(x) * INT16_MAX);
 }
 
 // send: block for both pre-FX send mixers (clip at 0 dB), post: part output (clip at postGainAmp).
@@ -44,6 +49,25 @@ static inline __attribute__((always_inline)) void monoPart(const float* src,
             post[i] = clipToInt16(src[i] * postGainAmp);
         }
     }
+}
+
+// All GibGob stereo engines without dedicated aux outputs share this pre-fader send.
+// Fold down before clipping. Return the post-clip left peak for the existing meter.
+template<int N>
+inline float stereoPart(const float* left, const float* right, float gain, int16_t* send,
+                        int16_t* postL, int16_t* postR)
+{
+    float peak = 0.0f;
+    for (int i = 0; i < N; ++i)
+    {
+        const float l = left[i], r = right[i];
+        send[i] = clipToInt16((l + r) * 0.5f);
+        const float clipped = softClip(l * gain);
+        peak = std::max(peak, __builtin_fabsf(clipped));
+        postL[i] = static_cast<int16_t>(clipped * INT16_MAX);
+        postR[i] = clipToInt16(r * gain);
+    }
+    return peak;
 }
 
 // Cache dbToAmplitude(gainDb) per part so powf runs only when a part's gain changes.

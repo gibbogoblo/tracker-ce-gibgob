@@ -686,14 +686,13 @@ void InstrumentImpl::renderAudioBuffer(std::optional<AudioBufferStereoRef> input
               std::array{ AudioBufferRef(tempBuffer[0]), AudioBufferRef(tempBuffer[1]) },
               auxOutBuffer);
 
-            for (const auto& pair : { std::make_pair(outputBuffer.at(0), tempBuffer[0]),
-                                      std::make_pair(outputBuffer.at(1), tempBuffer[1]) })
+            // Accumulate in place. make_pair by value copies both 128-float arrays.
+            for (size_t ch = 0; ch < tempBuffer.size(); ++ch)
             {
-                const auto* it = pair.second.begin();
-                for (auto& value : pair.first)
-                {
-                    value += *it++; // NOLINT(*-pro-bounds-pointer-arithmetic)
-                }
+                const auto& src = tempBuffer[ch];
+                auto dst = outputBuffer[ch];
+                for (size_t i = 0; i < src.size(); ++i)
+                    dst[i] += src[i];
             }
         }
     }

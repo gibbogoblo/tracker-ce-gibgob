@@ -101,6 +101,7 @@ AUDIO_CORE_RAM void PolySynth::update(void)
                 s_partCycles[partIdx] -= s_partCycles[partIdx] / 8u;
                 g_gibgobSynthOverloads = g_gibgobSynthOverloads + 1;
                 audioprof::countShed();
+                resumeAfterShed[partIdx] = true;
                 continue;
             }
         }
@@ -153,6 +154,26 @@ AUDIO_CORE_RAM void PolySynth::update(void)
 
         if (guard)
         {
+            // After a skipped block the downstream signal was silence. Bring the
+            // signal back over 0.73 ms, including sends. Offline renders never ramp.
+            if (resumeAfterShed[partIdx])
+            {
+                resumeAfterShed[partIdx] = false;
+                constexpr int ramp = 32;
+                static_assert(ramp <= polysynth::kAudioBufferSize);
+                for (int i = 0; i < ramp; ++i)
+                {
+                    const float gain = i * (1.0f / ramp);
+                    tempBufSendsCommonLeft[i] *= gain;
+                    if (isStereo)
+                        tempBufSendsCommonRight[i] *= gain;
+                    if (hasSends)
+                    {
+                        tempBufSend[0][i] *= gain;
+                        tempBufSend[1][i] *= gain;
+                    }
+                }
+            }
             // what this part takes: the latest, or a slowly falling peak
             const uint32_t took = audioprof::now() - partStart;
             const uint32_t fading = s_partCycles[partIdx] - s_partCycles[partIdx] / 16u;
@@ -174,7 +195,7 @@ AUDIO_CORE_RAM void PolySynth::update(void)
             }
         }
 
-        if (!hasSends && !isStereo)
+        if (!hasSends)
         {
             static_assert(kSynthParts == 3);
             static part_clip::GainCache<kSynthParts> gainCache = {
@@ -186,12 +207,21 @@ AUDIO_CORE_RAM void PolySynth::update(void)
                 ? 1.0f
                 : gainCache.get(partIdx, gainDB[partIdx], polysynth::sdk::dbToAmplitude);
 
-            part_clip::monoPart<polysynth::kAudioBufferSize>(
-              tempBufSendsCommonLeft.data(),
-              postGainAmp,
-              reuseUnmodifiedMono,
-              blockSendsCommonOrSend1->data,
-              blockPostFaderLeft->data);
+            if (isStereo)
+            {
+                const float peak = part_clip::stereoPart<polysynth::kAudioBufferSize>(
+                  tempBufSendsCommonLeft.data(), tempBufSendsCommonRight.data(), postGainAmp,
+                  blockSendsCommonOrSend1->data, blockPostFaderLeft->data, blockPostFaderRight->data);
+                if (peak > g_gibgobPartPost[partIdx])
+                    g_gibgobPartPost[partIdx] = peak;
+                g_gibgobPartGainDb[partIdx] = gainDB[partIdx];
+            }
+            else
+            {
+                part_clip::monoPart<polysynth::kAudioBufferSize>(
+                  tempBufSendsCommonLeft.data(), postGainAmp, reuseUnmodifiedMono,
+                  blockSendsCommonOrSend1->data, blockPostFaderLeft->data);
+            }
 
             transmit(blockSendsCommonOrSend1, kSend1Offset + partIdx);
             transmit(blockSendsCommonOrSend1, kSend2Offset + partIdx);
@@ -205,9 +235,6 @@ AUDIO_CORE_RAM void PolySynth::update(void)
                 tempBufPostfaderRight = tempBufSendsCommonRight;
             }
 
-            polysynth::AudioBufferRef tempBufRef = tempBufSendsCommonLeft;
-
-            if (hasSends)
             {
                 auto* srcSend1 = tempBufSend[0].begin();
                 auto* srcSend2 = tempBufSend[1].begin();
@@ -221,37 +248,16 @@ AUDIO_CORE_RAM void PolySynth::update(void)
                     *(destSend2++) = static_cast<int16_t>(*(srcSend2++) * INT16_MAX);
                 }
             }
-            else
-            {
-                if (isStereo)
-                {
-                    for (int idx = 0; idx < polysynth::kAudioBufferSize; idx++)
-                    {
-                        tempBufSendsCommonLeft[idx] =
-                          (tempBufSendsCommonLeft[idx] + tempBufSendsCommonRight[idx]) / 2.0f;
-                    }
-                }
-
-                polysynth::sdk::saturateSoftClip(tempBufRef, 0.0f);
-
-                auto* src = tempBufSendsCommonLeft.begin();
-                auto* dest = blockSendsCommonOrSend1->data;
-
-                for (int i = 0; i < polysynth::kAudioBufferSize; i++)
-                {
-                    *(dest++) = static_cast<int16_t>(*(src++) * INT16_MAX);
-                }
-            }
 
             transmit(blockSendsCommonOrSend1, kSend1Offset + partIdx);
-            transmit(hasSends ? blockSend2 : blockSendsCommonOrSend1, kSend2Offset + partIdx);
+            transmit(blockSend2, kSend2Offset + partIdx);
             release(blockSendsCommonOrSend1);
             if (blockSend2 != NULL)
             {
                 release(blockSend2);
             }
 
-            tempBufRef = tempBufPostfaderLeft;
+            polysynth::AudioBufferRef tempBufRef = tempBufPostfaderLeft;
             polysynth::sdk::saturateSoftClip(tempBufRef, gainDB[partIdx]);
             {
                 float post = g_gibgobPartPost[partIdx];
@@ -310,6 +316,7 @@ AUDIO_CORE_RAM void PolySynth::update(void)
 void PolySynth::init(Synth* trackerSynth)
 {
     PolySynth::trackerSynth = trackerSynth;
+    std::fill_n(resumeAfterShed, kSynthParts, false);
     isBlocked = false;
 }
 
