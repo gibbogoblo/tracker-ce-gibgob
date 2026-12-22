@@ -1,0 +1,15 @@
+#include "link_wire.h"
+#include <assert.h>
+int main(void) {
+    for(unsigned op=0; op<=9; ++op){
+        LinkParser p={0};
+        assert(!linkParse(&p,0x477df004));
+        assert(!linkParse(&p,0x0000f80f));
+        assert(!linkParse(&p,0x00014704 | op<<24));
+        assert(!linkParse(&p,0x007f0604));
+        unsigned r=linkParse(&p,0xf77f7f07);
+        if(op==9) assert(!r);
+        else assert((r>>18)==16383 && ((r>>4)&127)==6 && ((r>>11)&127)==127 && (r&15)==op+1);
+        assert(!linkParse(&p,0xf77f7f07));
+    }
+}

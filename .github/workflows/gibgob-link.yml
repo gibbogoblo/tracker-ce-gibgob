@@ -1,4 +1,4 @@
-name: GibGob Link Mini
+name: GibGob Link • Android and Mini
 on:
   push:
     branches: ['codex/gibgob-link']
@@ -46,3 +46,28 @@ jobs:
           name: GibGob-Mini-0.72e_Link
           path: package/
           if-no-files-found: error
+
+      - name: Package companion with matching Mini firmware and synths
+        run: bash android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GibGob-Link-Android
+          path: android/GibGob-Link.apk
+          if-no-files-found: error
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test USB MIDI packet handling
+        run: |
+          gcc -Wall -Werror -x c platforms/imx/usb/link_wire_test.txt -o wire
+          ./wire
+      - name: Check Android build and fragmented MIDI replies
+        run: |
+          cd android
+          mkdir tests
+          javac -d tests Wire.java WireTest.java
+          java -ea -cp tests music.gibgob.link.WireTest
+          javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_HOME/platforms/android-35/android.jar" -d tests Wire.java Link.java Card.java
