@@ -357,8 +357,8 @@ class Voice
         satNorm = 1.0f / warmSat(satIn);
         pingMod = clampf(1.0f + mod[kDestTine] * 2.0f, 0.0f, 3.0f);
         const float key = baseNote - 60.0f;
-        float cutoff = p.brightness * hitBright * pow2(p.keyTrack * key * (1.0f / 12.0f)) *
-                       pow2(p.velBright * (vel - 0.65f) * 2.5f) * pow2(mod[kDestTone] * 2.0f) * (1.0f - 0.3f * warm);
+        float cutoff = p.brightness * hitBright * pow2(p.keyTrack * key * (1.0f / 12.0f) +
+                       p.velBright * (vel - 0.65f) * 2.5f + mod[kDestTone] * 2.0f) * (1.0f - 0.3f * warm);
         if (cutoff < fNow * 1.5f)
             cutoff = fNow * 1.5f; // never below the note
         lpA = onePole(cutoff);
@@ -485,6 +485,7 @@ class ModFx
         buf[1] = buf[0] + kSize;
         memset(mem, 0, kMemoryBytes);
         pos = 0;
+        primed = false;
     }
     bool ready() const { return buf[0] != nullptr; }
 
@@ -516,6 +517,7 @@ class ModFx
         const float ensDepth = 6.0f + 60.0f * clampf(p.ensembleDepth, 0.0f, 1.0f); // samples
         const float wowInc = clampf(p.tapeRate, 0.05f, 4.0f) * kInvSampleRate;
         const float ensInc = clampf(p.ensembleRate, 0.05f, 6.0f) * kInvSampleRate;
+        const bool voicesOn = ens > 0.0f;
         const float width = clampf(p.width, 0.0f, 1.0f);
         for (int s = 0; s < n; s += 16)
         {
@@ -530,18 +532,31 @@ class ModFx
             fastPh -= (float)(int)fastPh;
             // the tape's wobble: the same on both sides (the whole tape slows)
             const float wob = wowDepth * (0.5f + 0.5f * sinTurns(wowPh)) + flutDepth * (0.5f + 0.5f * sinTurns(flutPh));
-            float target[2][4];
+            // The dry tape head is shared. Ramp each read position between
+            // control ticks to remove the 16-frame pitch staircase.
+            float step[2][4];
+            const float inv = 1.0f / len;
             for (int c = 0; c < 2; ++c)
             {
-                target[c][0] = 24.0f + wob; // the dry, through the tape
+                const float dryHead = 24.0f + wob;
+                if (!primed)
+                    head[c][0] = dryHead;
+                step[c][0] = (dryHead - head[c][0]) * inv;
+                if (!voicesOn)
+                    continue;
                 for (int t = 0; t < 3; ++t)
                 {
                     const float ph = (float)t * (1.0f / 3.0f) + (c ? 0.5f / 3.0f : 0.0f);
-                    target[c][t + 1] = 180.0f + (float)t * 37.0f + wob +
+                    const float target = 180.0f + (float)t * 37.0f + wob +
                                        ensDepth * (0.5f + 0.5f * sinTurns(ensPh + ph)) +
                                        ensDepth * 0.08f * sinTurns(fastPh + ph * 1.7f);
+                    if (!primed || !hadEnsemble)
+                        head[c][t + 1] = target;
+                    step[c][t + 1] = (target - head[c][t + 1]) * inv;
                 }
             }
+            primed = true;
+            hadEnsemble = voicesOn;
             // how much of the ensemble, and how the taps spread over the sides
             const float wet = ens * 0.75f;
             const float dry = 1.0f - ens * 0.35f;
@@ -553,9 +568,16 @@ class ModFx
                 for (int c = 0; c < 2; ++c)
                 {
                     float sum = 0.0f;
-                    for (int t = 1; t < 4; ++t)
-                        sum += read(c, target[c][t]);
-                    out[c] = read(c, target[c][0]) * dry + sum * (wet * (1.0f / 3.0f));
+                    if (voicesOn)
+                    {
+                        for (int t = 1; t < 4; ++t)
+                        {
+                            head[c][t] += step[c][t];
+                            sum += read(c, head[c][t]);
+                        }
+                    }
+                    head[c][0] += step[c][0];
+                    out[c] = read(c, head[c][0]) * dry + sum * (wet * (1.0f / 3.0f));
                 }
                 // width: the ensemble's sides apart (1) or together (0)
                 const float mid = 0.5f * (out[0] + out[1]);
@@ -589,6 +611,8 @@ class ModFx
 
     float* buf[2] = { nullptr, nullptr };
     int pos = 0;
+    bool primed = false, hadEnsemble = false;
+    float head[2][4] = {};
     float wowPh = 0.0f, flutPh = 0.3f, ensPh = 0.0f, fastPh = 0.6f;
     float tl = 0.0f, tr = 0.0f;
 };

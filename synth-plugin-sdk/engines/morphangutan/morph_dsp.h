@@ -601,6 +601,25 @@ class MorphOsc
             addShape(idx, ph, dt, g, gStep, acc, n);
             return;
         }
+        if (frac == 1.0f)
+        {
+            addShape(idx + 1, ph, dt, g, gStep, acc, n);
+            return;
+        }
+        // Saw and square share their falling edge. Use one correction and
+        // one accumulation pass across the whole saw-to-square region.
+        if (idx == kShapeSaw)
+        {
+            const float saw = 0.9f * (1.0f - frac), square = 0.7f * frac;
+            for (int j = 0; j < n; ++j, g += gStep)
+            {
+                const float t = ph[j] < 0.5f ? ph[j] + 0.5f : ph[j] - 0.5f;
+                const float edge = polyBlep(t, dt);
+                const float pulse = (ph[j] < 0.5f ? 1.0f : -1.0f) + polyBlep(ph[j], dt);
+                acc[j] += g * (saw * (2.0f * t - 1.0f) + square * pulse - (saw + square) * edge);
+            }
+            return;
+        }
         const float wa = 1.0f - frac;
         addShape(idx, ph, dt, g * wa, gStep * wa, acc, n);
         addShape(idx + 1, ph, dt, g * frac, gStep * frac, acc, n);
@@ -615,6 +634,29 @@ class MorphOsc
     float phase = 0.0f;
 
   private:
+    // Integrated PolyBLEP for the triangle's two slope discontinuities.
+    // The nearest corner is at 1/4 or 3/4. Above 1/4 cycle per sample
+    // only the fundamental fits, so ease into its Fourier amplitude.
+    static inline float triangle(float p, float dt)
+    {
+        const float x = absf(p - 0.5f) - 0.25f;
+        const float dist = absf(x);
+        float y = 1.0f - 4.0f * dist;
+        if (dist < dt)
+        {
+            const float z = 1.0f - dist / dt;
+            y -= (4.0f / 3.0f) * dt * z * z * z;
+        }
+        if (p >= 0.5f)
+            y = -y;
+        if (dt > 0.15f)
+        {
+            const float w = clampf((dt - 0.15f) * 10.0f, 0.0f, 1.0f);
+            y += w * (0.81056947f * sinTurns(p) - y);
+        }
+        return 1.05f * y;
+    }
+
     static inline void addShape(int s, const float* ph, float dt, float g, float gStep, float* acc, int n)
     {
         switch (s)
@@ -628,8 +670,7 @@ class MorphOsc
             case kShapeTri:
                 for (int j = 0; j < n; ++j, g += gStep)
                 {
-                    const float p = ph[j];
-                    acc[j] += g * 1.05f * (p < 0.25f ? 4.0f * p : (p < 0.75f ? 2.0f - 4.0f * p : 4.0f * p - 4.0f));
+                    acc[j] += g * triangle(ph[j], dt);
                 }
                 break;
             case kShapeSaw:
@@ -666,7 +707,7 @@ class MorphOsc
             case kShapeSine:
                 return sinTurns(p);
             case kShapeTri:
-                return 1.05f * (p < 0.25f ? 4.0f * p : (p < 0.75f ? 2.0f - 4.0f * p : 4.0f * p - 4.0f));
+                return triangle(p, dt);
             case kShapeSaw:
             {
                 float t = p + 0.5f;

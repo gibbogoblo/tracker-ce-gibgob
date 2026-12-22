@@ -28,6 +28,9 @@ volatile float g_gibgobPartGainDb[kSynthParts] = {}; // the volume used
 
 // what each part took to render lately, in cycles (the overload guard)
 __BSS(SRAM_OC) static uint32_t s_partCycles[kSynthParts];
+// A one-off attack can be much more expensive than the sustain. Remember two
+// actual renders, separately from the estimate that decays during a skip.
+__BSS(SRAM_OC) static uint32_t s_previousCost[kSynthParts];
 
 AUDIO_CORE_RAM void PolySynth::update(void)
 {
@@ -194,10 +197,16 @@ AUDIO_CORE_RAM void PolySynth::update(void)
                     }
                 }
             }
-            // what this part takes: the latest, or a slowly falling peak
             const uint32_t took = audioprof::now() - partStart;
-            const uint32_t fading = s_partCycles[partIdx] - s_partCycles[partIdx] / 16u;
+            const uint32_t previous = s_previousCost[partIdx];
+            const uint32_t recent = took > previous ? took : previous;
+            const uint32_t estimate = s_partCycles[partIdx];
+            // Retain the slow peak for normal jitter. After two measured
+            // renders at least 20% below it, let a stale spike fall faster.
+            const bool recovered = previous && recent < estimate - estimate / 5u;
+            const uint32_t fading = estimate - estimate / (recovered ? 4u : 16u);
             s_partCycles[partIdx] = took > fading ? took : fading;
+            s_previousCost[partIdx] = took;
         }
         {
             float peak = g_gibgobPartPeak[partIdx];
@@ -338,6 +347,8 @@ AUDIO_CORE_RAM void PolySynth::update(void)
 void PolySynth::init(Synth* trackerSynth)
 {
     PolySynth::trackerSynth = trackerSynth;
+    std::fill_n(s_partCycles, kSynthParts, 0u);
+    std::fill_n(s_previousCost, kSynthParts, 0u);
     for (auto& pair : lastDry)
         pair[0] = pair[1] = 0;
     std::fill_n(resumeAfterShed, kSynthParts, false);

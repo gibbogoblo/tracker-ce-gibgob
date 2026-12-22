@@ -131,6 +131,33 @@ inline float decayCoef(float seconds)
     return x < 0.05f ? 1.0f - x + 0.5f * x * x : pow2(-x * 1.4426950f);
 }
 
+// Read-only table shared by the voices. No lazy initialization in the
+// audio callback. Linear interpolation keeps the sine error below 0.000006.
+struct TineSine
+{
+    float data[1025] = {};
+    constexpr TineSine()
+    {
+        for (int i = 0; i <= 1024; ++i)
+        {
+            const int j = i & 511;
+            const float x = (j <= 256 ? j : 512 - j) * (1.0f / 1024.0f);
+            const float u = i & 512 ? -x : x;
+            const float t = u * u;
+            data[i] = u * (6.283164f + t * (-41.337143f + t * (81.340782f + t * -70.993568f)));
+        }
+    }
+};
+inline constexpr TineSine tineSine{};
+inline float oscillator(float phase)
+{
+    const float x = phase * 1024.0f;
+    const float base = morph::floorf_(x);
+    const int index = (int)base & 1023;
+    const float a = tineSine.data[index];
+    return a + (tineSine.data[index + 1] - a) * (x - base);
+}
+
 class Voice
 {
   public:
@@ -171,7 +198,7 @@ class Voice
 
         if (!wasPlaying)
         {
-            phC = phB = phBm = phBeat = phR = 0.0f;
+            phC = phB = phBeat = phR = 0.0f;
             lp1 = lp2 = lp3 = bellLp = 0.0f;
             dcX = dcY = 0.0f;
         }
@@ -182,7 +209,7 @@ class Voice
         noteBell = 1.0f + rng.bipolar() * w * 0.25f;
         noteAmp = 1.0f + rng.bipolar() * w * 0.09f; // about +-0.8 dB
         // two-stage decay: a quick drop then the long ring
-        attackLeft = (int)((0.0015f + p.felt * 0.012f) * kSampleRate);
+        attackLeft = (int)((0.0015f + p.felt * 0.012f + 0.0035f * w * (1.0f - vel)) * kSampleRate);
         attackStep = attackLeft > 0 ? 1.0f / (float)attackLeft : 1.0f;
         attackGain = attackLeft > 0 ? 0.0f : 1.0f;
         ampFast = 0.35f;
@@ -241,12 +268,16 @@ class Voice
         while (f * bellRatio > 12000.0f && bellRatio > 2.0f)
             bellRatio *= 0.5f;
         const float dB = dC * bellRatio;
-        const float dBm = dC * 2.0f;
+
         const float tone = clampf(p.tineTone, 0.0f, 1.0f);
-        const float bellAmt = p.tineLevel * (0.25f + 0.75f * vel) * (1.0f - 0.7f * p.felt) * noteBell;
+        // A soft key excites more body than tine. Hard strikes still reach
+        // the original brightness. Warmth controls how much the attack rounds.
+        const float strike = 1.0f - p.warmth * (1.0f - vel);
+        const float bellAmt = p.tineLevel * (0.25f + 0.75f * vel) * (0.55f + 0.45f * strike) * (1.0f - 0.7f * p.felt) * noteBell;
         // glassy: the inharmonic FM ping; round: a pure partial two octaves up
         // (an octave and a fifth for high keys), a little louder to make up
-        const float glassAmt = bellAmt * (1.0f - tone) * (1.0f - tone);
+        const float glassAmt = bellAmt * (1.0f - tone) * (1.0f - tone) *
+                               clampf((21000.0f - f * bellRatio) / 5000.0f, 0.0f, 1.0f);
         const float roundLevel = bellAmt * (1.0f - (1.0f - tone) * (1.0f - tone)) * 1.15f;
         float roundRatio = 4.0f;
         if (f * roundRatio > 9000.0f)
@@ -258,7 +289,7 @@ class Voice
         // Ease back the glassy FM sidebands in the top register. At high
         // pitches the first upper sideband crosses Nyquist before the tine does.
         const float sidebandHz = f * (bellRatio + 2.0f);
-        const float glassFm = 0.25f * (1.0f - tone) *
+        const float glassFm = 0.25f * (1.0f - tone) * (0.5f + 0.5f * strike) *
                               clampf((21000.0f - sidebandHz) / 8000.0f, 0.0f, 1.0f);
         // the ping's own soft low-pass (round: just above the partial)
         const float bellCut = clampf(f * (roundRatio + 1.0f + 10.0f * (1.0f - tone)), 400.0f, 15000.0f);
@@ -345,27 +376,25 @@ class Voice
 
             phC += dC * vib;
             phB += dB * vib;
-            phBm += dBm * vib;
             phBeat += dBeat * vib;
             phR += dR * vib;
             if (phR >= 1.0f) phR -= 1.0f;
             if (phC >= 1.0f) phC -= 1.0f;
             if (phB >= 1.0f) phB -= 1.0f;
-            if (phBm >= 1.0f) phBm -= 1.0f;
             if (phBeat >= 1.0f) phBeat -= 1.0f;
 
             // body: y = sin(carrier + I * sin(modulator))
             const float idx = idx0 * idxEnv + idxFloor;
             // The 1:1 modulator and clean pickup share the same phase.
-            const float fundamental = sinTurns(phC);
-            const float body = sinTurns(phC + idx * 0.15915494f * fundamental);
-            const float beat = sinTurns(phBeat) * beatAmt;
+            const float fundamental = oscillator(phC);
+            const float body = oscillator(phC + idx * 0.15915494f * fundamental);
+            const float beat = oscillator(phBeat) * beatAmt;
             bellRise *= bellRiseCoef;
             float bell = 0.0f;
             if (bellEnv > 1e-5f)
             {
-                const float glass = glassAmt > 1e-5f ? sinTurns(phB + glassFm * sinTurns(phBm)) * glassAmt : 0.0f;
-                const float round = sinTurns(phR) * roundAmt;
+                const float glass = glassAmt > 1e-5f ? oscillator(phB + glassFm * oscillator(2.0f * phC)) * glassAmt : 0.0f;
+                const float round = roundAmt > 1e-5f ? oscillator(phR) * roundAmt : 0.0f;
                 bellLp += ((glass + round) * bellEnv * (1.0f - bellRise) - bellLp) * bellG;
                 bell = bellLp;
             }
@@ -430,7 +459,7 @@ class Voice
     bool playing = false;
     bool releasing = false;
     float noteNum = 60.0f, vel = 1.0f, f0 = 261.6f, keyScale = 1.0f;
-    float phC = 0.0f, phB = 0.0f, phBm = 0.0f, phBeat = 0.0f, phR = 0.0f, vibPh = 0.0f;
+    float phC = 0.0f, phB = 0.0f, phBeat = 0.0f, phR = 0.0f, vibPh = 0.0f;
     float driftPh1 = 0.0f, driftPh2 = 0.0f, driftRate1 = 0.0f, driftRate2 = 0.0f;
     float noteDetune = 1.0f, noteBright = 1.0f, noteBell = 1.0f, noteAmp = 1.0f;
     float bellRise = 0.0f, bellRiseCoef = 1.0f, bellLp = 0.0f;
