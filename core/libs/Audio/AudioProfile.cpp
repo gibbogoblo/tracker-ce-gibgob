@@ -60,6 +60,17 @@ __BSS(SRAM_OC) uint32_t s_cyclesPerUs;
 __BSS(SRAM_OC) uint32_t s_lastMark;
 __BSS(SRAM_OC) volatile bool s_on;
 
+// Four complete half-second buckets plus the current partial bucket.
+// The interrupt does no division, display work or graph traversal here.
+struct Bucket
+{
+    uint32_t peak;
+    uint16_t blocks, late, skipped[3];
+};
+__BSS(SRAM_OC) Bucket recent[5];
+__BSS(SRAM_OC) unsigned current;
+__BSS(SRAM_OC) History frozen;
+
 uint8_t percent(uint64_t cycles, uint32_t blocks)
 {
     if (s_blockCycles == 0 || blocks == 0)
@@ -81,6 +92,9 @@ uint32_t now()
 void init(uint32_t cyclesPerUs)
 {
     memset(&s_state, 0, sizeof(s_state));
+    memset(recent, 0, sizeof(recent));
+    frozen = {};
+    current = 0;
     s_state.magic = kMagic;
     s_cyclesPerUs = cyclesPerUs;
     s_blockCycles = cyclesPerUs * kBlockUs;
@@ -110,8 +124,31 @@ void enable(bool on)
         s_state.peakTotal = 0;
         s_state.late = s_state.shed = 0;
         memset(&s_state.shown, 0, sizeof(s_state.shown));
+        // Once enabled, the ISR writes only to the detailed counters.
+        s_on = true;
+        __asm volatile("" ::: "memory");
+        frozen = {};
+        uint32_t high = 0;
+        for (auto& b : recent)
+        {
+            frozen.blocks += b.blocks;
+            frozen.late += b.late;
+            for (int i = 0; i < 3; ++i)
+                frozen.skipped[i] += b.skipped[i];
+            if (b.peak > high)
+                high = b.peak;
+            b = {};
+        }
+        current = 0;
+        frozen.peak = percent(high, 1);
     }
-    s_on = on && s_state.magic == kMagic;
+    else if (!on)
+        s_on = false;
+}
+
+const History& beforeHelp()
+{
+    return frozen;
 }
 
 bool enabled()
@@ -223,7 +260,21 @@ AUDIO_CORE_RAM void addSub(Sub sub, uint32_t cycles)
 AUDIO_CORE_RAM void blockEnd(uint32_t blockCycles)
 {
     if (!s_on)
+    {
+        if (!s_blockCycles)
+            return;
+        Bucket& b = recent[current];
+        if (blockCycles > b.peak)
+            b.peak = blockCycles;
+        if (blockCycles > s_blockCycles)
+            ++b.late;
+        if (++b.blocks == 172)
+        {
+            current = current == 4 ? 0 : current + 1;
+            recent[current] = {};
+        }
         return;
+    }
     State& st = s_state;
     for (int i = 0; i < kPartCount; i++)
         st.sum[i] += st.cur[i];
@@ -240,8 +291,10 @@ AUDIO_CORE_RAM void blockEnd(uint32_t blockCycles)
         st.late++;
 }
 
-AUDIO_CORE_RAM void countShed()
+AUDIO_CORE_RAM void countShed(int part)
 {
+    if (!s_on && part >= 0 && part < 3)
+        ++recent[current].skipped[part];
     if (s_on && s_state.shed < 0xFFFF)
         s_state.shed++;
 }

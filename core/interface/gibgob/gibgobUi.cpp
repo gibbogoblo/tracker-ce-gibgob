@@ -955,8 +955,32 @@ bool drawHelp(const HelpView& help, int fontRegular, int fontBold)
     draw::text(kScreenW - 24, kScreenTop + 26, fontRegular, OPT_CENTERY | OPT_RIGHTX, "Menu: close");
 
     // two columns of up to 16 lines
-    const int lineH = 22;
-    const int top = kScreenTop + 56;
+    const bool profiling = audioprof::enabled();
+    if (profiling)
+    {
+        using namespace audioprof;
+        const History& h = beforeHelp();
+        const Snapshot& stats = shown();
+        char line[96];
+        draw::color(color::kText);
+        snprintf(line, sizeof(line), "Before %ums  Peak %u%%  Late %u  Skips S1 %u  S2 %u  S3 %u",
+                 (unsigned)h.blocks * 1280u / 441u, (unsigned)h.peak, (unsigned)h.late,
+                 (unsigned)h.skipped[0], (unsigned)h.skipped[1], (unsigned)h.skipped[2]);
+        draw::text(24, kScreenTop + 49, fontRegular, OPT_CENTERY, line);
+        if (stats.valid)
+        {
+            snprintf(line, sizeof(line), "Peak: Seq %d  Samp %d  Syn %d  GG %d  FX %d  Other %d",
+                     stats.peak[kSequencer], stats.peak[kSamples], stats.peak[kSynths],
+                     stats.peak[kGibGob], stats.peak[kEffects], stats.peak[kOther]);
+            draw::text(24, kScreenTop + 71, fontRegular, OPT_CENTERY, line);
+            snprintf(line, sizeof(line), "Avg: Syn %d  Samp %d  Drums %d  Chimp %d  Master %d  FX %d",
+                     stats.avg[kSynths], stats.avg[kSamples], stats.subAvg[kSubPerc],
+                     stats.subAvg[kSubChimp], stats.subAvg[kSubMaster], stats.avg[kEffects]);
+            draw::text(24, kScreenTop + 93, fontRegular, OPT_CENTERY, line);
+        }
+    }
+    const int lineH = profiling ? 20 : 22;
+    const int top = kScreenTop + (profiling ? 122 : 56);
     for (int i = 0; i < help.count && i < 32; i++)
     {
         int colX = i < 16 ? 24 : kScreenW / 2 + 8;
@@ -965,31 +989,6 @@ bool drawHelp(const HelpView& help, int fontRegular, int fontBold)
         // "Keys: what it does" - keys in bright text
         draw::color(color::kText);
         draw::text(colX, y, fontRegular, OPT_CENTERY, line);
-    }
-    // where the audio time goes (the main sequencer measures it while its help is open)
-    if (audioprof::enabled())
-    {
-        const audioprof::Snapshot& c = audioprof::shown();
-        char a[128], b[128];
-        if (!c.valid)
-        {
-            snprintf(a, sizeof(a), "CPU: measuring...");
-            b[0] = 0;
-        }
-        else
-        {
-            using namespace audioprof;
-            snprintf(a, sizeof(a), "CPU %d%%: seq %d  samples %d  synths %d  bongo %d chimp %d master %d  rev+dly %d  other %d",
-                     c.avgTotal, c.avg[kSequencer], c.avg[kSamples], c.avg[kSynths], c.subAvg[kSubPerc],
-                     c.subAvg[kSubChimp], c.subAvg[kSubMaster], c.avg[kEffects], c.avg[kOther]);
-            snprintf(b, sizeof(b), "Peak %d%%: seq %d  samples %d  synths %d  gibgob %d  rev+dly %d  other %d   late %d  held %d",
-                     c.peakTotal, c.peak[kSequencer], c.peak[kSamples], c.peak[kSynths], c.peak[kGibGob],
-                     c.peak[kEffects], c.peak[kOther], c.late, c.shed);
-        }
-        const int y = kScreenTop + 56 + 16 * lineH;
-        draw::color(c.valid && c.peakTotal >= 93 ? color::kBox : color::kTextDim);
-        draw::text(24, y, fontRegular, OPT_CENTERY, a);
-        draw::text(24, y + 20, fontRegular, OPT_CENTERY, b);
     }
     return true;
 }

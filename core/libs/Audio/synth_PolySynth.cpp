@@ -100,7 +100,7 @@ AUDIO_CORE_RAM void PolySynth::update(void)
                 // (what it took lately fades, so it is tried again soon)
                 s_partCycles[partIdx] -= s_partCycles[partIdx] / 8u;
                 g_gibgobSynthOverloads = g_gibgobSynthOverloads + 1;
-                audioprof::countShed();
+                audioprof::countShed(partIdx);
                 // On the first skipped block only, taper the last dry sample
                 // instead of jumping to zero. Never spend the reserved FX budget.
                 if (!resumeAfterShed[partIdx] && elapsed < deadline - deadline / 20u)

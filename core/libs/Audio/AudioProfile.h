@@ -66,7 +66,15 @@ Part partOf(const void* node);
 void addCycles(Part p, uint32_t cycles);
 void addSub(Sub s, uint32_t cycles);
 void blockEnd(uint32_t blockCycles);
-void countShed();
+void countShed(int part = -1);
+
+// Normal playback immediately before opening Help, without per-node timing.
+struct History
+{
+    uint16_t blocks, late, skipped[3];
+    uint8_t peak;
+};
+const History& beforeHelp();
 
 // the start of this audio block in cycles (for budgets relative to the whole block), and the
 // length of a block in cycles; 0 when not known
