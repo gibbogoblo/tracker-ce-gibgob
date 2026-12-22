@@ -69,7 +69,7 @@ public final class Link extends Activity {
         body=box(null,false);body.setPadding(dp(18),dp(16),dp(18),dp(24));scroll.addView(body);setContentView(scroll);
         label(body,"GIBGOB   /   LINK     •     MINI",14,GOLD);
         status=label(body,"",15,DIM);
-        connect=button(body,"Connect Mini",()->{if(active)close();else find();});
+        connect=button(body,"Connect Mini",()->{if(card.busy)toast("Wait for the copy to finish.");else if(active)close();else find();});
         LinearLayout tabs=box(body,true);
         button(tabs,"Monitor",()->page(live));button(tabs,"Synth",()->page(edit));button(tabs,"Files",()->page(files));
         live=box(body,false);edit=box(body,false);files=box(body,false);
