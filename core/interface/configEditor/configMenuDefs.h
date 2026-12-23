@@ -236,7 +236,11 @@ const char* const slaveClockComp[kExternalClockCompMaxVal + 1] = {
 const char* const kUsbAudioList[4] = {
     "Off",
     "Input (2 in)",
+#ifdef TRACKER_MINI
+    "Phone (2 out)",
+#else
     "Output (28 out)",
+#endif
     "In/Out (2 in, 28 out)",
 };
 //############################################################################################
@@ -342,9 +346,14 @@ const char lineInChannelDesc[] = {
 };
 
 const char usbAudioDesc[] = {
+#ifdef TRACKER_MINI
+    "Phone sends the stereo mix to a USB host as a microphone. Reconnect after changing modes. "
+    "Use In/Out for computer multitracking and USB return monitoring."
+#else
     "Enables audio over USB. For best results connect the device directly to your computer USB "
     "port (USB hubs are not supported) before launching your DAW and set it up as an aggregate "
     "audio device. Find more details in our user manual at polyend.com"
+#endif
 };
 
 const char padsPrevDesc[] = { "On the Pattern editor screen, the grid pads can highlight the note "

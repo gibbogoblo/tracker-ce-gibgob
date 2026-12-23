@@ -228,6 +228,9 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
             g_composite.attach = 0;
             g_composite.currentConfiguration = 0U;
             g_composite.mscDisk.stop = 0U;
+            g_composite.audioUnified.attach = 0;
+            for (unsigned i = 0; i < USB_INTERFACE_COUNT; ++i)
+                g_composite.currentInterfaceAlternateSetting[i] = 0;
             error = kStatus_USB_Success;
 #if (defined(USB_DEVICE_CONFIG_EHCI) && (USB_DEVICE_CONFIG_EHCI > 0U)) ||                          \
   (defined(USB_DEVICE_CONFIG_LPCIP3511HS) && (USB_DEVICE_CONFIG_LPCIP3511HS > 0U))
@@ -281,6 +284,8 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
                 uint8_t interface = (uint8_t)((*temp16 & 0xFF00U) >> 0x08U);
                 uint8_t alternateSetting = (uint8_t)(*temp16 & 0x00FFU);
 
+                if (interface >= USB_INTERFACE_COUNT)
+                    break;
                 if (interface == g_cdcVcomInterfaces[0].interfaceNumber)
                 {
                     if (alternateSetting < USB_CDC_VCOM_CIC_INTERFACE_ALTERNATE_COUNT)
@@ -329,6 +334,8 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
                           g_composite.audioUnified.audioRecorderHandle,
                           interface,
                           alternateSetting);
+                        if (error == kStatus_USB_Success)
+                            g_composite.currentInterfaceAlternateSetting[interface] = alternateSetting;
                     }
                 }
                 else if (interface == g_UsbDeviceAudioPlayerInterfaces[1].interfaceNumber)
@@ -337,6 +344,8 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
                     {
                         error = USB_DeviceAudioPlayerSetInterface(
                           g_composite.audioUnified.audioPlayerHandle, interface, alternateSetting);
+                        if (error == kStatus_USB_Success)
+                            g_composite.currentInterfaceAlternateSetting[interface] = alternateSetting;
                     }
                 }
                 else

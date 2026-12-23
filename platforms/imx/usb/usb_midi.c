@@ -274,6 +274,10 @@ usb_status_t USB_DeviceMidiSetConfigure(class_handle_t handle, uint8_t configure
     usb_status_t error = kStatus_USB_Success;
 
 #ifdef TRACKER_MINI
+    // A disconnected host can leave a half-sent SysEx in the TX ring.
+    // Only the new configuration may publish messages to the next host.
+    currentInputBuf = currentSendBuf = 0;
+    for (unsigned i = 0; i < SEND_BUFF_COUNT; ++i) sendBufSize[i] = 0;
     parser.stage = 0;
     request = 0;
 #endif

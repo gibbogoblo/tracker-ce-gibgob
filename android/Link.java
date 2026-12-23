@@ -92,7 +92,7 @@ public final class Link extends Activity {
         meter=label(live,"—",46,MINT);
         bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setMax(120);live.addView(bar,new LinearLayout.LayoutParams(-1,dp(14)));
-        counts=label(live,"For video, select USB Audio Out on 0.72f, reconnect the cable and open Camera. MIDI is optional.",16,PAPER);
+        counts=label(live,"For video, select USB Audio → Phone on 0.72f, reconnect the cable and open Camera. MIDI is optional.",16,PAPER);
         LinearLayout row=box(live,true);
         play=button(row,"Play pattern",()->send(1,0,0,0));stop=button(row,"Stop",()->send(2,0,0,0));
         session=label(live,"No session yet",15,DIM);
@@ -176,9 +176,10 @@ public final class Link extends Activity {
             status.setText(direct.mini()!=null?"Android MIDI missing. Try direct MIDI.":"No Mini found. Exit Storage and check the cable.");
             toast(status.getText().toString());return;
         }
-        if(options.size()==1&&direct.mini()!=null){
+        android.hardware.usb.UsbDevice mini=direct.mini();
+        if(options.size()==1&&mini!=null){
             MidiDeviceInfo info=options.get(0);
-            if(direct.mini().equals(info.getProperties().getParcelable(MidiDeviceInfo.PROPERTY_USB_DEVICE))){attach(info);return;}
+            if(mini.equals(info.getProperties().getParcelable(MidiDeviceInfo.PROPERTY_USB_DEVICE))){attach(info);return;}
         }
         new AlertDialog.Builder(this).setTitle("Select your Tracker Mini").setItems(names.toArray(new String[0]),(d,i)->attach(options.get(i))).show();
     }
@@ -187,15 +188,17 @@ public final class Link extends Activity {
     void attach(MidiDeviceInfo info){
         close();int gen=generation;active=true;connect.setText("Disconnect");status.setText("Checking Link firmware…");
         ui.postDelayed(()->{if(!ready)fail(gen);},5000);
-        manager.openDevice(info,d->{
+        try { manager.openDevice(info,d->{
             if(gen!=generation){if(d!=null)try{d.close();}catch(Exception ignored){}return;}
             if(d==null){fail(gen);return;}
-            device=d;tx=d.openInputPort(0);rx=d.openOutputPort(0);
+            device=d;
+            try{tx=d.openInputPort(0);rx=d.openOutputPort(0);}
+            catch(RuntimeException e){problem(gen,"MIDI port unavailable. Try direct MIDI.");return;}
             if(tx==null||rx==null){fail(gen);return;}
             Wire wire=new Wire(msg->ui.post(()->{if(gen==generation)receive(msg);}));
             rx.connect(new MidiReceiver(){public void onSend(byte[] data,int offset,int size,long time){wire.receive(data,offset,size);}});
             began=SystemClock.elapsedRealtime();ui.post(poll);
-        },ui);
+        },ui); } catch(RuntimeException e){problem(gen,"Cannot open MIDI. Try direct MIDI.");}
     }
     Runnable poll=new Runnable(){public void run(){
         if(!active)return;
@@ -221,7 +224,7 @@ public final class Link extends Activity {
         }
         if(d[20]!=72||(d[21]!=5&&d[21]!=6))return;
         fw=d[21]==5?"0.72e":"0.72f";
-        if(!ready||samples%5==0)devices.setText(direct.info()+(d[21]==5?"\nInstall 0.72f for video.":d[22]==2?"\nStereo mic mode":"\nFor camera, select USB Audio Out."));
+        if(!ready||samples%5==0)devices.setText(direct.info()+(d[21]==5?"\nInstall 0.72f for video.":d[22]==2?"\nStereo mic mode":"\nFor camera, select USB Audio → Phone."));
         last=SystemClock.elapsedRealtime();
         if(!ready){gate(true);if(edit.getVisibility()==View.VISIBLE)readParam();}
         status.setText("Mini "+fw+(raw?" direct":"")+"   •   "+(d[18]==1?"Playing":"Stopped"));
