@@ -72,6 +72,9 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
  ******************************************************************************/
 /* Composite device structure. */
 usb_device_composite_struct_t g_composite;
+// Most recent host negotiation, retained until the next reset.
+volatile uint8_t gibUsbStage;
+volatile uint8_t gibUsbResets;
 extern usb_device_class_struct_t g_UsbDeviceCdcVcomConfig;
 extern usb_device_class_struct_t g_UsbDeviceMidiClass;
 extern usb_device_class_struct_t g_UsbDeviceAudioClassRecorder;
@@ -225,6 +228,8 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
     {
         case kUSB_DeviceEventBusReset:
         {
+            gibUsbStage = 1;
+            ++gibUsbResets;
             g_composite.attach = 0;
             g_composite.currentConfiguration = 0U;
             g_composite.mscDisk.stop = 0U;
@@ -252,6 +257,7 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
             }
             else if (USB_COMPOSITE_CONFIGURE_INDEX == (*temp8))
             {
+                gibUsbStage = 4;
                 g_composite.attach = 1;
                 g_composite.currentConfiguration = *temp8;
                 if (g_UsbState.isSerialEnabled)
@@ -286,7 +292,13 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
 
                 if (interface >= USB_INTERFACE_COUNT)
                     break;
-                if (interface == g_cdcVcomInterfaces[0].interfaceNumber)
+                if (interface == 0 && g_MidiInterfaces[0].interfaceNumber == 1 &&
+                    !g_UsbState.isAudioInEnabled && !g_UsbState.isAudioOutEnabled &&
+                    !g_UsbState.isStorageEnabled && alternateSetting == 0)
+                {
+                    error = kStatus_USB_Success;
+                }
+                else if (interface == g_cdcVcomInterfaces[0].interfaceNumber)
                 {
                     if (alternateSetting < USB_CDC_VCOM_CIC_INTERFACE_ALTERNATE_COUNT)
                     {
@@ -330,6 +342,7 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
                 {
                     if (alternateSetting < USB_AUDIO_RECORDER_STREAM_INTERFACE_ALTERNATE_COUNT)
                     {
+                        if (alternateSetting) gibUsbStage = 5;
                         error = USB_DeviceAudioRecorderSetInterface(
                           g_composite.audioUnified.audioRecorderHandle,
                           interface,
@@ -376,6 +389,7 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
         case kUSB_DeviceEventGetDeviceDescriptor:
             if (param)
             {
+                if (gibUsbStage < 2) gibUsbStage = 2;
                 error = USB_DeviceGetDeviceDescriptor(
                   handle, (usb_device_get_device_descriptor_struct_t*)param);
             }
@@ -383,6 +397,7 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
         case kUSB_DeviceEventGetConfigurationDescriptor:
             if (param)
             {
+                if (gibUsbStage < 3) gibUsbStage = 3;
                 error = USB_DeviceGetConfigurationDescriptor(
                   handle, (usb_device_get_configuration_descriptor_struct_t*)param);
             }

@@ -233,8 +233,12 @@ const char* const slaveClockComp[kExternalClockCompMaxVal + 1] = {
     "-6", "-5", "-4", "-3", "-2", "-1", "0", "1", "2", "3", "4", "5", "6",
 };
 
-const char* const kUsbAudioList[4] = {
+const char* const kUsbAudioList[] = {
+#ifdef TRACKER_MINI
+    "Link (MIDI only)",
+#else
     "Off",
+#endif
     "Input (2 in)",
 #ifdef TRACKER_MINI
     "Phone (2 out)",
@@ -242,6 +246,9 @@ const char* const kUsbAudioList[4] = {
     "Output (28 out)",
 #endif
     "In/Out (2 in, 28 out)",
+#ifdef TRACKER_MINI
+    "Camera (mic only)",
+#endif
 };
 //############################################################################################
 //						OPISY PARAMETROW MENU CONFIG
@@ -347,8 +354,7 @@ const char lineInChannelDesc[] = {
 
 const char usbAudioDesc[] = {
 #ifdef TRACKER_MINI
-    "Phone sends the stereo mix to a USB host as a microphone. Reconnect after changing modes. "
-    "Use In/Out for computer multitracking and USB return monitoring."
+    "Camera sends stereo only. Link sends MIDI only. Phone sends both. Reconnect after changing."
 #else
     "Enables audio over USB. For best results connect the device directly to your computer USB "
     "port (USB hubs are not supported) before launching your DAW and set it up as an aggregate "

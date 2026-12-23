@@ -471,7 +471,11 @@ void checkConfig()
     else if (mtConfig.common.equalSliceNumber > 48)
         mtConfig.common.equalSliceNumber = 8;
 
+#ifdef TRACKER_MINI
+    if (mtConfig.common.usbAudioMode >= 5)
+#else
     if (mtConfig.common.usbAudioMode >= 4)
+#endif
         mtConfig.common.usbAudioMode = 0;
 
     // TODO dodac zapis spowrotem do configu jesli np przy sprawdzaniu wazne dane sie nie zgadzały

@@ -63,7 +63,7 @@ final class Card {
             }else{
                 if(id==12&&synths.isEmpty()){a.toast("Choose synths again.");return;}
                 new AlertDialog.Builder(a).setTitle("Copy to "+folder(id)+"?")
-                 .setMessage(id==11?"Copy 0.72f Link for Tracker Mini only. No existing file will be replaced.":"Add "+synths.size()+" synth(s). Existing names will be skipped.")
+                 .setMessage(id==11?"Copy 0.72g Link for Tracker Mini only. No existing file will be replaced.":"Add "+synths.size()+" synth(s). Existing names will be skipped.")
                  .setPositiveButton("Copy",(d,i)->run(()->install(uri,id))).setNegativeButton("Cancel",null).show();
             }
         }catch(Exception e){a.fileState.setText("Check the card and choose the folder again.");}
@@ -136,7 +136,7 @@ final class Card {
         Set<String> existing=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         each(parent,(u,n,d,s)->existing.add(n));
         boolean fw=id==11;
-        List<String> names=fw?Collections.singletonList("TrackerMini_GibGobOS_0.72f_Link.ptf"):synths;
+        List<String> names=fw?Collections.singletonList("TrackerMini_GibGobOS_0.72g_Link.ptf"):synths;
         int added=0;
         for(String n:names){
             if(existing.contains(n))continue;
@@ -155,7 +155,7 @@ final class Card {
                 added++;
             }catch(Exception e){try{DocumentsContract.deleteDocument(resolver,file);}catch(Exception ignored){}throw e;}
         }
-        if(fw&&added==1)return "Firmware checked. Safely eject, leave USB storage, then select 0.72f Link in the Mini firmware updater.";
+        if(fw&&added==1)return "Firmware checked. Safely eject, leave USB storage, then select 0.72g Link in the Mini firmware updater.";
         return added+" copied and checked • "+(names.size()-added)+" already present, left unchanged.";
     }
 }

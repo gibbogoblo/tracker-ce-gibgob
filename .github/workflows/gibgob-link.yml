@@ -36,7 +36,7 @@ jobs:
 
       - name: Build Tracker Mini and custom synths
         run: |
-          make mini psyn MINI_POSTFIX=GibGobOS_0.72f_Link
+          make mini psyn MINI_POSTFIX=GibGobOS_0.72g_Link
           mkdir -p package/Synths
           cp build/TrackerMini_*.ptf package/
           cp synth-plugin-sdk/build/*.psyn package/Synths/
@@ -45,7 +45,7 @@ jobs:
           ls -lh package/ package/Synths/
       - uses: actions/upload-artifact@v4
         with:
-          name: GibGob-Mini-0.72f_Link
+          name: GibGob-Mini-0.72g_Link
           path: package/
           if-no-files-found: error
 

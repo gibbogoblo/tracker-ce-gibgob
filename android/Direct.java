@@ -43,8 +43,28 @@ final class Direct extends BroadcastReceiver {
             }
         }
         UsbDevice d=mini();
-        return (d==null?"Mini not detected":midi(d)==null?"Mini found • MIDI missing":"Mini found • MIDI interface present")+
-              "\nAndroid USB mic "+(mic?"visible":"absent")+" • playback "+(play?"visible":"absent");
+        StringBuilder report=new StringBuilder();
+        if(usb==null)report.append("Android USB host unavailable");
+        else{
+            java.util.Map<String,UsbDevice> list=usb.getDeviceList();
+            report.append("USB devices visible to Link: ").append(list.size());
+            for(UsbDevice item:list.values()){
+                report.append(String.format(java.util.Locale.US,"\n%04X:%04X",item.getVendorId(),item.getProductId()));
+                boolean audio=false,storage=false;
+                for(int i=0;i<item.getInterfaceCount();i++){
+                    UsbInterface f=item.getInterface(i);
+                    audio|=f.getInterfaceClass()==1&&f.getInterfaceSubclass()==2;
+                    storage|=f.getInterfaceClass()==8;
+                }
+                if(item.equals(d))report.append(" Mini");
+                if(audio)report.append(" Audio");
+                if(midi(item)!=null)report.append(" MIDI");
+                if(storage)report.append(" Storage");
+            }
+        }
+        report.append("\nAndroid USB mic ").append(mic?"visible":"absent");
+        if(d!=null&&midi(d)==null)report.append("\nFor controls select Link or Phone.");
+        return report.toString();
     }
     void request(int gen){
         requestId=gen;

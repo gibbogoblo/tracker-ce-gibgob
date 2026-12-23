@@ -21,6 +21,7 @@
 #include <stdlib.h>
 
 extern usb_device_endpoint_struct_t g_MidiEndpoints[];
+extern usb_composite_state_t g_UsbState;
 
 #define RECEIVE_BUFF_SIZE HS_MIDI_BULK_OUT_PACKET_SIZE
 
@@ -71,7 +72,7 @@ void linkReply(const uint8_t* bytes)
 {
     uint32_t flags = DisableGlobalIRQ();
     int next = (currentInputBuf + 1) % SEND_BUFF_COUNT;
-    if (g_deviceComposite && g_deviceComposite->midi.midiHandle &&
+    if (g_UsbState.isMidiEnabled && g_deviceComposite && g_deviceComposite->midi.midiHandle &&
         next != currentSendBuf && sendBufSize[currentInputBuf] <= SEND_BUFF_SIZE - 48)
     {
         for (int i = 0; i < 36; i += 3)
@@ -312,6 +313,7 @@ bool midiUsbAvailable()
 
 void midiUsbSend(MidiUsbMessage* midiMessage)
 {
+    if (!g_UsbState.isMidiEnabled) return;
     if (midiMessage->type < 0xF0)
     {
         if (midiMessage->type < 0x80)

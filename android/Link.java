@@ -73,7 +73,7 @@ public final class Link extends Activity {
         scroll.setBackgroundColor(0xff171322);
         scroll.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(0,i.getSystemWindowInsetTop(),0,i.getSystemWindowInsetBottom());return i;});
         body=box(null,false);body.setPadding(dp(18),dp(16),dp(18),dp(24));scroll.addView(body);setContentView(scroll);
-        label(body,"GIBGOB   /   LINK     •     MINI",14,GOLD);
+        label(body,"GIBGOB   /   LINK 3     •     MINI",14,GOLD);
         status=label(body,"",15,DIM);
         connect=button(body,"Connect Mini",()->{if(card.busy)toast("Wait for the copy to finish.");else if(active)close();else find();});
         devices=label(body,direct.info(),14,DIM);
@@ -92,7 +92,7 @@ public final class Link extends Activity {
         meter=label(live,"—",46,MINT);
         bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setMax(120);live.addView(bar,new LinearLayout.LayoutParams(-1,dp(14)));
-        counts=label(live,"For video, select USB Audio → Phone on 0.72f, reconnect the cable and open Camera. MIDI is optional.",16,PAPER);
+        counts=label(live,"For video, select USB Audio → Camera on 0.72g, reconnect the cable and open Camera. MIDI is optional.",16,PAPER);
         LinearLayout row=box(live,true);
         play=button(row,"Play pattern",()->send(1,0,0,0));stop=button(row,"Stop",()->send(2,0,0,0));
         session=label(live,"No session yet",15,DIM);
@@ -124,7 +124,7 @@ public final class Link extends Activity {
             public void onItemSelected(AdapterView<?> v,View w,int i,long id){slot=i;param=0;readParam();}
         });
         card=new Card(this);
-        label(files,"Mini   /   0.72f Link",24,PAPER);
+        label(files,"Mini   /   0.72g Link",24,PAPER);
         label(files,"Stop playback and save first. Use USB storage mode or a card reader. Choose the named folder on the Mini card when prompted.",15,DIM);
         fileState=label(files,"Ready • Updates require confirmation on the Mini.",16,GOLD);
         button(files,"Back up Projects to a ZIP",()->card.pick(10));
@@ -153,7 +153,14 @@ public final class Link extends Activity {
         MidiInputPort a=tx;MidiOutputPort b=rx;MidiDevice c=device;tx=null;rx=null;device=null;
         io.execute(()->{for(java.io.Closeable p:new java.io.Closeable[]{a,b,c})if(p!=null)try{p.close();}catch(Exception ignored){}});
     }
-    protected void onStop(){super.onStop();if(active)close();}
+    final Runnable scanUsb=new Runnable(){
+        public void run(){
+            if(!ready)devices.setText(direct.info());
+            ui.postDelayed(this,1250);
+        }
+    };
+    protected void onStart(){super.onStart();ui.post(scanUsb);}
+    protected void onStop(){ui.removeCallbacks(scanUsb);super.onStop();if(active)close();}
     protected void onResume(){super.onResume();devices.setText(direct.info());}
     protected void onDestroy(){unregisterReceiver(direct);io.shutdown();super.onDestroy();}
     void rawStart(){
@@ -173,7 +180,7 @@ public final class Link extends Activity {
             }
         }
         if(options.isEmpty()){
-            status.setText(direct.mini()!=null?"Android MIDI missing. Try direct MIDI.":"No Mini found. Exit Storage and check the cable.");
+            status.setText(direct.mini()!=null?"Android MIDI missing. Try direct MIDI.":"No MIDI device. Check the USB readout on the Mini.");
             toast(status.getText().toString());return;
         }
         android.hardware.usb.UsbDevice mini=direct.mini();
@@ -223,8 +230,8 @@ public final class Link extends Activity {
             apply.setEnabled(true);apply.setAlpha(1);return;
         }
         if(d[20]!=72||(d[21]!=5&&d[21]!=6))return;
-        fw=d[21]==5?"0.72e":"0.72f";
-        if(!ready||samples%5==0)devices.setText(direct.info()+(d[21]==5?"\nInstall 0.72f for video.":d[22]==2?"\nStereo mic mode":"\nFor camera, select USB Audio → Phone."));
+        fw=d[21]==5?"0.72e":d[23]==7?"0.72g":"0.72f";
+        if(!ready||samples%5==0)devices.setText(direct.info()+(d[21]==5?"\nInstall 0.72g for video.":d[22]==2?"\nStereo mic mode":"\nFor camera, select USB Audio → Phone."));
         last=SystemClock.elapsedRealtime();
         if(!ready){gate(true);if(edit.getVisibility()==View.VISIBLE)readParam();}
         status.setText("Mini "+fw+(raw?" direct":"")+"   •   "+(d[18]==1?"Playing":"Stopped"));

@@ -74,8 +74,30 @@ static void functCloseCreditsButton();
 static void functMiniMiddle();
 
 //##########################################################################################
+#ifdef TRACKER_MINI
+extern "C" volatile uint8_t gibUsbStage, gibUsbResets;
+extern cMenuGroup menuUsb;
+extern hMenuItem activeSubmenu;
+#endif
 void cConfigEditor::update()
 {
+#ifdef TRACKER_MINI
+    if (itemEditorShown && activeSubmenu == &menuUsb && menuUsb.getSelectedItem() == 1)
+    {
+        static elapsedMillis usbTimer;
+        if (usbTimer > 500)
+        {
+            usbTimer = 0;
+            static char line[160];
+            const char* const stages[] = {"No host reset", "Bus reset", "ID requested",
+                "Setup requested", "Configured", "Mic requested"};
+            unsigned stage = gibUsbStage;
+            snprintf(line,sizeof(line),"0.72g USB\nLast: %s\nResets: %u\nCamera = mic only. Link = MIDI only. Phone = both. Replug after changing.",
+                stages[stage < 6 ? stage : 0], (unsigned)gibUsbResets);
+            showConfigItemDesctription(line);
+        }
+    }
+#endif
     uint8_t managerStatus = newFileManager.getStatus();
 
     if (managerStatus == fmBrowseFirmwaresEnd)

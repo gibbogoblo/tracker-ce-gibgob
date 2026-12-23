@@ -168,12 +168,18 @@ void usbAudioChange()
 {
     Usb* usb = mtInterface.getPlatform()->getUsb();
 
+#ifdef TRACKER_MINI
+    usb->setClassState(Usb::ClassType::kMidi, mtConfig.common.usbAudioMode != 4);
+#endif
     switch (mtConfig.common.usbAudioMode)
     {
         case 1:
             usb->setClassState(Usb::ClassType::kAudioIn, true);
             usb->setClassState(Usb::ClassType::kAudioOut, false);
             break;
+#ifdef TRACKER_MINI
+        case 4:
+#endif
         case 2:
             usb->setClassState(Usb::ClassType::kAudioIn, false);
             usb->setClassState(Usb::ClassType::kAudioOut, true);

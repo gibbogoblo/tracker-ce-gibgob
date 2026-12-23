@@ -1712,6 +1712,14 @@ usb_status_t USB_DeviceGetDeviceDescriptor(
   usb_device_handle handle,
   usb_device_get_device_descriptor_struct_t* deviceDescriptor)
 {
+#ifdef TRACKER_MINI
+    // Single functions declare their USB class on the interface.
+    const bool simple = !g_UsbState.isStorageEnabled && !g_UsbState.isSerialEnabled &&
+        (!g_UsbState.isMidiEnabled || (!g_UsbState.isAudioInEnabled && !g_UsbState.isAudioOutEnabled));
+    g_UsbDeviceDescriptor[4] = simple ? 0 : USB_DEVICE_CLASS;
+    g_UsbDeviceDescriptor[5] = simple ? 0 : USB_DEVICE_SUBCLASS;
+    g_UsbDeviceDescriptor[6] = simple ? 0 : USB_DEVICE_PROTOCOL;
+#endif
     deviceDescriptor->buffer = g_UsbDeviceDescriptor;
     deviceDescriptor->length = USB_DESCRIPTOR_LENGTH_DEVICE;
     return kStatus_USB_Success;
@@ -1829,8 +1837,15 @@ usb_status_t USB_DeviceGetConfigurationDescriptor(
                 g_UsbDeviceAudioRecorderEndpoints[0].maxPacketSize = 192;
                 g_UsbDeviceAudioRecorderEndpoints[0].interval = interval;
                 g_UsbDeviceAudioRecorderInterfaces[1].interfaceNumber = interfaceNum+1;
-                wTotalLength += phoneDescriptor(descriptor+wTotalLength, interfaceNum,
+                unsigned bytes = phoneDescriptor(descriptor+wTotalLength, interfaceNum,
                     g_UsbState.isMidiEnabled, interval, USB_AUDIO_RECORDER_STREAM_ENDPOINT);
+                if (!interfaceNum && !g_UsbState.isMidiEnabled)
+                {
+                    // Plain UAC1 microphone, no composite association descriptor.
+                    bytes -= 8;
+                    memmove(descriptor+wTotalLength,descriptor+wTotalLength+8,bytes);
+                }
+                wTotalLength += bytes;
                 interfaceNum += 2;
 #else
                 g_UsbAudioInInterfaceDescriptor.iad.bFirstInterface = interfaceNum;
@@ -1864,6 +1879,17 @@ usb_status_t USB_DeviceGetConfigurationDescriptor(
 
         if (g_UsbState.isMidiEnabled)
         {
+#ifdef TRACKER_MINI
+            if (interfaceNum == 0)
+            {
+                // A MIDI-only device needs an AudioControl collection that
+                // points at its MIDIStreaming interface.
+                const uint8_t control[] = {9,4,0,0,0,1,1,0,0, 9,36,1,0,1,9,0,1,1};
+                memcpy(descriptor+wTotalLength,control,sizeof(control));
+                wTotalLength += sizeof(control);
+                ++interfaceNum;
+            }
+#endif
             g_MidiInterfaces[0].interfaceNumber = interfaceNum;
             g_UsbMidiInterfaceDescriptor.iface.bInterfaceNumber = interfaceNum++;
             memcpy(&descriptor[wTotalLength],
