@@ -10,10 +10,10 @@ fi
 mkdir -p classes dex tests
 javac -d tests Wire.java WireTest.java
 java -ea -cp tests music.gibgob.link.WireTest
-javac -encoding UTF-8 -source 8 -target 8 -classpath "$lib" -d classes Wire.java Link.java Card.java
+javac -encoding UTF-8 -source 8 -target 8 -classpath "$lib" -d classes Wire.java Link.java Card.java Direct.java
 jar cf classes.jar -C classes .
 "$bt/d8" --min-api 29 --lib "$lib" --output dex classes.jar
-test -s ../package/TrackerMini_GibGobOS_0.72e_Link.ptf
+test -s ../package/TrackerMini_GibGobOS_0.72f_Link.ptf
 test -s ../package/Synths/CHILL.psyn
 "$bt/aapt" package -f -M AndroidManifest.xml -I "$lib" -S res -A ../package -F base.apk
 zip -j base.apk dex/classes.dex

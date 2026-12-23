@@ -21,6 +21,10 @@
 #include "usb_device_descriptor.h"
 
 #include "composite.h"
+#include "phone_audio.h"
+extern usb_composite_state_t g_UsbState;
+static unsigned recChannels = AUDIO_IN_FORMAT_CHANNELS;
+static unsigned phonePhase;
 
 #include "board.h"
 #include "clock_config.h"
@@ -54,7 +58,7 @@
 #define SAMPLES_PART_ODD   (USB_SAMPLE_RATE / USB_FRAMES_PER_SEC)
 #define AUDIO_BUFFERS      3
 
-#if ((CHANNELS_COUNT * SAMPLES_PART_EVEN * AUDIO_IN_FORMAT_SIZE) > HS_ISO_IN_ENDP_PACKET_SIZE)
+#if ((CHANNELS_REC_COUNT * SAMPLES_PART_EVEN * AUDIO_IN_FORMAT_SIZE) > HS_ISO_IN_ENDP_PACKET_SIZE)
 #error "HS_ISO_IN_ENDP_PACKET_SIZE too small or one must adapt HS_ISO_IN_ENDP_INTERVAL"
 #endif
 
@@ -180,6 +184,8 @@ void resetUsbAudioBuffer()
 #endif
     minToSend = UINT32_MAX;
     maxToSend = 0;
+    phonePhase = 0;
+    sent = delta = 0;
     audioToSend = 0;
     samplesToSend = 0;
     audioRecWriteOffset = 0;
@@ -221,7 +227,7 @@ void finishUsbAudioFill()
 
     if (usbAudioBlockActive && usbIsoReady)
     {
-        if (audioReady)
+        if (audioReady && recChannels != 2)
         {
             delta = sent - SAMPLES_CODEC;
             sent -= SAMPLES_CODEC;
@@ -236,8 +242,8 @@ void finishUsbAudioFill()
         }
 
         audioToSend += SAMPLES_CODEC;
-        audioRecWriteOffset += SAMPLES_REC_COUNT;
-        audioRecWriteOffset %= SAMPLES_REC_COUNT * AUDIO_BUFFERS;
+        audioRecWriteOffset += SAMPLES_CODEC * recChannels;
+        audioRecWriteOffset %= SAMPLES_CODEC * recChannels * AUDIO_BUFFERS;
 
         if (audioToSend > (AUDIO_BUFFERS - 2) * SAMPLES_CODEC)
             audioReady = true;
@@ -249,7 +255,7 @@ void finishUsbAudioFill()
 
 void fillUsbAudioChannelData(void* data, int count, int channel)
 {
-    if (!usbAudioBlockActive || !usbIsoReady || channel >= CHANNELS_REC_COUNT)
+    if (!usbAudioBlockActive || !usbIsoReady || (unsigned)channel >= recChannels || (unsigned)count > SAMPLES_CODEC)
         return;
 
     USB_DeviceIsrDisable();
@@ -258,7 +264,7 @@ void fillUsbAudioChannelData(void* data, int count, int channel)
     {
         for (int i = 0; i < count; i++)
         {
-            audioRecBuff[audioRecWriteOffset + i * CHANNELS_REC_COUNT + channel] =
+            audioRecBuff[audioRecWriteOffset + i * recChannels + channel] =
               ((int16_t*)data)[i];
         }
     }
@@ -339,7 +345,7 @@ usb_status_t USB_DeviceAudioCompositeCallback(class_handle_t handle, uint32_t ev
             if ((g_deviceAudioComposite->audioUnified.attach) &&
                 (ep_cb_param->length != (USB_CANCELLED_TRANSFER_LENGTH)))
             {
-                if (ep_cb_param->length == HS_ISO_FEEDBACK_ENDP_PACKET_SIZE)
+                if (recChannels != 2 && ep_cb_param->length == HS_ISO_FEEDBACK_ENDP_PACKET_SIZE)
                 {
                     uint32_t rate =
                       (float)((float)(CODEC_SAMPLE_RATE - deltaRecv) / (float)USB_FRAMES_PER_SEC) *
@@ -356,7 +362,22 @@ usb_status_t USB_DeviceAudioCompositeCallback(class_handle_t handle, uint32_t ev
                 else
                 {
                     usbIsoReady = true;
-                    if (audioReady)
+                    if (recChannels == 2)
+                    {
+                        unsigned frames = phoneFrames(&phonePhase, audioReady ? audioToSend : 200);
+                        epPacketSize = frames * 4;
+                        if (audioReady && audioToSend >= frames)
+                        {
+                            dataBuffGetData(&audioRecBuffer, (uint8_t*)audioRecDataBuff, epPacketSize);
+                            audioToSend -= frames;
+                        }
+                        else
+                        {
+                            audioReady = false;
+                            memset(audioRecDataBuff, 0, epPacketSize);
+                        }
+                    }
+                    else if (audioReady)
                     {
                         currFrameCount++;
                         /*
@@ -520,6 +541,11 @@ void USB_DeviceAudioPlayerStatusReset()
 usb_status_t USB_DeviceAudioCompositeSetConfigure(class_handle_t handle, uint8_t configure)
 {
     USB_DeviceAudioRecorderStatusReset();
+#ifdef TRACKER_MINI
+    recChannels = g_UsbState.isAudioInEnabled && !g_UsbState.isAudioOutEnabled ?
+                    2 : CHANNELS_REC_COUNT;
+    audioRecBuffer.len = AUDIO_BUFFERS * SAMPLES_CODEC * recChannels * sizeof(int16_t);
+#endif
     if (USB_COMPOSITE_CONFIGURE_INDEX == configure)
     {
         g_deviceAudioComposite->audioUnified.attach = 1U;
@@ -539,10 +565,11 @@ usb_status_t USB_DeviceAudioRecorderSetInterface(class_handle_t handle,
     USB_DeviceAudioRecorderStatusReset();
     if (alternateSetting == USB_AUDIO_RECORDER_STREAM_INTERFACE_ALTERNATE_1)
     {
+        memset(audioRecDataBuff, 0, sizeof(audioRecDataBuff));
         error = USB_DeviceAudioSend(g_deviceAudioComposite->audioUnified.audioRecorderHandle,
                                     USB_AUDIO_RECORDER_STREAM_ENDPOINT,
                                     (uint8_t*)&audioRecDataBuff[0],
-                                    HS_ISO_IN_ENDP_PACKET_SIZE);
+                                    recChannels == 2 ? 176 : HS_ISO_IN_ENDP_PACKET_SIZE);
         g_deviceAudioComposite->audioUnified.startRec = 1;
     }
 #if defined(USB_LOG_ENABLED) && USB_LOG_ENABLED == 1
@@ -597,6 +624,8 @@ usb_status_t USB_DeviceAudioCompositeInit(usb_device_composite_struct_t* device_
     CTIMER_CaptureInit();
 #else
 #endif
+    phonePhase = 0;
+    sent = delta = 0;
     audioToSend = 0;
     samplesToSend = 0;
     audioRecWriteOffset = 0;

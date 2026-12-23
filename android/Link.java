@@ -28,7 +28,12 @@ public final class Link extends Activity {
     MidiDevice device;
     MidiInputPort tx;
     MidiOutputPort rx;
-    int generation, slot, param, key, high, late, samples;
+    volatile int generation;
+    Direct direct;
+    boolean raw;
+    String fw="";
+    TextView devices;
+    int slot, param, key, high, late, samples;
     int[] skipped=new int[3];
     long last, began;
     boolean active, ready, scanning;
@@ -62,6 +67,7 @@ public final class Link extends Activity {
     }
     public void onCreate(Bundle b){
         super.onCreate(b);
+        direct=new Direct(this);
         manager=getSystemService(MidiManager.class);
         ScrollView scroll=new ScrollView(this);
         scroll.setBackgroundColor(0xff171322);
@@ -70,6 +76,15 @@ public final class Link extends Activity {
         label(body,"GIBGOB   /   LINK     •     MINI",14,GOLD);
         status=label(body,"",15,DIM);
         connect=button(body,"Connect Mini",()->{if(card.busy)toast("Wait for the copy to finish.");else if(active)close();else find();});
+        devices=label(body,direct.info(),14,DIM);
+        button(body,"USB check / direct MIDI",()->{
+            devices.setText(direct.info());
+            if(active||card.busy){toast("Disconnect or finish the copy first.");return;}
+            if(direct.mini()==null){toast("No Mini detected. Check USB data cable.");return;}
+            new AlertDialog.Builder(this).setTitle("Try direct MIDI?")
+              .setMessage("Use if normal Connect fails. This takes over the Mini MIDI port from other apps until you unplug. Audio stays with Android.")
+              .setPositiveButton("Connect",(d,i)->rawStart()).setNegativeButton("Cancel",null).show();
+        });
         LinearLayout tabs=box(body,true);
         button(tabs,"Monitor",()->page(live));button(tabs,"Synth",()->page(edit));button(tabs,"Files",()->page(files));
         live=box(body,false);edit=box(body,false);files=box(body,false);
@@ -77,7 +92,7 @@ public final class Link extends Activity {
         meter=label(live,"—",46,MINT);
         bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setMax(120);live.addView(bar,new LinearLayout.LayoutParams(-1,dp(14)));
-        counts=label(live,"Install Link firmware from Files, then connect a USB data cable in normal playback mode.",16,PAPER);
+        counts=label(live,"For video, select USB Audio Out on 0.72f, reconnect the cable and open Camera. MIDI is optional.",16,PAPER);
         LinearLayout row=box(live,true);
         play=button(row,"Play pattern",()->send(1,0,0,0));stop=button(row,"Stop",()->send(2,0,0,0));
         session=label(live,"No session yet",15,DIM);
@@ -109,7 +124,7 @@ public final class Link extends Activity {
             public void onItemSelected(AdapterView<?> v,View w,int i,long id){slot=i;param=0;readParam();}
         });
         card=new Card(this);
-        label(files,"Mini   /   0.72e Link",24,PAPER);
+        label(files,"Mini   /   0.72f Link",24,PAPER);
         label(files,"Stop playback and save first. Use USB storage mode or a card reader. Choose the named folder on the Mini card when prompted.",15,DIM);
         fileState=label(files,"Ready • Updates require confirmation on the Mini.",16,GOLD);
         button(files,"Back up Projects to a ZIP",()->card.pick(10));
@@ -131,7 +146,7 @@ public final class Link extends Activity {
         if(!ok)invalidateParam("Connect to read");
     }
     void close(){
-        generation++;active=false;gate(false);last=0;
+        generation++;raw=false;active=false;gate(false);last=0;
         ui.removeCallbacks(poll);connect.setText("Connect Mini");status.setText("Offline   /   USB MIDI");
         bar.setProgress(0);meter.setText("—");
         if(samples>0)counts.setText("Disconnected. Session report retained.");
@@ -139,19 +154,36 @@ public final class Link extends Activity {
         io.execute(()->{for(java.io.Closeable p:new java.io.Closeable[]{a,b,c})if(p!=null)try{p.close();}catch(Exception ignored){}});
     }
     protected void onStop(){super.onStop();if(active)close();}
-    protected void onDestroy(){io.shutdown();super.onDestroy();}
+    protected void onResume(){super.onResume();devices.setText(direct.info());}
+    protected void onDestroy(){unregisterReceiver(direct);io.shutdown();super.onDestroy();}
+    void rawStart(){
+        close();active=true;raw=true;connect.setText("Disconnect");
+        int gen=generation;
+        try{direct.request(gen);}catch(Exception e){problem(gen,"USB access failed.");}
+        ui.postDelayed(()->{if(!ready)fail(gen);},20000);
+    }
     void find(){
-        if(manager==null){toast("Android MIDI unavailable");return;}
+        status.setText("Looking for Mini…");
+        devices.setText(direct.info());
+        if(manager==null){status.setText("Android MIDI unavailable. Try direct MIDI.");return;}
         List<MidiDeviceInfo> options=new ArrayList<>();List<String> names=new ArrayList<>();
         for(MidiDeviceInfo info:manager.getDevices()){
             if(info.getType()==MidiDeviceInfo.TYPE_USB && info.getInputPortCount()>0 && info.getOutputPortCount()>0){
                 options.add(info);names.add(info.getProperties().getString(MidiDeviceInfo.PROPERTY_NAME,"USB MIDI "+info.getId()));
             }
         }
-        if(options.isEmpty()){status.setText("No USB MIDI found. Exit storage mode and check the data cable.");return;}
+        if(options.isEmpty()){
+            status.setText(direct.mini()!=null?"Android MIDI missing. Try direct MIDI.":"No Mini found. Exit Storage and check the cable.");
+            toast(status.getText().toString());return;
+        }
+        if(options.size()==1&&direct.mini()!=null){
+            MidiDeviceInfo info=options.get(0);
+            if(direct.mini().equals(info.getProperties().getParcelable(MidiDeviceInfo.PROPERTY_USB_DEVICE))){attach(info);return;}
+        }
         new AlertDialog.Builder(this).setTitle("Select your Tracker Mini").setItems(names.toArray(new String[0]),(d,i)->attach(options.get(i))).show();
     }
-    void fail(int gen){if(gen==generation){close();status.setText("No Link reply. Check 0.72e firmware and reconnect.");}}
+    void problem(int gen,String msg){if(gen==generation){close();status.setText(msg);devices.setText(direct.info());toast(msg);}}
+    void fail(int gen){problem(gen,raw?"No direct reply. Check Mini firmware and reconnect.":"No reply. Check Link firmware or try direct MIDI.");}
     void attach(MidiDeviceInfo info){
         close();int gen=generation;active=true;connect.setText("Disconnect");status.setText("Checking Link firmware…");
         ui.postDelayed(()->{if(!ready)fail(gen);},5000);
@@ -173,9 +205,9 @@ public final class Link extends Activity {
         send(0,0,0,0);ui.postDelayed(this,650);
     }};
     void send(int op,int i,int value,int token){
-        MidiInputPort p=tx;int gen=generation;if(p==null||(!ready&&op!=0))return;
+        MidiInputPort p=tx;int gen=generation;if((p==null&&!raw)||(!ready&&op!=0))return;
         byte[] bytes=Wire.request(op,i,value,token);
-        io.execute(()->{try{p.send(bytes,0,bytes.length);}catch(Exception e){ui.post(()->fail(gen));}});
+        io.execute(()->{try{if(gen!=generation)return;if(p!=null)p.send(bytes,0,bytes.length);else if(!direct.write(gen,bytes))ui.post(()->fail(gen));}catch(Exception e){ui.post(()->fail(gen));}});
     }
     void receive(byte[] d){
         int op=d[5];
@@ -187,10 +219,12 @@ public final class Link extends Activity {
             seek.setProgress(d[7]);amount.setText(Math.round(d[7]*100f/127)+"%");seek.setEnabled(true);
             apply.setEnabled(true);apply.setAlpha(1);return;
         }
-        if(d[20]!=72||d[21]!=5)return;
+        if(d[20]!=72||(d[21]!=5&&d[21]!=6))return;
+        fw=d[21]==5?"0.72e":"0.72f";
+        if(!ready||samples%5==0)devices.setText(direct.info()+(d[21]==5?"\nInstall 0.72f for video.":d[22]==2?"\nStereo mic mode":"\nFor camera, select USB Audio Out."));
         last=SystemClock.elapsedRealtime();
         if(!ready){gate(true);if(edit.getVisibility()==View.VISIBLE)readParam();}
-        status.setText("Mini 0.72e   •   "+(d[18]==1?"Playing":"Stopped"));
+        status.setText("Mini "+fw+(raw?" direct":"")+"   •   "+(d[18]==1?"Playing":"Stopped"));
         int blocks=Wire.number(d,16);
         if(d[19]!=0||blocks==0){meter.setText("—");bar.setProgress(0);counts.setText("Waiting for audio. Close Help on the Mini.");return;}
         int peak=Wire.number(d,6), missed=Wire.number(d,8);
@@ -207,7 +241,7 @@ public final class Link extends Activity {
     void reset(){samples=high=late=0;Arrays.fill(skipped,0);worst=current="";session.setText("No session yet");}
     void share(){
         if(samples==0){toast("Connect and play a pattern first.");return;}
-        String report="GibGob Link • Tracker Mini 0.72e • Android "+Build.VERSION.RELEASE+
+        String report="GibGob Link • Tracker Mini "+fw+" • Android "+Build.VERSION.RELEASE+
           "\n"+samples+" readings, overlapping ~2 second windows.\nPeak "+high+"%\nAt peak: "+worst+
           "\nMax late per window: "+late+"\nMax holds per window by part: "+Arrays.toString(skipped)+
           "\nLast reading: "+current+"\nPlease help diagnose this session.";

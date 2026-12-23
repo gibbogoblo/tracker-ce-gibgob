@@ -19,6 +19,8 @@
 #include "usb_device_descriptor.h"
 
 extern usb_composite_state_t g_UsbState;
+#include "phone_audio.h"
+extern usb_device_composite_struct_t g_composite;
 
 /*******************************************************************************
  * Variables
@@ -1798,6 +1800,8 @@ usb_status_t USB_DeviceGetConfigurationDescriptor(
             wTotalLength += sizeof(g_UsbStorageInterfaceDescriptor);
         }
 
+        g_UsbDeviceAudioRecorderEndpoints[0].maxPacketSize = HS_ISO_IN_ENDP_PACKET_SIZE;
+        g_UsbDeviceAudioRecorderEndpoints[0].interval = HS_ISO_IN_ENDP_INTERVAL;
         if (g_UsbState.isAudioInEnabled)
         {
             if (g_UsbState.isAudioOutEnabled)
@@ -1820,6 +1824,15 @@ usb_status_t USB_DeviceGetConfigurationDescriptor(
             else
             {
                 g_UsbDeviceAudioRecorderInterfaces[0].interfaceNumber = interfaceNum;
+#ifdef TRACKER_MINI
+                const unsigned interval = g_composite.speed == USB_SPEED_HIGH ? 4 : 1;
+                g_UsbDeviceAudioRecorderEndpoints[0].maxPacketSize = 192;
+                g_UsbDeviceAudioRecorderEndpoints[0].interval = interval;
+                g_UsbDeviceAudioRecorderInterfaces[1].interfaceNumber = interfaceNum+1;
+                wTotalLength += phoneDescriptor(descriptor+wTotalLength, interfaceNum,
+                    g_UsbState.isMidiEnabled, interval, USB_AUDIO_RECORDER_STREAM_ENDPOINT);
+                interfaceNum += 2;
+#else
                 g_UsbAudioInInterfaceDescriptor.iad.bFirstInterface = interfaceNum;
                 g_UsbAudioInInterfaceDescriptor.ac_iface.bInterfaceNumber = interfaceNum++;
                 g_UsbDeviceAudioRecorderInterfaces[1].interfaceNumber = interfaceNum;
@@ -1829,6 +1842,7 @@ usb_status_t USB_DeviceGetConfigurationDescriptor(
                        (uint8_t*)&g_UsbAudioInInterfaceDescriptor,
                        sizeof(g_UsbAudioInInterfaceDescriptor));
                 wTotalLength += sizeof(g_UsbAudioInInterfaceDescriptor);
+#endif
             }
         }
         else
