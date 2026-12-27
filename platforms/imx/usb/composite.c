@@ -75,6 +75,10 @@ usb_device_composite_struct_t g_composite;
 // Most recent host negotiation, retained until the next reset.
 volatile uint8_t gibUsbStage;
 volatile uint8_t gibUsbResets;
+volatile uint8_t gibUsbRate;
+bool gibCamera12M;
+bool gibFullSpeed;
+extern volatile uint32_t gibMicPackets, gibSignalPackets, gibMicErrors;
 extern usb_device_class_struct_t g_UsbDeviceCdcVcomConfig;
 extern usb_device_class_struct_t g_UsbDeviceMidiClass;
 extern usb_device_class_struct_t g_UsbDeviceAudioClassRecorder;
@@ -203,7 +207,30 @@ void USB_DeviceTaskFn(void* deviceHandle)
 void USB_DeviceReset()
 {
     USB_DeviceStop(g_composite.deviceHandle);
+#ifdef TRACKER_MINI
+    // Apply the speed preference with the bus stopped. Never restrict
+    // storage, multitrack audio or the development console to full speed.
+    const bool slow = gibCamera12M && !g_UsbState.isStorageEnabled &&
+        !g_UsbState.isSerialEnabled && !g_UsbState.isMidiEnabled &&
+        g_UsbState.isAudioInEnabled && !g_UsbState.isAudioOutEnabled;
+    const bool switching = slow || gibFullSpeed;
+    if (switching)
+    {
+        const uint32_t bases[] = USBHS_BASE_ADDRS;
+        USBHS_Type* port = (USBHS_Type*)bases[CONTROLLER_ID - kUSB_ControllerEhci0];
+        uint32_t value = port->PORTSC1;
+        // Don't acknowledge write-one-to-clear port events.
+        value &= ~(USBHS_PORTSC1_CSC_MASK | USBHS_PORTSC1_PEC_MASK |
+                   USBHS_PORTSC1_OCC_MASK | USBHS_PORTSC1_PFSC_MASK);
+        port->PORTSC1 = value | (slow ? USBHS_PORTSC1_PFSC_MASK : 0U);
+    }
+    gibFullSpeed = slow;
+    gibUsbStage = gibUsbRate = 0;
+    gibMicPackets = gibSignalPackets = gibMicErrors = 0;
+    SDK_DelayAtLeastUs(switching ? 100000 : 5000, SDK_DEVICE_MAXIMUM_CPU_CLOCK_FREQUENCY);
+#else
     SDK_DelayAtLeastUs(5000, SDK_DEVICE_MAXIMUM_CPU_CLOCK_FREQUENCY);
+#endif
     USB_DeviceRun(g_composite.deviceHandle);
 }
 
@@ -229,6 +256,8 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
         case kUSB_DeviceEventBusReset:
         {
             gibUsbStage = 1;
+            gibUsbRate = 0;
+            gibMicPackets = gibSignalPackets = gibMicErrors = 0;
             ++gibUsbResets;
             g_composite.attach = 0;
             g_composite.currentConfiguration = 0U;
@@ -243,6 +272,7 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
              * endpoints. */
             if (kStatus_USB_Success == USB_DeviceClassGetSpeed(CONTROLLER_ID, &g_composite.speed))
             {
+                gibUsbRate = g_composite.speed == USB_SPEED_HIGH ? 2 : 1;
                 USB_DeviceSetSpeed(handle, g_composite.speed);
             }
 #endif

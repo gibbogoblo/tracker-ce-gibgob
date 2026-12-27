@@ -248,6 +248,7 @@ const char* const kUsbAudioList[] = {
     "In/Out (2 in, 28 out)",
 #ifdef TRACKER_MINI
     "Camera (mic only)",
+    "Camera 12M",
 #endif
 };
 //############################################################################################

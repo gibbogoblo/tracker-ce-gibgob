@@ -1713,6 +1713,10 @@ usb_status_t USB_DeviceGetDeviceDescriptor(
   usb_device_get_device_descriptor_struct_t* deviceDescriptor)
 {
 #ifdef TRACKER_MINI
+    extern bool gibFullSpeed;
+    // The isolated full-speed microphone speaks USB 1.1 and UAC1.
+    g_UsbDeviceDescriptor[2] = gibFullSpeed ? 0x10 : USB_SHORT_GET_LOW(USB_DEVICE_SPECIFIC_BCD_VERSION);
+    g_UsbDeviceDescriptor[3] = gibFullSpeed ? 0x01 : USB_SHORT_GET_HIGH(USB_DEVICE_SPECIFIC_BCD_VERSION);
     // Single functions declare their USB class on the interface.
     const bool simple = !g_UsbState.isStorageEnabled && !g_UsbState.isSerialEnabled &&
         (!g_UsbState.isMidiEnabled || (!g_UsbState.isAudioInEnabled && !g_UsbState.isAudioOutEnabled));

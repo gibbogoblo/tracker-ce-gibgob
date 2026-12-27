@@ -75,7 +75,8 @@ static void functMiniMiddle();
 
 //##########################################################################################
 #ifdef TRACKER_MINI
-extern "C" volatile uint8_t gibUsbStage, gibUsbResets;
+extern "C" volatile uint8_t gibUsbStage, gibUsbResets, gibUsbRate;
+extern "C" volatile uint32_t gibMicPackets, gibSignalPackets, gibMicErrors;
 extern cMenuGroup menuUsb;
 extern hMenuItem activeSubmenu;
 #endif
@@ -92,8 +93,12 @@ void cConfigEditor::update()
             const char* const stages[] = {"No host reset", "Bus reset", "ID requested",
                 "Setup requested", "Configured", "Mic requested"};
             unsigned stage = gibUsbStage;
-            snprintf(line,sizeof(line),"0.72g USB\nLast: %s\nResets: %u\nCamera = mic only. Link = MIDI only. Phone = both. Replug after changing.",
-                stages[stage < 6 ? stage : 0], (unsigned)gibUsbResets);
+            const unsigned rate = gibUsbRate;
+            snprintf(line,sizeof(line),"0.72h USB %s\nLast: %s\nResets: %u\nPackets: %lu\nSignal: %lu\nErrors: %lu",
+                rate == 1 ? "12M" : rate == 2 ? "480M" : "--",
+                stages[stage < 6 ? stage : 0], (unsigned)gibUsbResets,
+                (unsigned long)gibMicPackets, (unsigned long)gibSignalPackets,
+                (unsigned long)gibMicErrors);
             showConfigItemDesctription(line);
         }
     }

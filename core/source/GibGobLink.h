@@ -35,7 +35,7 @@ static void serviceLink(Synth& synth)
         out[19] = audioprof::enabled();
         out[20] = 72;
         out[21] = 6; // retain Link 2 compatibility
-        out[23] = 7;
+        out[23] = 8;
         out[22] = mtConfig.common.usbAudioMode;
     }
     else

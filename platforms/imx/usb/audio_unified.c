@@ -25,6 +25,16 @@
 extern usb_composite_state_t g_UsbState;
 static unsigned recChannels = AUDIO_IN_FORMAT_CHANNELS;
 static unsigned phonePhase;
+// Count completed stereo transfers, including which ones carried audio.
+// These survive closing Camera so the user can check after a take.
+volatile uint32_t gibMicPackets, gibSignalPackets, gibMicErrors;
+static bool gibPreviousSignal;
+static bool gibPacketHasSignal(const int8_t* bytes, unsigned size)
+{
+    for (unsigned i = 1; i < size; i += 2)
+        if (bytes[i] != 0 && bytes[i] != -1) return true;
+    return false;
+}
 
 #include "board.h"
 #include "clock_config.h"
@@ -364,6 +374,11 @@ usb_status_t USB_DeviceAudioCompositeCallback(class_handle_t handle, uint32_t ev
                     usbIsoReady = true;
                     if (recChannels == 2)
                     {
+                        if (ep_cb_param->length)
+                        {
+                            ++gibMicPackets;
+                            if (gibPreviousSignal) ++gibSignalPackets;
+                        }
                         unsigned frames = phoneFrames(&phonePhase, audioReady ? audioToSend : 200);
                         epPacketSize = frames * 4;
                         if (audioReady && audioToSend >= frames)
@@ -376,6 +391,7 @@ usb_status_t USB_DeviceAudioCompositeCallback(class_handle_t handle, uint32_t ev
                             audioReady = false;
                             memset(audioRecDataBuff, 0, epPacketSize);
                         }
+                        gibPreviousSignal = gibPacketHasSignal(audioRecDataBuff, epPacketSize);
                     }
                     else if (audioReady)
                     {
@@ -446,6 +462,7 @@ usb_status_t USB_DeviceAudioCompositeCallback(class_handle_t handle, uint32_t ev
                                           USB_AUDIO_RECORDER_STREAM_ENDPOINT,
                                           (uint8_t*)audioRecDataBuff,
                                           epPacketSize);
+                    if (recChannels == 2 && error != kStatus_USB_Success) ++gibMicErrors;
                 }
             }
             break;
@@ -565,11 +582,13 @@ usb_status_t USB_DeviceAudioRecorderSetInterface(class_handle_t handle,
     USB_DeviceAudioRecorderStatusReset();
     if (alternateSetting == USB_AUDIO_RECORDER_STREAM_INTERFACE_ALTERNATE_1)
     {
+        gibPreviousSignal = false;
         memset(audioRecDataBuff, 0, sizeof(audioRecDataBuff));
         error = USB_DeviceAudioSend(g_deviceAudioComposite->audioUnified.audioRecorderHandle,
                                     USB_AUDIO_RECORDER_STREAM_ENDPOINT,
                                     (uint8_t*)&audioRecDataBuff[0],
                                     recChannels == 2 ? 176 : HS_ISO_IN_ENDP_PACKET_SIZE);
+        if (recChannels == 2 && error != kStatus_USB_Success) ++gibMicErrors;
         g_deviceAudioComposite->audioUnified.startRec = 1;
     }
 #if defined(USB_LOG_ENABLED) && USB_LOG_ENABLED == 1
