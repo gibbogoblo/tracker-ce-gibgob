@@ -531,10 +531,18 @@ void USB_Init()
 
     USB_DeviceIsrEnable();
 
+#ifdef TRACKER_MINI
+    // Keep the controller initialized but detached. The first UI startup
+    // pass loads saved USB settings and usbAudioChange requests a reset.
+    // USB_DeviceReset then selects speed before the first USB_DeviceRun.
+    // Advertising the default multichannel configuration here exposes
+    // two different devices to the host in rapid succession.
+#else
     /*Add one delay here to make the DP pull down long enough to allow host to detect the
      * previous disconnection.*/
     SDK_DelayAtLeastUs(5000, SDK_DEVICE_MAXIMUM_CPU_CLOCK_FREQUENCY);
     USB_DeviceRun(g_composite.deviceHandle);
+#endif
 }
 
 /*!

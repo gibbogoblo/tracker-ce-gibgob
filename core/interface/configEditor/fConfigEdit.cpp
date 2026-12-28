@@ -96,7 +96,7 @@ void cConfigEditor::update()
             const unsigned prior = gibUsbBest;
             const unsigned best = last > prior ? last : prior;
             const unsigned rate = gibUsbRate;
-            snprintf(line,sizeof(line),"0.72k USB %s\nLast: %s\nBest: %s\nResets: %u\nRequests: %u\nAddress: %u\nData: %u\nLink: %u/%u\nPackets: %lu\nSignal: %lu\nErrors: %lu",
+            snprintf(line,sizeof(line),"0.72L USB %s\nLast: %s\nBest: %s\nResets: %u\nRequests: %u\nAddress: %u\nData: %u\nLink: %u/%u\nPackets: %lu\nSignal: %lu\nErrors: %lu",
                 rate == 1 ? "12M" : rate == 2 ? "480M" : "--",
                 stages[last < 6 ? last : 0], stages[best < 6 ? best : 0],
                 (unsigned)gibUsbResets, (unsigned)gibSetups, (unsigned)gibAddress,
