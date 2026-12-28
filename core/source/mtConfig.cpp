@@ -472,7 +472,7 @@ void checkConfig()
         mtConfig.common.equalSliceNumber = 8;
 
 #ifdef TRACKER_MINI
-    if (mtConfig.common.usbAudioMode >= 6)
+    if (mtConfig.common.usbAudioMode >= 8)
 #else
     if (mtConfig.common.usbAudioMode >= 4)
 #endif

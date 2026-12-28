@@ -77,7 +77,7 @@ volatile uint8_t gibUsbStage, gibUsbBest;
 volatile uint16_t gibSetups, gibAddress, gibReplies, gibCtrlFail, gibEarly;
 volatile uint8_t gibUsbResets;
 volatile uint8_t gibUsbRate;
-bool gibCamera12M;
+bool gibPrefer12M;
 bool gibFullSpeed;
 extern volatile uint32_t gibMicPackets, gibSignalPackets, gibMicErrors;
 extern usb_device_class_struct_t g_UsbDeviceCdcVcomConfig;
@@ -211,9 +211,9 @@ void USB_DeviceReset()
 #ifdef TRACKER_MINI
     // Apply the speed preference with the bus stopped. Never restrict
     // storage, multitrack audio or the development console to full speed.
-    const bool slow = gibCamera12M && !g_UsbState.isStorageEnabled &&
-        !g_UsbState.isSerialEnabled && !g_UsbState.isMidiEnabled &&
-        g_UsbState.isAudioInEnabled && !g_UsbState.isAudioOutEnabled;
+    const bool slow = gibPrefer12M && !g_UsbState.isStorageEnabled &&
+        !g_UsbState.isSerialEnabled && !g_UsbState.isAudioOutEnabled &&
+        (g_UsbState.isAudioInEnabled || g_UsbState.isMidiEnabled);
     const bool switching = slow || gibFullSpeed;
     if (switching)
     {

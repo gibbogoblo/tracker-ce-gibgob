@@ -249,6 +249,8 @@ const char* const kUsbAudioList[] = {
 #ifdef TRACKER_MINI
     "Camera (mic only)",
     "Camera 12M",
+    "Phone 12M",
+    "Link 12M",
 #endif
 };
 //############################################################################################

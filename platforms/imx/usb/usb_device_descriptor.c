@@ -1714,12 +1714,12 @@ usb_status_t USB_DeviceGetDeviceDescriptor(
 {
 #ifdef TRACKER_MINI
     extern bool gibFullSpeed;
-    // The isolated full-speed microphone speaks USB 1.1 and UAC1.
+    // Full-speed Mini modes use a single AudioControl collection.
     g_UsbDeviceDescriptor[2] = gibFullSpeed ? 0x10 : USB_SHORT_GET_LOW(USB_DEVICE_SPECIFIC_BCD_VERSION);
     g_UsbDeviceDescriptor[3] = gibFullSpeed ? 0x01 : USB_SHORT_GET_HIGH(USB_DEVICE_SPECIFIC_BCD_VERSION);
     // Single functions declare their USB class on the interface.
     const bool simple = !g_UsbState.isStorageEnabled && !g_UsbState.isSerialEnabled &&
-        (!g_UsbState.isMidiEnabled || (!g_UsbState.isAudioInEnabled && !g_UsbState.isAudioOutEnabled));
+        (gibFullSpeed || !g_UsbState.isMidiEnabled || (!g_UsbState.isAudioInEnabled && !g_UsbState.isAudioOutEnabled));
     g_UsbDeviceDescriptor[4] = simple ? 0 : USB_DEVICE_CLASS;
     g_UsbDeviceDescriptor[5] = simple ? 0 : USB_DEVICE_SUBCLASS;
     g_UsbDeviceDescriptor[6] = simple ? 0 : USB_DEVICE_PROTOCOL;
@@ -1843,9 +1843,10 @@ usb_status_t USB_DeviceGetConfigurationDescriptor(
                 g_UsbDeviceAudioRecorderInterfaces[1].interfaceNumber = interfaceNum+1;
                 unsigned bytes = phoneDescriptor(descriptor+wTotalLength, interfaceNum,
                     g_UsbState.isMidiEnabled, interval, USB_AUDIO_RECORDER_STREAM_ENDPOINT);
-                if (!interfaceNum && !g_UsbState.isMidiEnabled)
+                extern bool gibFullSpeed;
+                if (!interfaceNum && (gibFullSpeed || !g_UsbState.isMidiEnabled))
                 {
-                    // Plain UAC1 microphone, no composite association descriptor.
+                    // One UAC1 function, optional MIDI stream listed in its header.
                     bytes -= 8;
                     memmove(descriptor+wTotalLength,descriptor+wTotalLength+8,bytes);
                 }

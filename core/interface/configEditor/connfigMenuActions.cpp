@@ -165,15 +165,16 @@ void usbStorageEnter()
 }
 
 #ifdef TRACKER_MINI
-extern "C" bool gibCamera12M;
+extern "C" bool gibPrefer12M;
 #endif
 void usbAudioChange()
 {
     Usb* usb = mtInterface.getPlatform()->getUsb();
 
 #ifdef TRACKER_MINI
-    gibCamera12M = mtConfig.common.usbAudioMode == 5;
-    usb->setClassState(Usb::ClassType::kMidi, mtConfig.common.usbAudioMode < 4);
+    const unsigned mode = mtConfig.common.usbAudioMode;
+    gibPrefer12M = mode == 5 || mode == 6 || mode == 7;
+    usb->setClassState(Usb::ClassType::kMidi, mode < 4 || mode == 6 || mode == 7);
 #endif
     switch (mtConfig.common.usbAudioMode)
     {
@@ -182,6 +183,7 @@ void usbAudioChange()
             usb->setClassState(Usb::ClassType::kAudioOut, false);
             break;
 #ifdef TRACKER_MINI
+        case 6:
         case 5:
         case 4:
 #endif
