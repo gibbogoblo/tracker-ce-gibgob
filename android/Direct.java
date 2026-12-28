@@ -62,14 +62,20 @@ final class Direct extends BroadcastReceiver {
         int op=msg[5]&255;
         int v=0x8000|(msg[6]&127)|((msg[7]&127)<<7);
         int k=0x4000|Wire.number(msg,9);
-        if(cameraConn.controlTransfer(0x40,0xb0+op,v,k,null,0,350)!=0)return false;
+        if(cameraConn.controlTransfer(0x40,0xb0+op,v,k,null,0,350)!=0){
+            a.ui.post(()->a.problem(gen,"Command failed. Check 0.72k and Camera 12M."));
+            return false;
+        }
         byte[] reply=new byte[36];
         for(int i=0;i<40&&gen==a.generation;i++){
             android.os.SystemClock.sleep(i==0?5:12);
             int n=cameraConn.controlTransfer(0xc0,0xb9,0x4747,1,reply,36,350);
             if(n==1&&reply[0]==0)continue;
             if(n!=36||reply[0]!=(byte)240||reply[1]!=125||reply[2]!='G'||reply[3]!='G'||
-               reply[4]!=1||reply[5]!=op||reply[35]!=(byte)247)return false;
+               reply[4]!=1||reply[5]!=op||reply[35]!=(byte)247){
+                a.ui.post(()->a.problem(gen,"USB reply incomplete. Check Link counters."));
+                return false;
+            }
             a.ui.post(()->{if(gen==a.generation)a.receive(reply);});
             return true;
         }

@@ -73,7 +73,7 @@ public final class Link extends Activity {
         scroll.setBackgroundColor(0xff171322);
         scroll.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(0,i.getSystemWindowInsetTop(),0,i.getSystemWindowInsetBottom());return i;});
         body=box(null,false);body.setPadding(dp(18),dp(16),dp(18),dp(24));scroll.addView(body);setContentView(scroll);
-        label(body,"GIBGOB   /   LINK 3     •     MINI",14,GOLD);
+        label(body,"GIBGOB   /   LINK 4     •     MINI",14,GOLD);
         status=label(body,"",15,DIM);
         connect=button(body,"Connect Mini",()->{if(card.busy)toast("Wait for the copy to finish.");else if(active)close();else find();});
         devices=label(body,direct.info(),14,DIM);
@@ -233,7 +233,7 @@ public final class Link extends Activity {
         }
         if(d[20]!=72||(d[21]!=5&&d[21]!=6))return;
         fw=d[21]==5?"0.72e":d[23]==11?"0.72k":d[23]==10?"0.72j":d[23]==9?"0.72i":d[23]==8?"0.72h":d[23]==7?"0.72g":"0.72f";
-        if(!ready||samples%5==0)devices.setText(direct.info()+(d[21]==5?"\nInstall 0.72j for video.":d[22]==5?"\nCamera 12M • USB controls":d[22]==7?"\nLink 12M":d[22]==6?"\nPhone 12M":d[22]==2?"\nStereo mic mode":"\nFor camera, select USB Audio → Phone."));
+        if(!ready||samples%5==0)devices.setText(direct.info()+(d[21]==5?"\nUse 0.72k and Camera 12M.":d[22]==5?"\nCamera 12M • USB controls":d[22]==7?"\nLink 12M":d[22]==6?"\nPhone 12M":d[22]==2?"\nStereo mic mode":"\nFor video use Camera 12M."));
         last=SystemClock.elapsedRealtime();
         if(!ready){gate(true);if(edit.getVisibility()==View.VISIBLE)readParam();}
         status.setText("Mini "+fw+(raw?" direct":"")+"   •   "+(d[18]==1?"Playing":"Stopped"));
