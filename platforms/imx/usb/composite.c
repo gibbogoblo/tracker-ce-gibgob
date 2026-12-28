@@ -79,6 +79,11 @@ volatile uint8_t gibUsbResets;
 volatile uint8_t gibUsbRate;
 bool gibPrefer12M;
 bool gibFullSpeed;
+#ifdef TRACKER_MINI
+extern void cameraLinkReset(void);
+extern usb_status_t cameraLinkControl(usb_device_control_request_struct_t*);
+extern volatile uint16_t gibLinkIn, gibLinkOut;
+#endif
 extern volatile uint32_t gibMicPackets, gibSignalPackets, gibMicErrors;
 extern usb_device_class_struct_t g_UsbDeviceCdcVcomConfig;
 extern usb_device_class_struct_t g_UsbDeviceMidiClass;
@@ -225,6 +230,8 @@ void USB_DeviceReset()
                    USBHS_PORTSC1_OCC_MASK | USBHS_PORTSC1_PFSC_MASK);
         port->PORTSC1 = value | (slow ? USBHS_PORTSC1_PFSC_MASK : 0U);
     }
+    cameraLinkReset();
+    gibLinkIn = gibLinkOut = 0;
     gibFullSpeed = slow;
     gibUsbStage = gibUsbBest = gibUsbRate = gibUsbResets = 0;
     gibSetups = gibAddress = gibReplies = gibCtrlFail = gibEarly = 0;
@@ -255,8 +262,19 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
 
     switch (event)
     {
+#ifdef TRACKER_MINI
+        case kUSB_DeviceEventVendorRequest:
+            if (g_composite.attach && gibFullSpeed && !g_UsbState.isMidiEnabled &&
+                !g_UsbState.isStorageEnabled && !g_UsbState.isSerialEnabled &&
+                g_UsbState.isAudioInEnabled && !g_UsbState.isAudioOutEnabled)
+                error = cameraLinkControl((usb_device_control_request_struct_t*)param);
+            break;
+#endif
         case kUSB_DeviceEventBusReset:
         {
+#ifdef TRACKER_MINI
+            cameraLinkReset();
+#endif
             // Preserve the furthest stage and totals across the host's retries.
             if (gibUsbStage > gibUsbBest) gibUsbBest = gibUsbStage;
             gibUsbStage = 1;
@@ -375,7 +393,8 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
                 {
                     if (alternateSetting < USB_AUDIO_RECORDER_STREAM_INTERFACE_ALTERNATE_COUNT)
                     {
-                        if (alternateSetting) gibUsbStage = 5;
+                        gibUsbStage = alternateSetting ? 5 : 4;
+                        if (gibUsbBest < gibUsbStage) gibUsbBest = gibUsbStage;
                         error = USB_DeviceAudioRecorderSetInterface(
                           g_composite.audioUnified.audioRecorderHandle,
                           interface,

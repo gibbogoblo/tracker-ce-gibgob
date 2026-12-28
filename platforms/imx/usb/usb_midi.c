@@ -58,11 +58,64 @@ bool midiSendPacket();
 static LinkParser parser;
 static volatile uint32_t request;
 
+// Camera-only Link transport. The host serializes commands and polls for
+// a single 36-byte response. Never touch the audio interface or endpoints.
+static volatile uint32_t cameraRequest;
+static volatile unsigned cameraEpoch, cameraPending, cameraReady;
+static unsigned servingEpoch;
+static bool servingCamera;
+static uint8_t cameraReply[36];
+USB_DMA_NONINIT_DATA_ALIGN(USB_DATA_ALIGN_SIZE) static uint8_t controlTx[64];
+volatile uint16_t gibLinkIn, gibLinkOut;
+
+void cameraLinkReset(void)
+{
+    ++cameraEpoch;
+    cameraPending = cameraReady = cameraRequest = 0;
+}
+
+usb_status_t cameraLinkControl(usb_device_control_request_struct_t* r)
+{
+    if (!r || !r->isSetup || !r->setup) return kStatus_USB_InvalidRequest;
+    const unsigned op = r->setup->bRequest;
+    const unsigned v = r->setup->wValue, k = r->setup->wIndex;
+    if (r->setup->bmRequestType == 0x40 && op >= 0xb0 && op <= 0xb8 &&
+        r->setup->wLength == 0 && (v & 0xc000) == 0x8000 && (k & 0xc000) == 0x4000)
+    {
+        if (cameraPending || (op <= 0xb2 && (v != 0x8000 || k != 0x4000)))
+            return kStatus_USB_InvalidRequest;
+        ++cameraEpoch;
+        cameraReady = 0;
+        cameraPending = 1;
+        cameraRequest = (op-0xb0+1) | ((v & 0x3fffu)<<4) | ((k & 0x3fffu)<<18);
+        ++gibLinkIn;
+        r->buffer = NULL;
+        r->length = 0;
+        return kStatus_USB_Success;
+    }
+    if (r->setup->bmRequestType == 0xc0 && op == 0xb9 && v == 0x4747 &&
+        k == 1 && r->setup->wLength == 36)
+    {
+        r->buffer = controlTx;
+        if (!cameraReady) {controlTx[0]=0; r->length=1;}
+        else {
+            for(unsigned i=0;i<36;i++) controlTx[i]=cameraReply[i];
+            r->length=36;
+            ++gibLinkOut;
+        }
+        return kStatus_USB_Success;
+    }
+    return kStatus_USB_InvalidRequest;
+}
+
 uint32_t linkTake(void)
 {
     uint32_t flags = DisableGlobalIRQ();
-    uint32_t word = request;
-    request = 0;
+    servingCamera = cameraRequest != 0;
+    servingEpoch = cameraEpoch;
+    uint32_t word = servingCamera ? cameraRequest : request;
+    if (servingCamera) cameraRequest = 0;
+    else request = 0;
     EnableGlobalIRQ(flags);
     return word;
 }
@@ -71,6 +124,16 @@ uint32_t linkTake(void)
 void linkReply(const uint8_t* bytes)
 {
     uint32_t flags = DisableGlobalIRQ();
+    if (servingCamera)
+    {
+        if (servingEpoch == cameraEpoch && cameraPending) {
+            for (unsigned i=0;i<36;i++) cameraReply[i]=bytes[i];
+            cameraReady=1;
+            cameraPending=0;
+        }
+        EnableGlobalIRQ(flags);
+        return;
+    }
     int next = (currentInputBuf + 1) % SEND_BUFF_COUNT;
     if (g_UsbState.isMidiEnabled && g_deviceComposite && g_deviceComposite->midi.midiHandle &&
         next != currentSendBuf && sendBufSize[currentInputBuf] <= SEND_BUFF_SIZE - 48)

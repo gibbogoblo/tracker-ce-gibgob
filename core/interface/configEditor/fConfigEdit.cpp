@@ -76,7 +76,7 @@ static void functMiniMiddle();
 //##########################################################################################
 #ifdef TRACKER_MINI
 extern "C" volatile uint8_t gibUsbStage, gibUsbBest, gibUsbResets, gibUsbRate;
-extern "C" volatile uint16_t gibSetups, gibAddress, gibReplies, gibCtrlFail, gibEarly;
+extern "C" volatile uint16_t gibLinkIn, gibLinkOut, gibSetups, gibAddress, gibReplies, gibCtrlFail, gibEarly;
 extern "C" volatile uint32_t gibMicPackets, gibSignalPackets, gibMicErrors;
 extern cMenuGroup menuUsb;
 extern hMenuItem activeSubmenu;
@@ -90,17 +90,17 @@ void cConfigEditor::update()
         if (usbTimer > 500)
         {
             usbTimer = 0;
-            static char line[160];
-            const char* const stages[] = {"Wait", "Reset", "ID", "Setup", "Ready", "Mic"};
+            static char line[200];
+            const char* const stages[] = {"Wait", "Reset", "ID", "Setup", "Ready", "Open"};
             const unsigned last = gibUsbStage;
             const unsigned prior = gibUsbBest;
             const unsigned best = last > prior ? last : prior;
             const unsigned rate = gibUsbRate;
-            snprintf(line,sizeof(line),"0.72j USB %s\nLast: %s\nBest: %s\nResets: %u\nRequests: %u\nAddress: %u\nData: %u\nEarly: %u\nPackets: %lu\nSignal: %lu\nErrors: %lu",
+            snprintf(line,sizeof(line),"0.72k USB %s\nLast: %s\nBest: %s\nResets: %u\nRequests: %u\nAddress: %u\nData: %u\nLink: %u/%u\nPackets: %lu\nSignal: %lu\nErrors: %lu",
                 rate == 1 ? "12M" : rate == 2 ? "480M" : "--",
                 stages[last < 6 ? last : 0], stages[best < 6 ? best : 0],
                 (unsigned)gibUsbResets, (unsigned)gibSetups, (unsigned)gibAddress,
-                (unsigned)gibReplies, (unsigned)gibEarly, (unsigned long)gibMicPackets,
+                (unsigned)gibReplies, (unsigned)gibLinkIn, (unsigned)gibLinkOut, (unsigned long)gibMicPackets,
                 (unsigned long)gibSignalPackets, (unsigned long)gibMicErrors + gibCtrlFail);
             showConfigItemDesctription(line);
         }

@@ -77,10 +77,11 @@ public final class Link extends Activity {
         status=label(body,"",15,DIM);
         connect=button(body,"Connect Mini",()->{if(card.busy)toast("Wait for the copy to finish.");else if(active)close();else find();});
         devices=label(body,direct.info(),14,DIM);
-        button(body,"USB check / direct MIDI",()->{
+        button(body,"USB check / direct link",()->{
             devices.setText(direct.info());
             if(active||card.busy){toast("Disconnect or finish the copy first.");return;}
             if(direct.mini()==null){toast("No Mini detected. Check USB data cable.");return;}
+            if(direct.camera(direct.mini())){rawStart();return;}
             new AlertDialog.Builder(this).setTitle("Try direct MIDI?")
               .setMessage("Use if normal Connect fails. This takes over the Mini MIDI port from other apps until you unplug. Audio stays with Android.")
               .setPositiveButton("Connect",(d,i)->rawStart()).setNegativeButton("Cancel",null).show();
@@ -92,7 +93,7 @@ public final class Link extends Activity {
         meter=label(live,"—",46,MINT);
         bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setMax(120);live.addView(bar,new LinearLayout.LayoutParams(-1,dp(14)));
-        counts=label(live,"Use Phone 12M for control and audio or Link 12M for control. Connect before powering on. Decline card reader mode.",16,PAPER);
+        counts=label(live,"Select Camera 12M on 0.72k. Plug in before powering on and decline card reader mode. Tap Connect Mini and allow USB access.",16,PAPER);
         LinearLayout row=box(live,true);
         play=button(row,"Play pattern",()->send(1,0,0,0));stop=button(row,"Stop",()->send(2,0,0,0));
         session=label(live,"No session yet",15,DIM);
@@ -124,7 +125,7 @@ public final class Link extends Activity {
             public void onItemSelected(AdapterView<?> v,View w,int i,long id){slot=i;param=0;readParam();}
         });
         card=new Card(this);
-        label(files,"Mini   /   0.72j Phone 12M",24,PAPER);
+        label(files,"Mini   /   0.72k Camera Link",24,PAPER);
         label(files,"Stop playback and save first. Use USB storage mode or a card reader. Choose the named folder on the Mini card when prompted.",15,DIM);
         fileState=label(files,"Ready • Updates require confirmation on the Mini.",16,GOLD);
         button(files,"Back up Projects to a ZIP",()->card.pick(10));
@@ -147,11 +148,11 @@ public final class Link extends Activity {
     }
     void close(){
         generation++;raw=false;active=false;gate(false);last=0;
-        ui.removeCallbacks(poll);connect.setText("Connect Mini");status.setText("Offline   /   USB MIDI");
+        ui.removeCallbacks(poll);connect.setText("Connect Mini");status.setText("Offline   /   USB");
         bar.setProgress(0);meter.setText("—");
         if(samples>0)counts.setText("Disconnected. Session report retained.");
         MidiInputPort a=tx;MidiOutputPort b=rx;MidiDevice c=device;tx=null;rx=null;device=null;
-        io.execute(()->{for(java.io.Closeable p:new java.io.Closeable[]{a,b,c})if(p!=null)try{p.close();}catch(Exception ignored){}});
+        io.execute(()->{direct.closeCamera();for(java.io.Closeable p:new java.io.Closeable[]{a,b,c})if(p!=null)try{p.close();}catch(Exception ignored){}});
     }
     final Runnable scanUsb=new Runnable(){
         public void run(){
@@ -172,6 +173,7 @@ public final class Link extends Activity {
     void find(){
         status.setText("Looking for Mini…");
         devices.setText(direct.info());
+        if(direct.camera(direct.mini())){rawStart();return;}
         if(manager==null){status.setText("Android MIDI unavailable. Try direct MIDI.");return;}
         List<MidiDeviceInfo> options=new ArrayList<>();List<String> names=new ArrayList<>();
         for(MidiDeviceInfo info:manager.getDevices()){
@@ -191,7 +193,7 @@ public final class Link extends Activity {
         new AlertDialog.Builder(this).setTitle("Select your Tracker Mini").setItems(names.toArray(new String[0]),(d,i)->attach(options.get(i))).show();
     }
     void problem(int gen,String msg){if(gen==generation){close();status.setText(msg);devices.setText(direct.info());toast(msg);}}
-    void fail(int gen){problem(gen,raw?"No direct reply. Check Mini firmware and reconnect.":"No reply. Check Link firmware or try direct MIDI.");}
+    void fail(int gen){problem(gen,raw?"No USB reply. Check 0.72k and Camera 12M.":"No reply. Check Link firmware or try direct MIDI.");}
     void attach(MidiDeviceInfo info){
         close();int gen=generation;active=true;connect.setText("Disconnect");status.setText("Checking Link firmware…");
         ui.postDelayed(()->{if(!ready)fail(gen);},5000);
@@ -230,8 +232,8 @@ public final class Link extends Activity {
             apply.setEnabled(true);apply.setAlpha(1);return;
         }
         if(d[20]!=72||(d[21]!=5&&d[21]!=6))return;
-        fw=d[21]==5?"0.72e":d[23]==10?"0.72j":d[23]==9?"0.72i":d[23]==8?"0.72h":d[23]==7?"0.72g":"0.72f";
-        if(!ready||samples%5==0)devices.setText(direct.info()+(d[21]==5?"\nInstall 0.72j for video.":d[22]==7?"\nLink 12M":d[22]==6?"\nPhone 12M":d[22]==2?"\nStereo mic mode":"\nFor camera, select USB Audio → Phone."));
+        fw=d[21]==5?"0.72e":d[23]==11?"0.72k":d[23]==10?"0.72j":d[23]==9?"0.72i":d[23]==8?"0.72h":d[23]==7?"0.72g":"0.72f";
+        if(!ready||samples%5==0)devices.setText(direct.info()+(d[21]==5?"\nInstall 0.72j for video.":d[22]==5?"\nCamera 12M • USB controls":d[22]==7?"\nLink 12M":d[22]==6?"\nPhone 12M":d[22]==2?"\nStereo mic mode":"\nFor camera, select USB Audio → Phone."));
         last=SystemClock.elapsedRealtime();
         if(!ready){gate(true);if(edit.getVisibility()==View.VISIBLE)readParam();}
         status.setText("Mini "+fw+(raw?" direct":"")+"   •   "+(d[18]==1?"Playing":"Stopped"));
