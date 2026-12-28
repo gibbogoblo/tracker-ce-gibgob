@@ -92,7 +92,7 @@ public final class Link extends Activity {
         meter=label(live,"—",46,MINT);
         bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setMax(120);live.addView(bar,new LinearLayout.LayoutParams(-1,dp(14)));
-        counts=label(live,"For video, select USB Audio → Camera 12M on 0.72h, reconnect the cable and open Camera. MIDI is optional.",16,PAPER);
+        counts=label(live,"For video, select USB Audio → Camera 12M on 0.72i, reconnect the cable and open Camera. MIDI is optional.",16,PAPER);
         LinearLayout row=box(live,true);
         play=button(row,"Play pattern",()->send(1,0,0,0));stop=button(row,"Stop",()->send(2,0,0,0));
         session=label(live,"No session yet",15,DIM);
@@ -124,7 +124,7 @@ public final class Link extends Activity {
             public void onItemSelected(AdapterView<?> v,View w,int i,long id){slot=i;param=0;readParam();}
         });
         card=new Card(this);
-        label(files,"Mini   /   0.72h Camera",24,PAPER);
+        label(files,"Mini   /   0.72i Camera",24,PAPER);
         label(files,"Stop playback and save first. Use USB storage mode or a card reader. Choose the named folder on the Mini card when prompted.",15,DIM);
         fileState=label(files,"Ready • Updates require confirmation on the Mini.",16,GOLD);
         button(files,"Back up Projects to a ZIP",()->card.pick(10));
@@ -230,8 +230,8 @@ public final class Link extends Activity {
             apply.setEnabled(true);apply.setAlpha(1);return;
         }
         if(d[20]!=72||(d[21]!=5&&d[21]!=6))return;
-        fw=d[21]==5?"0.72e":d[23]==8?"0.72h":d[23]==7?"0.72g":"0.72f";
-        if(!ready||samples%5==0)devices.setText(direct.info()+(d[21]==5?"\nInstall 0.72h for video.":d[22]==2?"\nStereo mic mode":"\nFor camera, select USB Audio → Phone."));
+        fw=d[21]==5?"0.72e":d[23]==9?"0.72i":d[23]==8?"0.72h":d[23]==7?"0.72g":"0.72f";
+        if(!ready||samples%5==0)devices.setText(direct.info()+(d[21]==5?"\nInstall 0.72i for video.":d[22]==2?"\nStereo mic mode":"\nFor camera, select USB Audio → Phone."));
         last=SystemClock.elapsedRealtime();
         if(!ready){gate(true);if(edit.getVisibility()==View.VISIBLE)readParam();}
         status.setText("Mini "+fw+(raw?" direct":"")+"   •   "+(d[18]==1?"Playing":"Stopped"));

@@ -2230,6 +2230,21 @@ void USB_DeviceEhciIsrFunction(void* deviceHandle)
         USB_DeviceEhciInterruptReset(ehciState);
     }
 
+#ifdef TRACKER_MINI
+    // A fast host can send SETUP before we service the reset-complete
+    // interrupt. Transfers are rejected while isResetting is set. Open
+    // EP0 first when both events are pending, once the port exits reset.
+    if (ehciState->isResetting &&
+        (status & USBHS_USBSTS_UI_MASK) &&
+        (status & USBHS_USBSTS_PCI_MASK) &&
+        !(ehciState->registerBase->PORTSC1 & USBHS_PORTSC1_PR_MASK))
+    {
+        extern volatile uint16_t gibEarly;
+        ++gibEarly;
+        USB_DeviceEhciInterruptPortChange(ehciState);
+        status &= ~USBHS_USBSTS_PCI_MASK;
+    }
+#endif
     if (0U != (status & USBHS_USBSTS_UI_MASK))
     {
         /* Token done interrupt */

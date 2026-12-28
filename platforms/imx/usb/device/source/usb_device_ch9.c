@@ -1085,6 +1085,11 @@ static usb_status_t USB_DeviceControlCallback(
         return status;
     }
 
+#ifdef TRACKER_MINI
+    extern volatile uint16_t gibSetups, gibAddress, gibReplies, gibCtrlFail;
+    if (message->isSetup) ++gibSetups;
+    else if (message->length) ++gibReplies;
+#endif
     classHandle = (usb_device_common_class_struct_t*)callbackParam;
     temp = (void*)&classHandle->setupBuffer[0];
     deviceSetup = (usb_setup_struct_t*)temp;
@@ -1123,6 +1128,10 @@ static usb_status_t USB_DeviceControlCallback(
         deviceSetup->wIndex = USB_SHORT_FROM_LITTLE_ENDIAN(setup->wIndex);
         deviceSetup->wLength = USB_SHORT_FROM_LITTLE_ENDIAN(setup->wLength);
         deviceSetup->bRequest = setup->bRequest;
+#ifdef TRACKER_MINI
+        if (!setup->bmRequestType && setup->bRequest == USB_REQUEST_STANDARD_SET_ADDRESS)
+            ++gibAddress;
+#endif
         deviceSetup->bmRequestType = setup->bmRequestType;
 
         /* Check the invalid value */
@@ -1265,6 +1274,9 @@ static usb_status_t USB_DeviceControlCallback(
         /* Send the response to the host. */
         status = USB_DeviceControlCallbackFeedback(
           handle, deviceSetup, status, kUSB_DeviceControlPipeSetupStage, &buffer, &length);
+#ifdef TRACKER_MINI
+        if (status != kStatus_USB_Success) ++gibCtrlFail;
+#endif
     }
     else if ((uint8_t)kUSB_DeviceStateAddressing == state)
     {

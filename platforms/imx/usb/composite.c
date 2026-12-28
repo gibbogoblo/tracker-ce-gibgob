@@ -73,7 +73,8 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
 /* Composite device structure. */
 usb_device_composite_struct_t g_composite;
 // Most recent host negotiation, retained until the next reset.
-volatile uint8_t gibUsbStage;
+volatile uint8_t gibUsbStage, gibUsbBest;
+volatile uint16_t gibSetups, gibAddress, gibReplies, gibCtrlFail, gibEarly;
 volatile uint8_t gibUsbResets;
 volatile uint8_t gibUsbRate;
 bool gibCamera12M;
@@ -225,7 +226,8 @@ void USB_DeviceReset()
         port->PORTSC1 = value | (slow ? USBHS_PORTSC1_PFSC_MASK : 0U);
     }
     gibFullSpeed = slow;
-    gibUsbStage = gibUsbRate = 0;
+    gibUsbStage = gibUsbBest = gibUsbRate = gibUsbResets = 0;
+    gibSetups = gibAddress = gibReplies = gibCtrlFail = gibEarly = 0;
     gibMicPackets = gibSignalPackets = gibMicErrors = 0;
     SDK_DelayAtLeastUs(switching ? 100000 : 5000, SDK_DEVICE_MAXIMUM_CPU_CLOCK_FREQUENCY);
 #else
@@ -255,9 +257,10 @@ usb_status_t USB_DeviceCallback(usb_device_handle handle, uint32_t event, void* 
     {
         case kUSB_DeviceEventBusReset:
         {
+            // Preserve the furthest stage and totals across the host's retries.
+            if (gibUsbStage > gibUsbBest) gibUsbBest = gibUsbStage;
             gibUsbStage = 1;
             gibUsbRate = 0;
-            gibMicPackets = gibSignalPackets = gibMicErrors = 0;
             ++gibUsbResets;
             g_composite.attach = 0;
             g_composite.currentConfiguration = 0U;
