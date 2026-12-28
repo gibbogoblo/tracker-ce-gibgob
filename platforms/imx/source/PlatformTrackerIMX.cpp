@@ -104,6 +104,9 @@ void updateInputBuffers(void* data)
 }
 
 TimeControl timeControl;
+#ifdef TRACKER_MINI
+extern "C" void gibUsbPoll(uint32_t now);
+#endif
 Cpu mainCpu;
 
 // dummy bytes at end of the file (see linker script)
@@ -150,6 +153,9 @@ int main(void)
     while (1)
     {
         usb->update();
+#ifdef TRACKER_MINI
+        gibUsbPoll(timeControl.millis());
+#endif
         DevConsole_Update();
 #ifdef BLINK_LED_ENABLED
         if (timeControl.millis() > timeCounterMs + kLedTestBlinkTimeMs)

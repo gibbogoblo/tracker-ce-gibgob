@@ -78,6 +78,8 @@ static void functMiniMiddle();
 extern "C" volatile uint8_t gibUsbStage, gibUsbBest, gibUsbResets, gibUsbRate;
 extern "C" volatile uint16_t gibLinkIn, gibLinkOut, gibSetups, gibAddress, gibReplies, gibCtrlFail, gibEarly;
 extern "C" volatile uint32_t gibMicPackets, gibSignalPackets, gibMicErrors;
+extern "C" volatile uint8_t gibSession, gibDrops, gibClock, gibRetry;
+extern volatile int gibBatteryMa;
 extern cMenuGroup menuUsb;
 extern hMenuItem activeSubmenu;
 #endif
@@ -96,11 +98,13 @@ void cConfigEditor::update()
             const unsigned prior = gibUsbBest;
             const unsigned best = last > prior ? last : prior;
             const unsigned rate = gibUsbRate;
-            snprintf(line,sizeof(line),"0.72L USB %s\nLast: %s\nBest: %s\nResets: %u\nRequests: %u\nAddress: %u\nData: %u\nLink: %u/%u\nPackets: %lu\nSignal: %lu\nErrors: %lu",
+            snprintf(line,sizeof(line),"0.72m USB %s\nNow: %s/%s\nBus: %s Drop:%u\nFrames: %s\nBatt: %d mA\nRetry: %u\nResets: %u\nRequests: %u\nLink: %u/%u\nPackets: %lu\nSignal: %lu\nErrors: %lu",
                 rate == 1 ? "12M" : rate == 2 ? "480M" : "--",
                 stages[last < 6 ? last : 0], stages[best < 6 ? best : 0],
-                (unsigned)gibUsbResets, (unsigned)gibSetups, (unsigned)gibAddress,
-                (unsigned)gibReplies, (unsigned)gibLinkIn, (unsigned)gibLinkOut, (unsigned long)gibMicPackets,
+                gibSession ? "On" : "Off", (unsigned)gibDrops,
+                gibClock ? "Yes" : "No", (int)gibBatteryMa, (unsigned)gibRetry,
+                (unsigned)gibUsbResets, (unsigned)gibSetups, (unsigned)gibLinkIn,
+                (unsigned)gibLinkOut, (unsigned long)gibMicPackets,
                 (unsigned long)gibSignalPackets, (unsigned long)gibMicErrors + gibCtrlFail);
             showConfigItemDesctription(line);
         }

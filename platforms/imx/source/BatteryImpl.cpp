@@ -6,6 +6,7 @@
 #include <string>
 
 MAX17262 gauge;
+volatile int gibBatteryMa = 0;
 
 void print_binary(uint16_t number);
 
@@ -120,6 +121,7 @@ void BatteryImpl::update()
 
     readLevel();
 
+    gibBatteryMa = gauge.getCurrent(); // net battery current, not USB port draw
     bool temp_charging_state = readCharging();
     if (temp_charging_state != last_charging_state)
     {

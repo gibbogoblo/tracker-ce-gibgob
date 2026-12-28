@@ -210,6 +210,69 @@ void USB_DeviceTaskFn(void* deviceHandle)
 }
 #endif
 
+#ifdef TRACKER_MINI
+// Sample session validity and host frame activity without acknowledging
+// interrupts. BSV indicates a valid USB session, not a current reading.
+volatile uint8_t gibSession, gibDrops, gibClock, gibRetry;
+static uint32_t lastSample, lastFrame, lastMove, since, pausedAt;
+static bool watching, paused, moved, sampled;
+static void probeReset(void)
+{
+    gibSession = gibDrops = gibClock = gibRetry = 0;
+    watching = paused = moved = sampled = false;
+}
+
+void gibUsbPoll(uint32_t now)
+{
+    if (!g_composite.deviceHandle || (sampled && now - lastSample < 5u)) return;
+    const uint32_t bases[] = USBHS_BASE_ADDRS;
+    USBHS_Type* port = (USBHS_Type*)bases[CONTROLLER_ID - kUSB_ControllerEhci0];
+    const bool present = (port->OTGSC & USBHS_OTGSC_BSV_MASK) != 0;
+    if (gibSession && !present && gibDrops != 255) ++gibDrops;
+    const uint32_t frame = port->FRINDEX;
+    if (sampled && frame != lastFrame && present && gibSession) {
+        moved = true;
+        lastMove = now;
+    }
+    if (!present || now - lastMove > 120u) moved = false;
+    gibClock = moved;
+    gibSession = present;
+    lastSample = now;
+    lastFrame = frame;
+    sampled = true;
+    if (paused) {
+        if (now - pausedAt >= 700u) {
+            USB_DeviceRun(g_composite.deviceHandle);
+            paused = false;
+        }
+        return;
+    }
+    // One retry per mode selection. Never re-enumerate after a request,
+    // successful setup, streaming, or while another class owns the port.
+    if (!present || gibRetry || !gibFullSpeed || g_UsbState.isResetRequested ||
+        g_UsbState.isStorageEnabled || g_UsbState.isSerialEnabled ||
+        g_UsbState.isMidiEnabled || !g_UsbState.isAudioInEnabled ||
+        g_UsbState.isAudioOutEnabled || gibSetups || gibUsbStage > 1 ||
+        gibUsbBest > 1 || g_composite.attach || gibMicPackets) {
+        watching = false;
+        return;
+    }
+    if (!watching) { since = now; watching = true; return; }
+    if (now - since < 2500u) return;
+    if (port->PORTSC1 & USBHS_PORTSC1_PR_MASK) return;
+    USB_DeviceIsrDisable();
+    if (!gibSetups && !g_composite.attach && gibUsbStage <= 1 &&
+        !port->EPSETUPSR && !(port->PORTSC1 & USBHS_PORTSC1_PR_MASK)) {
+        gibRetry = 1;
+        if (USB_DeviceStop(g_composite.deviceHandle) == kStatus_USB_Success) {
+            pausedAt = now;
+            paused = true;
+        }
+    }
+    USB_DeviceIsrEnable();
+}
+#endif
+
 void USB_DeviceReset()
 {
     USB_DeviceStop(g_composite.deviceHandle);
@@ -231,6 +294,7 @@ void USB_DeviceReset()
         port->PORTSC1 = value | (slow ? USBHS_PORTSC1_PFSC_MASK : 0U);
     }
     cameraLinkReset();
+    probeReset();
     gibLinkIn = gibLinkOut = 0;
     gibFullSpeed = slow;
     gibUsbStage = gibUsbBest = gibUsbRate = gibUsbResets = 0;
